@@ -21,7 +21,6 @@ optics-ui-sys = { path = "../optics/crates/optics-ui-sys" }
 # without relinking Rust. Pass `OPTICS_DYNAMIC=0` in the shell to verify the
 # production static link on demand.
 [env]
-OPTICS_SOURCE_DIR = { value = "../optics", relative = true }
 OPTICS_BUILD_DIR = { value = "../optics/build", relative = true }
 OPTICS_DYNAMIC = "1"
 

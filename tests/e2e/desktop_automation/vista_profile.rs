@@ -296,35 +296,27 @@ fn git_repo_provenance(dir: &std::path::Path) -> Option<serde_json::Value> {
     }))
 }
 
-fn discover_optics_dir(workspace_root: &std::path::Path) -> Option<std::path::PathBuf> {
-    if let Ok(path) = std::env::var("OPTICS_DIR")
-        && !path.is_empty()
-    {
-        return Some(std::path::PathBuf::from(path));
-    }
-    if let Ok(cfg) = std::fs::read_to_string(workspace_root.join(".cargo/config.toml")) {
-        for line in cfg.lines() {
-            if line.contains("optics-gfx")
-                && let Some((_, rest)) = line.split_once("path")
-                && let Some((_, quoted)) = rest.split_once('"')
-                && let Some((crate_path, _)) = quoted.split_once('"')
-            {
-                let resolved = workspace_root.join(crate_path);
-                if let Some(repo) = resolved.parent().and_then(|p| p.parent())
-                    && repo.exists()
-                {
-                    return repo
-                        .canonicalize()
-                        .ok()
-                        .or_else(|| Some(repo.to_path_buf()));
-                }
-            }
-        }
-    }
-    workspace_root
-        .parent()
-        .map(|p| p.join("optics"))
-        .filter(|p| p.exists())
+// Cargo resolves both the locked Git checkout and the local path patch.
+// Never attribute a release run to an unrelated sibling repository.
+fn optics_provenance(root: &std::path::Path) -> Option<serde_json::Value> {
+    let metadata = std::process::Command::new(env!("CARGO"))
+        .current_dir(root)
+        .args(["metadata", "--locked", "--offline", "--format-version=1"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    let graph: serde_json::Value = serde_json::from_slice(&metadata.stdout).ok()?;
+    let gfx = graph["packages"]
+        .as_array()?
+        .iter()
+        .find(|pkg| pkg["name"] == "optics-gfx")?;
+    let dir = std::path::Path::new(gfx["manifest_path"].as_str()?)
+        .ancestors()
+        .nth(3)?;
+    let mut info = git_repo_provenance(dir)?;
+    info["path"] = serde_json::json!(dir);
+    info["version"] = gfx["version"].clone();
+    Some(info)
 }
 
 fn collect_vulkan_drivers() -> Vec<serde_json::Value> {
@@ -382,15 +374,7 @@ fn collect_provenance() -> serde_json::Value {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir.parent().unwrap_or(manifest_dir);
     let tessera = git_repo_provenance(workspace_root);
-    let optics_dir = discover_optics_dir(workspace_root);
-    let optics = optics_dir.as_deref().and_then(|dir| {
-        git_repo_provenance(dir).map(|mut info| {
-            if let Some(obj) = info.as_object_mut() {
-                obj.insert("path".into(), serde_json::json!(dir.display().to_string()));
-            }
-            info
-        })
-    });
+    let optics = optics_provenance(workspace_root);
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .ok()
         .map(|s| s.trim().to_owned());

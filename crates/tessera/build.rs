@@ -1,28 +1,6 @@
-//! Re-emit the native-library paths published by the Optics `-sys` crates via
-//! their `links` metadata. This keeps the final binary correct for both
-//! system-installed libraries and the opt-in local Optics override.
-//! `rustc-link-arg` does not propagate across crates, so the terminal binary
-//! must re-emit the paths itself.
+#[path = "../../scripts/optics_link.rs"]
+mod optics_link;
 
 fn main() {
-    // Keep the Optics paths selected by the -sys crates ahead of unrelated
-    // search paths introduced by dependencies such as Vulkan or FreeType
-    // (tessera-platform emits `-L /usr/lib`, where stale system copies of the
-    // optics libs may live). Emitting them from the terminal binary gives
-    // them the intended link-search precedence.
-    let mut link_dirs = Vec::new();
-    for var in ["DEP_OPTICS_UI_LINK_PATHS", "DEP_OPTICS_GFX_LINK_PATHS"] {
-        if let Ok(paths) = std::env::var(var) {
-            for dir in paths.split(';').filter(|s| !s.is_empty()) {
-                if !link_dirs.iter().any(|existing| existing == dir) {
-                    link_dirs.push(dir.to_owned());
-                }
-            }
-        }
-    }
-    for dir in &link_dirs {
-        println!("cargo:rustc-link-search=native={dir}");
-    }
-
-    optics_build::relay_rpaths(&["DEP_OPTICS_UI_RPATHS", "DEP_OPTICS_GFX_RPATHS"], false);
+    optics_link::link_session();
 }

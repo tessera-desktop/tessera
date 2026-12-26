@@ -80,6 +80,13 @@ def local_checkout():
         if not isinstance(path, str) or (ROOT / path).resolve() != local / "crates" / name:
             raise ValueError(f"incomplete Optics patch in {config}, expected {local / 'crates' / name}")
     env = config_data.get("env", {})
+    # Cargo applies [env] again when it starts build scripts. Do not let a
+    # per-library override silently replace the selected Meson installation.
+    for key in env:
+        if key in {"OPTICS_PREBUILT_DIR", "OPTICS_USE_INSTALLED"} or re.fullmatch(
+            r"OPTICS_[A-Z]+_(BUILD_DIR|SOURCE_DIR|USE_INSTALLED)", key
+        ):
+            raise ValueError(f"remove {key} from {config} to use the patched Optics build")
     for key, expected in (("OPTICS_SOURCE_DIR", local), ("OPTICS_BUILD_DIR", local / "build")):
         if key in env:
             value = env[key]
@@ -232,7 +239,7 @@ def build_env(local, *, for_command=False):
                     "-Dtests=false", "-Dexamples=false", env=env)
             targets = [f"optics_{name}:shared_library" for name in COMPONENTS]
             run("meson", "compile", "-C", build, *targets, env=env)
-        env.update(OPTICS_SOURCE_DIR=str(local), OPTICS_BUILD_DIR=str(build), OPTICS_DYNAMIC="1")
+        env.update(OPTICS_BUILD_DIR=str(build), OPTICS_DYNAMIC="1")
         runtime_libs = [build / "libs" / name for name in COMPONENTS]
     else:
         # Keep unrelated dependency paths, but exclude Optics development trees
@@ -243,8 +250,7 @@ def build_env(local, *, for_command=False):
         prefix = install_release(*release, env)
         runtime_libs = [prefix / "lib"]
         pc = str(prefix / "lib/pkgconfig")
-        env.update(OPTICS_USE_INSTALLED="1", OPTICS_GFX_USE_INSTALLED="1",
-                   OPTICS_UI_USE_INSTALLED="1", OPTICS_STATIC="1",
+        env.update(OPTICS_PREBUILT_DIR=str(prefix), OPTICS_STATIC="1",
                    PKG_CONFIG_DISABLE_UNINSTALLED="1",
                    PKG_CONFIG_PATH=os.pathsep.join([pc, *paths]))
         for module in MODULES:

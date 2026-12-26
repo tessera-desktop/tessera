@@ -7,7 +7,7 @@ How to build and run tessera for development.
 | Requirement | Notes |
 |-------------|-------|
 | Rust toolchain | `rustc` and `cargo`, edition 2024 (1.89+) |
-| Optics `0.0.125` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
+| Optics `0.0.128` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
 | Git, Python 3.11+ and `readelf` | Session launchers verify the resolved source and the resulting ELF dependencies |
 | Meson, Ninja, pkg-config and a C23 compiler | To build the Optics libraries |
 | Slang compiler | `slangc` 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) compiles Optics and Tessera's native shaders |
@@ -37,7 +37,7 @@ checkout without one forcing its setup on the other:
 
 | Concern | Canonical workflow | Local workflow |
 |---------|--------------------|----------------|
-| Rust bindings | Locked Optics `0.0.125` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
+| Rust bindings | Locked Optics `0.0.128` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
 | Native linkage | Static `liboptics_*.a` archives by default (override with `OPTICS_DYNAMIC=1`) | Shared `liboptics_*.so` from `../optics/build` via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
 | `.cargo/config.toml` | Absent | A copy of `.cargo/optics-local.toml` |
 | `Cargo.lock` | Canonical and committed | Worktree-local and excluded from commits |
@@ -56,13 +56,13 @@ packaging and CI always use the canonical workflow; see the
 `run-drm-session.sh`, `run-nested-session.sh` and `use-systemd-session.sh` share
 [scripts/lib/build.py](../../../scripts/lib/build.py). The worktree's
 Cargo patch selects the source. The helper checks the resolved bindings
-with `cargo metadata` and rejects a mixed graph. Branch names have no effect.
+with `cargo metadata` and rejects a mixed graph. Only the local branch may use the patch.
 
 - **Canonical** — Cargo resolves with `--locked`. A cold build downloads
   the release, verifies its Git commit, builds it with Meson and installs
   it under `${XDG_CACHE_HOME:-$HOME/.cache}/tessera/optics`, keyed by version,
-  commit and architecture. The wrapper uses the installed pkg-config files
-  and static archives even when a sibling checkout exists. Before reuse it
+  commit and architecture. The wrapper selects the verified prefix with
+  `OPTICS_PREBUILT_DIR` and uses its static archives even when a sibling checkout exists. Before reuse it
   checks the installed files against a SHA-256 manifest. A missing or damaged
   cache requires an online rebuild. A failed download or a commit mismatch stops
   the build. Set `CARGO_NET_OFFLINE=true` to require a
@@ -123,7 +123,9 @@ a plain `debug` (`-O0`) build is visibly slow on HiDPI outputs. An existing
 tree can be switched in place with `meson configure ../optics/build
 -Dbuildtype=debugoptimized && meson compile -C ../optics/build`.
 
-The `-sys` build scripts locate the tree through
+Set `OPTICS_BUILD_DIR` to the Meson build directory. The local Cargo template
+sets it to `../optics/build`. Leave source overrides unset so the bindings,
+material filters and shaders use the headers selected by
 `meson-uninstalled/optics-gfx-uninstalled.pc`,
 `meson-uninstalled/optics-ui-uninstalled.pc`, and
 `meson-uninstalled/optics-text-uninstalled.pc`.
@@ -145,12 +147,12 @@ for daily commits, rebases, release promotion, and merging `local` into
 ### Canonical workflow (contributor)
 
 For everyone contributing to Tessera only. You do **not** need a sibling
-`optics` checkout. Build the matching Optics `0.0.125` once so its native
+`optics` checkout. Build the matching Optics `0.0.128` once so its native
 libraries, headers, and `.pc` files land in the system paths, then drive Tessera
 with ordinary `cargo` commands against the locked bindings.
 
 Follow the [native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
-when the pinned Optics commit changes. All three modules must report `0.0.125`.
+when the pinned Optics commit changes. All three modules must report `0.0.128`.
 
 **Daily development** needs no further Optics work — just Cargo:
 
@@ -282,7 +284,7 @@ workflow or the installed libraries in the canonical workflow.
 | DRM runner rejects root | Log in as the normal seat user; do not bypass logind or seatd with `sudo` |
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | In the local workflow, build the sibling tree; in the canonical workflow, install the matching Optics release |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH`; the shader stack no longer uses `glslangValidator` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.125` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.128` validates every shader artifact |
 | `vkCreateSwapchainKHR: function pointer was NULL` | `VK_KHR_swapchain` not enabled; the backend requests it, so check the gfx device extensions |
 | `error while loading shared libraries: liboptics_gfx*.so` / `liboptics_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
 | `Interaction Domain cgroup isolation is unavailable` | Run Tessera in the packaged systemd user service; a shared terminal scope cannot satisfy controller delegation |

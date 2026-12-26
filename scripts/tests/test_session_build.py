@@ -154,7 +154,10 @@ class SessionBuildTests(unittest.TestCase):
         self.assertIn("release", cmd)
         self.assertIn("tessera-shell-client", cmd)
         self.assertEqual(env["OPTICS_STATIC"], "1")
-        self.assertIn(REV, env["PKG_CONFIG_PATH"])
+        self.assertEqual(Path(env["OPTICS_PREBUILT_DIR"]) / "lib/pkgconfig",
+                         Path(env["PKG_CONFIG_PATH"].split(":")[0]))
+        self.assertIn(REV, env["OPTICS_PREBUILT_DIR"])
+        self.assertFalse(any(key.endswith("_USE_INSTALLED") for key in env))
         self.assertNotIn(str(sibling_pc), env["PKG_CONFIG_PATH"])
         self.assertTrue(env["PKG_CONFIG_PATH"].endswith(":/other/pc"))
         for key in ("OPTICS_BUILD_DIR", "OPTICS_DYNAMIC", "OPTICS_SOURCE_DIR"):
@@ -163,7 +166,8 @@ class SessionBuildTests(unittest.TestCase):
 
     def test_local_uses_locked_graph_and_builds_dynamic(self):
         self.enable_patch()
-        os.environ.update(PKG_CONFIG_ALL_STATIC="1", PKG_CONFIG_DISABLE_UNINSTALLED="1")
+        os.environ.update(PKG_CONFIG_ALL_STATIC="1", PKG_CONFIG_DISABLE_UNINSTALLED="1",
+                          OPTICS_SOURCE_DIR="stale", OPTICS_PREBUILT_DIR="stale")
         expected = self.binaries("release-fast")
         self.assertEqual(build.session_dir("", False), expected)
         self.assertFalse(any(cmd[0] == "git" for cmd, _ in self.calls))
@@ -173,6 +177,8 @@ class SessionBuildTests(unittest.TestCase):
         self.assertIn("--locked", cmd)
         self.assertEqual(env["OPTICS_BUILD_DIR"], str(self.local / "build"))
         self.assertEqual(env["OPTICS_DYNAMIC"], "1")
+        self.assertNotIn("OPTICS_SOURCE_DIR", env)
+        self.assertNotIn("OPTICS_PREBUILT_DIR", env)
         self.assertNotIn("PKG_CONFIG_ALL_STATIC", env)
         self.assertNotIn("PKG_CONFIG_DISABLE_UNINSTALLED", env)
         compile_cmd = next(cmd for cmd, _ in self.calls if cmd[:2] == ("meson", "compile"))
@@ -294,6 +300,17 @@ class SessionBuildTests(unittest.TestCase):
             file.write('[env]\nOPTICS_BUILD_DIR = {value="../other/build",relative=true}\n')
         with self.assertRaisesRegex(ValueError, "OPTICS_BUILD_DIR"):
             optics.local_checkout()
+        self.assertEqual(self.calls, [])
+
+    def test_local_config_cannot_redirect_selected_libraries(self):
+        self.enable_patch()
+        patch = self.config.read_text()
+        for key in ("OPTICS_PREBUILT_DIR", "OPTICS_GFX_BUILD_DIR", "OPTICS_UI_SOURCE_DIR",
+                    "OPTICS_USE_INSTALLED"):
+            with self.subTest(key=key):
+                self.config.write_text(patch + f'[env]\n{key} = "other"\n')
+                with self.assertRaisesRegex(ValueError, key):
+                    optics.local_checkout()
         self.assertEqual(self.calls, [])
 
     def test_partial_patch_is_not_a_release_build(self):

@@ -14,6 +14,8 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+## [0.0.137] - 2026-12-26
+
 ### Removed
 
 - Miracast is [archived at v0.0.136](docs/adr/0353-archive-miracast.md).
@@ -25,7 +27,7 @@ project cuts a tagged release.
 
 ### Changed
 
-- Tessera now uses Optics 0.0.125. Shell callouts use the Rust path
+- Tessera now uses Optics 0.0.128. Shell callouts use the Rust path
   encoder. Shell, Settings and previews keep the arrow over ordinary
   controls and honour explicit links, tool cursors and hidden pointers.
 - The new default `tessera-user` cursor follows desktop appearance. A
@@ -57,8 +59,8 @@ project cuts a tagged release.
 
 ### Added
 
-- CI runs the optional Miracast integration and private-bus tests and
-  checks staged component contents against the install guide.
+- CI checks staged files for the core, agent and full installations against
+  the install guide.
 - [`tessera diagnose render`](docs/reference/rendering.md#reel-transition)
   correlates Reel and input popup state with per-image repair and submission.
 

@@ -8,7 +8,6 @@
 //! Nothing shader-related is committed, and the build fails loudly if `slangc`
 //! or `spirv-val` is unavailable.
 
-mod gfx_headers;
 mod shader_compile;
 
 use std::path::{Path, PathBuf};
@@ -23,10 +22,23 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc");
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=wrapper.h");
-    println!("cargo:rerun-if-changed=gfx_headers.rs");
     println!("cargo:rerun-if-changed=shader_compile.rs");
 
-    let include_dirs = gfx_headers::gfx_include_dirs();
+    // optics-gfx-sys publishes the ordered, deduplicated paths used by bindgen.
+    // Use that exact list for C, Slang and our own bindings.
+    let headers = std::env::var("DEP_OPTICS_GFX_INCLUDE_PATHS")
+        .expect("optics-gfx-sys must publish its include paths");
+    let include_dirs: Vec<_> = headers
+        .split(';')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    assert!(
+        include_dirs
+            .iter()
+            .any(|dir| dir.join("optics/gfx/core.h").is_file()),
+        "missing optics/gfx/core.h in {headers}"
+    );
     compile_shaders(&out_dir, &include_dirs);
 
     let mut build = cc::Build::new();
@@ -39,10 +51,8 @@ fn main() {
         .flag("-fvisibility=hidden")
         .flag(format!("--embed-dir={}", out_dir.display()))
         .include(&include)
-        .include(manifest.join("csrc/src"));
-    for dir in &include_dirs {
-        build.include(dir);
-    }
+        .include(manifest.join("csrc/src"))
+        .includes(&include_dirs);
     for file in [
         "frosted.c",
         "liquid_glass.c",

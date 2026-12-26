@@ -22,6 +22,7 @@ optics-window-pacing = ["dep:tessera-wayland"]
 # built from the compositor stack). Native-free CI runs this package with
 # --no-default-features.
 native = [
+    "dep:optics-build",
     "dep:optics-gfx",
     "dep:tessera-design",
     "dep:tessera-i18n",
@@ -81,6 +82,9 @@ tessera-wayland = { workspace = true, optional = true }
 # (`e2e/real_wayland_mcp.rs`).
 wayland-client = { workspace = true, optional = true }
 wayland-protocols = { workspace = true, optional = true }
+
+[build-dependencies]
+optics-build = { workspace = true, optional = true }
 
 [[bin]]
 name = "tessera-presentation"
