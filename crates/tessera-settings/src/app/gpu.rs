@@ -5,8 +5,8 @@ use std::os::raw::c_void;
 use std::ptr;
 
 use ash::vk::{self, Handle};
-use optics_ui::{CursorHint, Input, Ui};
-use tessera_design::{Design, themes};
+use optics_ui::{Input, Ui};
+use tessera_design::{CursorShape, Design, themes};
 use tessera_i18n::Localizer;
 use wayland_client::{Connection, Proxy, protocol::wl_surface};
 
@@ -59,7 +59,7 @@ impl From<optics_ui::Error> for RenderError {
 pub struct FrameOutcome {
     /// An eased widget value is still moving; draw again next frame.
     pub animating: bool,
-    pub cursor: CursorHint,
+    pub cursor: CursorShape,
 }
 
 pub struct Graphics {
@@ -187,9 +187,15 @@ pub struct RenderSurface {
 }
 
 impl RenderSurface {
-    pub(super) fn device_cursor(&self, input: &Input) -> Option<bool> {
-        let dragging = self.preview.dragging();
-        (dragging || self.preview.hit(input.cursor())).then_some(dragging)
+    fn cursor(&self, input: &Input) -> CursorShape {
+        // The device illustration is a separate canvas pass with its own hit test.
+        if self.preview.dragging() {
+            CursorShape::Grabbing
+        } else if self.preview.hit(input.cursor()) {
+            CursorShape::Grab
+        } else {
+            self.ui.cursor_hint().into()
+        }
     }
 
     pub fn logical_size(&self) -> (u32, u32) {
@@ -259,7 +265,7 @@ impl RenderSurface {
             self.design = Some(design);
         }
         self.ui.set_text_scale(host.text_scale());
-        self.ui.set_reduced_motion(host.reduced_motion());
+        tessera_design::interaction::configure_motion(&mut self.ui, host.reduced_motion());
 
         let size = (self.logical_size.0 as f32, self.logical_size.1 as f32);
         // The device is a separate canvas pass, outside Optics' damage tree.
@@ -279,11 +285,11 @@ impl RenderSurface {
             && !self.preview.dragging()
             && !self.panels.zones_dragging()
             && !gesture
-            && !needs_repaint(&mut self.ui)
+            && self.ui.stats().damage_rects == 0
         {
             return Ok(FrameOutcome {
                 animating: false,
-                cursor: self.ui.cursor_hint(),
+                cursor: self.cursor(input),
             });
         }
 
@@ -329,14 +335,9 @@ impl RenderSurface {
         self.ui.activate(&snapshot)?;
         Ok(FrameOutcome {
             animating: preview_changed || animating || panel_active || self.ui.anim_pending(),
-            cursor: self.ui.cursor_hint(),
+            cursor: self.cursor(input),
         })
     }
-}
-
-fn needs_repaint(ui: &mut Ui) -> bool {
-    // SAFETY: Called after Ui::frame ends, before the next build.
-    unsafe { optics_ui::sys::optics_ui_frame_needs_repaint(ui.as_raw()) }
 }
 
 /// Buffer extent for a logical size at a (possibly fractional) scale.
@@ -406,7 +407,7 @@ impl AshBridge {
 
 #[cfg(test)]
 mod tests {
-    use super::{Input, Localizer, SettingsHost, Ui, needs_repaint, physical_size};
+    use super::{Input, Localizer, SettingsHost, Ui, physical_size};
     use tessera_desktop::settings::SettingsSnapshot;
 
     #[test]
@@ -421,7 +422,7 @@ mod tests {
             let mut input = Input::new(size, 0.016);
             input.set_cursor(350. + step as f32, 28.);
             ui.frame(&input, |f| host.render(f, size, &i18n));
-            if needs_repaint(&mut ui) {
+            if ui.stats().damage_rects > 0 {
                 let snapshot = ui.snapshot().unwrap();
                 ui.activate(&snapshot).unwrap();
             } else {
@@ -431,7 +432,7 @@ mod tests {
         assert!(skipped > 0);
         assert!(host.navigate("input"));
         ui.frame(&Input::new(size, 0.016), |f| host.render(f, size, &i18n));
-        assert!(needs_repaint(&mut ui));
+        assert!(ui.stats().damage_rects > 0);
     }
 
     #[test]
@@ -444,16 +445,16 @@ mod tests {
         input.set_cursor(200., 200.);
         for _ in 0..40 {
             ui.frame(&input, |f| host.render(f, size, &i18n));
-            if !needs_repaint(&mut ui) {
+            if ui.stats().damage_rects == 0 {
                 break;
             }
             let snapshot = ui.snapshot().unwrap();
             ui.activate(&snapshot).unwrap();
         }
-        assert!(!needs_repaint(&mut ui));
+        assert!(ui.stats().damage_rects == 0);
         input.set_scroll_pixels(0., -60.);
         ui.frame(&input, |f| host.render(f, size, &i18n));
-        assert!(needs_repaint(&mut ui));
+        assert!(ui.stats().damage_rects > 0);
     }
 
     #[test]
@@ -468,7 +469,7 @@ mod tests {
         let mut skipped = 0;
         for _ in 0..30 {
             ui.frame(&input, |f| host.render(f, size, &i18n));
-            if needs_repaint(&mut ui) {
+            if ui.stats().damage_rects > 0 {
                 flips += usize::from(ui.caret_flip_pending());
                 let snapshot = ui.snapshot().unwrap();
                 ui.activate(&snapshot).unwrap();

@@ -46,7 +46,6 @@ Verified only when its procedure has passed on a recorded environment.
 | Physical lock, PAM, suspend and resume | Unrecorded | — | — | [Surface: physical session](surface-verification.md#verify-a-physical-session) | |
 | Network live checks | Partial | 2026-11-17 | Reference host, NetworkManager with wpa_supplicant | [Network gate §1](network-hardware-acceptance.md#1-automated-live-checks) | See [network record](#network-live-checks-2026-11-17). Profile CRUD live test not run. |
 | Network station operations | Unrecorded | — | — | [Network gate §2](network-hardware-acceptance.md#2-station-operations-isolated-test-ap-required) | Requires an isolated test AP. |
-| Miracast group formation and streaming | Unrecorded | — | — | [Network gate §3](network-hardware-acceptance.md#3-casting-group-formation-real-sink) | The [runbook](../runbooks/miracast.md#open-questions) records undated sessions with the reference sink and open questions; no dated gate result exists. |
 
 ---
 

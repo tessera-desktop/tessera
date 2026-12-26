@@ -44,6 +44,9 @@ pub use types::{
 pub use vista::Vista;
 
 #[cfg(test)]
+mod lifecycle;
+
+#[cfg(test)]
 mod tests {
     use tessera_desktop::hot_zone::HotZonePolicy;
     use tessera_desktop::window::{SpaceUse, Window, WindowId};
@@ -222,6 +225,8 @@ mod tests {
                 shell.anim_pending(),
                 shell.requires_composition()
             );
+
+            tessera_shell_preview::testing::assert_clear_scene("Reel", &mut shell, display);
 
             shell.set_windows(windows.to_vec(), true, true);
             shell.with_component_mut::<Reel, _>(Reel::start);

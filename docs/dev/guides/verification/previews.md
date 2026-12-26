@@ -67,7 +67,7 @@ Key options:
 - `--mode`: `live` (default), `read-only`, `reject-stale`, `reject-locked`, `disconnected`
 - `--size WIDTHxHEIGHT`: fixed initial logical size (e.g. `540x720`, `960x680`, `1440x900`)
 - `--ready-fd FD`: writes one byte (`1`) after the first presented frame
-- `[PAGE]`: optional deep-link target (`display`, `input`, `power`, `appearance`, `wallpaper`, `sound`, `dock`, `hot-zones`, `accessibility`, `privacy`, `users`, `about`; plus `cast` when built with `--features miracast`)
+- `[PAGE]`: optional deep-link target (`display`, `input`, `power`, `appearance`, `wallpaper`, `sound`, `dock`, `hot-zones`, `accessibility`, `privacy`, `users`, `about`)
 
 ### 2.2 Lock Screen Preview (`lock-preview`)
 

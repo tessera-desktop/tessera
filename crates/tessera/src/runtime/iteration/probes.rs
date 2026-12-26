@@ -14,16 +14,11 @@ impl CompositorRuntime<'_> {
             detected.power_profile = self.idle_process.status();
             detected.idle_inhibited = self.server.idle_inhibited();
             // Compositor-owned like `idle_inhibited`: the live capture stream
-            // count and the cast/virtual-display counts (ADR-0128, ADR-0188)
+            // count and the virtual display counts (ADR-0128, ADR-0186)
             // must survive a host status sample.
             detected.capture_streams = self.probes.system_status.capture_streams;
             detected.virtual_displays = self.probes.system_status.virtual_displays;
             detected.cast_streams = self.probes.system_status.cast_streams;
-            detected.cast = self
-                .probes
-                .casting
-                .try_snapshot()
-                .unwrap_or_else(|| self.probes.system_status.cast.clone());
             let mut input_status = self.host.input_status();
             // The backend has no keyboard device model; the runtime owns the
             // persisted repeat profile.
@@ -73,12 +68,7 @@ impl CompositorRuntime<'_> {
                 };
                 let power_moved = self.probes.system_status.power != detected.power
                     || level(&self.probes.system_status) != level(&detected);
-                let receivers_changed =
-                    self.probes.system_status.cast.receivers != detected.cast.receivers;
                 self.probes.system_status = detected;
-                if receivers_changed {
-                    self.publish_settings();
-                }
                 publish_system_status_parts(
                     &self.probes.system_status,
                     &mut self.shell,

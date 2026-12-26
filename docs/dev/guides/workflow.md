@@ -39,19 +39,20 @@ user-visible.
 | Format | `cargo fmt --all -- --check` | Rust formatting | Yes |
 | Spelling | `crate-ci/typos` | Typos across the tree, with `typos.toml` allowances | Yes |
 | Package conformity | `cargo run -p xtask -- package-conformity` | Workspace lint and dependency standards; ADR-0263 package naming and placement | Yes |
-| Dependency boundaries | `cargo run -p xtask -- check-boundaries` | Hard architectural dependency invariants over `cargo metadata` | Yes |
+| Dependency boundaries | `cargo run -p xtask -- check-boundaries` | Cargo dependency edges and shared interaction policy (ADR-0351) | Yes |
 | Vtable admission | `cargo run -p xtask -- check-vtables` | ADR-0193 metadata-derived vtable sizing in `tessera-wayland` | Yes |
 | ADR registry | `cargo run -p xtask -- check-adrs` | Unique ids, frontmatter, `superseded_by` resolution, and `index.md` sync across `docs/adr/` | Yes |
 | Panic discipline | `cargo clippy --workspace --all-targets -- -D warnings` | ADR-0195: `unwrap_used`, `expect_used`, `todo`, and `unimplemented` denied in production via `[workspace.lints.clippy]` | Yes |
 | DESTDIR staging | `make install-data DESTDIR=... PREFIX=/usr/local` | ADR-0311: `data/` staging renders `.in` templates for non-`/usr` prefixes without writing to `/` or `~/.local` | Yes |
+| Shipping artifacts | `cargo build --locked --release` then `python3 -B scripts/dev.py verify-release` | The default session binaries exist, are executable, have no `.symtab` and link Optics statically | Yes |
 | Documentation | `cargo run -p xtask -- check-docs` | Relative links and anchors resolve, no public page links into `docs/dev/` | Yes |
 | Translation catalogs | `cargo run -p xtask -- i18n` | ADR-0283: the generated message table matches the locale catalogs; keys, order, and placeholders stay in sync | Yes |
 | Desktop entries | `desktop-file-validate data/applications/*.desktop` | freedesktop Desktop Entry specification | Yes |
-| Developer scripts | `python3 -B -m unittest discover -s scripts/tests -t scripts` | Session builds and Optics release preparation | Yes |
+| Developer scripts | `python3 -B -m unittest discover -s scripts/tests -t scripts` | Session builds, Optics release preparation, staged files, component selection and session exit status | Yes |
 | Shell scripts | `shellcheck -x data/bin/* scripts/*.sh .githooks/pre-commit` | The session entry point and developer run/session scripts | Yes |
 | Supply chain | `cargo deny check` | Advisories, license allowlist, wildcard requirements, and dependency sources (`deny.toml`) | Yes |
 | Lockfile validity | `cargo metadata --locked` | Canonical `Cargo.lock` matches the manifests | Yes |
-| Tests | `cargo nextest run --locked` | Unit, integration, and end-to-end tests across default workspace members | Yes |
+| Workspace tests | `cargo nextest run --profile ci --locked --no-fail-fast --workspace` | Unit, integration, headless Vulkan and desktop automation tests with Mesa Lavapipe | Yes |
 | Motion purity | `cargo clippy -p tessera-shell --all-targets` | ADR-0174: `f32::exp`/`f64::exp` are `disallowed-methods` in `crates/tessera-shell/clippy.toml`; only `widgets::motion` may opt out | Yes (full-workspace clippy) |
 
 The CI column reflects `.github/workflows/ci.yml`. Every mechanical gate runs in CI.

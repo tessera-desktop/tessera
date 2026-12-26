@@ -34,7 +34,7 @@ pub use tessera_design::PageTint;
 pub(crate) use tessera_design::SettingsColors as Palette;
 
 use optics_ui::IconId;
-use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, Style, TextBuf};
+use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
 use tessera_design::{Design, SettingsMetrics};
 use tessera_i18n::{Localizer, Message};
 
@@ -470,22 +470,11 @@ impl<'a> Kit<'a> {
                         ..Default::default()
                     })
                     .show_flat(|f| {
-                        // Controls rest one plane above the card. Without this
-                        // scope a borderless button paints the page color and
-                        // reads as a hole punched in the card.
-                        f.push_style(
-                            Style::new()
-                                .with_bg(p.control)
-                                .with_bg_hover(p.control_hover)
-                                .with_bg_pressed(p.control_pressed),
-                        );
-                        let result = body(&mut Group {
+                        body(&mut Group {
                             f: &mut *f,
                             kit: self,
                             rows: 0,
-                        });
-                        f.pop_style();
-                        result
+                        })
                     });
                 if let Some(footer) = footer {
                     self.footnote_with(f, footer, p.text_secondary);
@@ -547,19 +536,12 @@ impl<'a> Kit<'a> {
                             self.prose(f, detail, self.caption_size(), p.text_secondary, text_w);
                         }
                     });
-                f.push_style(
-                    Style::new()
-                        .with_bg(p.control)
-                        .with_bg_hover(p.control_hover)
-                        .with_bg_pressed(p.control_pressed),
-                );
                 if let Some(action) = callout.action {
                     response.action = button(f, self, action, false, false);
                 }
                 if callout.dismissible {
                     response.dismissed = button(f, self, dismiss, false, false);
                 }
-                f.pop_style();
             });
         f.pop_id();
         response
@@ -891,11 +873,7 @@ impl<'k> Group<'_, '_, 'k> {
     pub(crate) fn canvas(&mut self, label: Message, height: f32) -> (u64, bool) {
         let width = self.inner_width();
         self.custom(|f, k| {
-            f.push_style(
-                Style::new()
-                    .with_bg_hover(Color::TRANSPARENT)
-                    .with_bg_pressed(Color::TRANSPARENT),
-            );
+            f.push_style(k.palette.interaction.icon_style());
             let r = f
                 .column()
                 .with_opts(&LayoutOpts {
@@ -929,11 +907,7 @@ impl<'k> Group<'_, '_, 'k> {
                 .show(|f| {
                     // Keep the keyboard focus ring, but let the card show
                     // through the entire pointer target, even when pressed.
-                    f.push_style(
-                        Style::new()
-                            .with_bg_hover(Color::TRANSPARENT)
-                            .with_bg_pressed(Color::TRANSPARENT),
-                    );
+                    f.push_style(k.palette.interaction.icon_style());
                     let r = f
                         .column()
                         .with_opts(&LayoutOpts {

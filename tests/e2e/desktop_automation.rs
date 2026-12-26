@@ -41,6 +41,7 @@ struct AppState {
     height: u32,
     clicks: u32,
     keys: u32,
+    key_color: bool,
     dirty: bool,
     closed: bool,
     buffers: Vec<(wl_buffer::WlBuffer, wl_shm_pool::WlShmPool, OwnedFd)>,
@@ -60,6 +61,7 @@ impl AppState {
             height,
             clicks: 0,
             keys: 0,
+            key_color: false,
             dirty: false,
             closed: false,
             buffers: Vec::new(),
@@ -74,8 +76,9 @@ impl AppState {
         let height = self.height;
         let stride = width * 4;
         let size = (stride * height) as usize;
-        // Distinct colour shift after first click so visual/capture verification sees it.
-        let pixel: [u8; 4] = if self.clicks > 0 {
+        // Before the first click, alternate on KEY_A so the parent
+        // can identify newly presented content independently of the title.
+        let pixel: [u8; 4] = if self.clicks > 0 || self.key_color {
             [80, 210, 40, 255] // BGRA green
         } else {
             [220, 120, 30, 255] // BGRA blue
@@ -323,11 +326,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for AppState {
         _: &QueueHandle<Self>,
     ) {
         if let wl_keyboard::Event::Key {
+            key,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
             ..
         } = event
         {
             state.keys += 1;
+            if key == 30 {
+                state.key_color = !state.key_color;
+            }
             state.dirty = true;
         }
     }
@@ -1601,6 +1608,7 @@ fn place_vista_clients(
     }
 }
 
+mod reel;
 mod vista_profile;
 
 /// A headless surface can allocate an exportable destination even though

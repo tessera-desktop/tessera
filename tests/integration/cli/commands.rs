@@ -164,7 +164,7 @@ impl Handler for CtlHandler {
                 scanout_device: Default::default(),
                 vrr: Default::default(),
             },
-            // A live virtual extend display (ADR-0188) so the list surface's
+            // A live virtual extend display (ADR-0186) so the list surface's
             // class marker is exercised.
             tessera_desktop::output::OutputInfo {
                 connector: "VIRTUAL-1".into(),
@@ -489,7 +489,7 @@ fn display_domain_lists_advertised_modes_and_marks_current() {
     assert!(out.contains("1280x720@60.000Hz (current)"), "{out}");
     assert!(out.contains("1920x1080@60.000Hz"), "{out}");
     // A virtual extend display is distinguishable from a physical connector,
-    // and an external one stays unmarked (ADR-0188).
+    // and an external one stays unmarked (ADR-0186).
     assert!(
         out.contains("VIRTUAL-1 [virtual] 1920x1080@60.000Hz"),
         "{out}"

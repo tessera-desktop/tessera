@@ -5,6 +5,22 @@ const MAINTENANCE_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 const FALLBACK_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_micros(16_667);
 const READBACK_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1);
 
+fn flight_path(
+    path: tessera_composite::presentation::FramePath,
+) -> tessera_telemetry::FramePathCode {
+    use tessera_composite::presentation::FramePath;
+    use tessera_telemetry::FramePathCode;
+    match path {
+        FramePath::Composited => FramePathCode::Composited,
+        FramePath::DirectScanout => FramePathCode::DirectScanout,
+        FramePath::Overlay => FramePathCode::Overlay,
+        FramePath::Underlay => FramePathCode::Underlay,
+        FramePath::CursorOnly => FramePathCode::CursorOnly,
+        FramePath::NoDamage => FramePathCode::NoDamage,
+        FramePath::Retry => FramePathCode::Retry,
+    }
+}
+
 impl CompositorRuntime<'_> {
     fn presentation_availability(&self) -> PresentationAvailability {
         if !self.host.is_active() {
@@ -605,6 +621,7 @@ impl CompositorRuntime<'_> {
             } else {
                 None
             };
+            let previous_assessment = self.damage.client_damage.assessment_sequence();
             let outcome = match self.render_and_present(frame) {
                 Ok(outcome) => outcome,
                 Err(error) => {
@@ -656,6 +673,17 @@ impl CompositorRuntime<'_> {
                         self.active_frame_profile.path =
                             tessera_composite::presentation::FramePath::CursorOnly;
                     }
+                }
+            }
+
+            if tessera_telemetry::is_enabled(tessera_telemetry::Facet::RENDER) {
+                let assessment = self.damage.client_damage.assessment_sequence();
+                if assessment != previous_assessment {
+                    tessera_telemetry::record(tessera_telemetry::FlightEvent::render_outcome(
+                        tessera_wayland::monotonic_ns() / 1000,
+                        assessment,
+                        flight_path(self.active_frame_profile.path),
+                    ));
                 }
             }
 
@@ -740,34 +768,11 @@ impl CompositorRuntime<'_> {
             match outcome {
                 PresentationOutcome::Submitted => {
                     if tessera_telemetry::is_enabled(tessera_telemetry::Facet::SCANOUT) {
-                        let path_code = match self.active_frame_profile.path {
-                            tessera_composite::presentation::FramePath::Composited => {
-                                tessera_telemetry::FramePathCode::Composited
-                            }
-                            tessera_composite::presentation::FramePath::DirectScanout => {
-                                tessera_telemetry::FramePathCode::DirectScanout
-                            }
-                            tessera_composite::presentation::FramePath::Overlay => {
-                                tessera_telemetry::FramePathCode::Overlay
-                            }
-                            tessera_composite::presentation::FramePath::Underlay => {
-                                tessera_telemetry::FramePathCode::Underlay
-                            }
-                            tessera_composite::presentation::FramePath::CursorOnly => {
-                                tessera_telemetry::FramePathCode::CursorOnly
-                            }
-                            tessera_composite::presentation::FramePath::NoDamage => {
-                                tessera_telemetry::FramePathCode::NoDamage
-                            }
-                            tessera_composite::presentation::FramePath::Retry => {
-                                tessera_telemetry::FramePathCode::Retry
-                            }
-                        };
                         tessera_telemetry::record(tessera_telemetry::FlightEvent::frame_submitted(
                             tessera_wayland::monotonic_ns() / 1_000,
                             u64::from(self.active_frame_profile.total_us),
                             u64::from(self.active_frame_profile.interval_us),
-                            path_code,
+                            flight_path(self.active_frame_profile.path),
                         ));
                     }
                     if !self.bypass.last_submission_was_cursor_only {

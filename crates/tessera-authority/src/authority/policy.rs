@@ -311,7 +311,6 @@ pub enum DeviceClass {
     KeyboardBacklight,
     Wifi,
     Bluetooth,
-    Cast,
     DoNotDisturb,
     PowerMode,
     HostPower,

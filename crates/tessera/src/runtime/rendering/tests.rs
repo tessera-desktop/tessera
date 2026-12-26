@@ -621,3 +621,5 @@ fn preview_split_is_bounded_and_falls_back_conservatively() {
     stack.cover(Rect::new(-1, -1, 322, 242), 0.0);
     assert_eq!(stack.preview_clips(cell), [None; 4]);
 }
+
+mod reel_handoff;

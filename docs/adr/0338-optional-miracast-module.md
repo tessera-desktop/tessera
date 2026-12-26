@@ -1,16 +1,16 @@
 ---
 id: ADR-0338
 title: "Optional compile-time Miracast module"
-status: accepted
+status: superseded
 date: 2026-12-22
 scope: [casting, runtime, shell/control_center, settings, packaging]
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0338. Optional compile-time Miracast module
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-12-22
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0188](0188-out-of-process-casting-and-discovery-service.md), [ADR-0192](0192-first-party-miracast-caster.md), [ADR-0311](0311-functional-data-tree-crate-owned-assets-and-declarative-destdir-install.md)
@@ -99,9 +99,8 @@ on explicit opt-in.
      `miracast` feature rather than `native`.
    - `scripts/lib/build.py` omits `tessera-cast` and `tessera-cast-capture`
      from default session builds.
-   - `xtask install` defaults to the `core` and `agent` components when
-     `--component` is omitted; `casting` is staged only when explicitly
-     requested (`--component casting` or `--component all`).
+   - `make install` defaults to `COMPONENTS=core,agent`. Include `casting`
+     in the list or set `COMPONENTS=all` to stage Miracast.
 
 ### Invariants & Behavioral Boundaries
 

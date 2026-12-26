@@ -25,14 +25,14 @@ Thank you for your interest in contributing to **tessera** (*autonomous surface 
 ## Documentation & Governance Policy Note
 
 Documentation and governance meta-standards live in `docs/dev/standards/` as a
-flat, portable suite — taxonomy, ADRs, RFCs, runbooks, testing, style, and
-postmortems. System-specific architecture, invariants, error handling, and PR
-workflows live directly under `docs/dev/`. AI assistants and contributors may read
+flat suite covering taxonomy, ADRs, RFCs, runbooks, testing, style,
+invariants, error handling and postmortems. See `docs/dev/architecture.md`
+for the workspace boundaries and `docs/dev/guides/workflow.md` for review gates. AI assistants and contributors may read
 them, but updates to the standards themselves are reserved for project
 maintainers.
 
 The machine-checked gates these standards describe are implemented by
 `xtask/`, clippy configuration, and the CI workflow: package conformity, crate
-dependency boundaries, bootstrap admission, vtable admission, ADR registry,
-build-profile contracts, panic discipline, chrome motion purity, formatting,
-and typos.
+dependency and interaction boundaries, vtable admission, ADR registry,
+documentation links, translation catalogs, panic discipline, chrome motion,
+release linkage and staging, formatting and spelling.

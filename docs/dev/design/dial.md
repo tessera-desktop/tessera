@@ -23,10 +23,8 @@ uses no space and has no hit targets.
 - The header pairs account information with a read-only battery gauge, Settings,
   Lock and Power. On narrow sheets the gauge takes the account's second line.
   Hosts without a battery leave that space to the account.
-- Wi-Fi and Bluetooth lead. Cast (shown when built with `--features miracast` or
-  while a cast/virtual-display session is active; ADR-0338) shares the second row
-  with Power profile, Do Not Disturb (crescent moon) and appearance (half-filled
-  circle). When space is tight, the Cast tile moves its status into a tooltip.
+- Wi-Fi and Bluetooth lead. Power profile, Do Not Disturb and appearance
+  share the second row equally, including during virtual output capture.
   Detail pages replace the main page and its account header.
 - Each slider sits between its icon and a fixed-width percentage. The
   microphone icon highlights live capture. Display and keyboard brightness
@@ -80,9 +78,9 @@ chrome symbols in `tessera_design::icons` so every sheet uses the same geometry.
   (quick-toggle tiles, detail power switches, action pills such as Cancel and
   Connect, and session strip buttons) keep their tonal surface **still on
   hover** (no fill wash or transient hover border), waking only their
-  foreground glyph, label, or knob smoothly along `hover_t` and deepening on
+  foreground glyph, label, or knob through `interaction::Progress` and deepening on
   press. List rows apply a whisper-quiet neutral tint inside their contour on
-  hover and deepen on press (`themes::dial_feedback`). Inline icon
+  hover and deepen on press (`hud.interaction.row_style(false)`). Inline icon
   actions (header actions, back, scan, disclosure chevrons, mute buttons,
   secondary transport controls, tray icons) **stay plateless** — transparent
   background at rest, hover, and press — communicating state purely through

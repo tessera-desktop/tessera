@@ -1,6 +1,8 @@
 //! Enforce hard architectural dependency boundaries over `cargo metadata`
-//! and per-crate lint policy invariants (ADR-0207, ADR-0283, ADR-0338, ADR-0339,
+//! and per-crate lint policy invariants (ADR-0207, ADR-0283, ADR-0353, ADR-0339,
 //! ADR-0349, INV-ARCH-49).
+
+mod interaction;
 
 use crate::error::{Result, bail};
 use crate::workspace::{self, Package};
@@ -67,9 +69,16 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
     let mut errors = BTreeSet::new();
     for package in packages {
         let name = package.name.as_str();
+        // [INV-ARCH-195] The archived source is available at v0.0.136.
+        if matches!(name, "tessera-cast" | "tessera-cast-capture") {
+            errors.insert(format!("archived package in the workspace: {name}"));
+        }
         for dep in &package.dependencies {
             let kind = dep.kind();
             let target = dep.name.as_str();
+            if matches!(target, "tessera-cast" | "tessera-cast-capture") {
+                errors.insert(format!("archived dependency: {name} -> {target}"));
+            }
 
             if target == APPLICATION && name != APPLICATION_CONSUMER {
                 errors.insert(format!("forbidden {kind} dependency: {name} -> {target}"));
@@ -128,11 +137,6 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                             "heavyweight dependency in minimal {name}: {target}"
                         ));
                     }
-                    (_, "tessera-cast") if !dep.optional => {
-                        errors.insert(format!(
-                            "optional-only Miracast module must remain optional in {name}: {target}"
-                        ));
-                    }
                     _ => (),
                 }
             }
@@ -174,11 +178,12 @@ pub fn run() -> Result<()> {
     let packages = workspace::packages()?;
     let mut errors = violations(&packages);
     errors.extend(motion_lint_violations(&workspace::root()));
+    interaction::check(&packages, &mut errors)?;
     if !errors.is_empty() {
         bail!("{}", errors.into_iter().collect::<Vec<_>>().join("\n"));
     }
     println!(
-        "Crate dependency boundaries: OK ({} packages)",
+        "Dependency and interaction boundaries: OK ({} packages)",
         packages.len()
     );
     Ok(())
@@ -230,11 +235,13 @@ mod tests {
     }
 
     #[test]
-    fn miracast_dependency_must_remain_optional() {
-        let mut packages = [package("tessera", &[("tessera-cast", None, false)])];
-        assert_eq!(violations(&packages).len(), 1);
-        packages[0].dependencies[0].optional = true;
-        assert!(violations(&packages).is_empty());
+    fn archived_miracast_is_outside_the_workspace_and_dependency_graph() {
+        for name in ["tessera-cast", "tessera-cast-capture"] {
+            assert_eq!(violations(&[package(name, &[])]).len(), 1);
+            let mut app = package("tessera", &[(name, None, false)]);
+            app.dependencies[0].optional = true;
+            assert_eq!(violations(&[app]).len(), 1);
+        }
     }
 
     #[test]

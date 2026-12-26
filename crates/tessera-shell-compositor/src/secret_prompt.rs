@@ -229,6 +229,7 @@ impl Chrome for SecretPrompt {
         let display = input.display_size();
         let cursor = input.cursor();
         let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = PromptLayout::for_display(display, self.modal_reserved, self.reason.is_some());
 
@@ -353,8 +354,8 @@ impl Chrome for SecretPrompt {
             "tessera-secret-prompt-cancel",
             layout.cancel,
             "Cancel",
-            ActionButtonStyle::Subtle,
-            cancel_hovered,
+            ActionButtonStyle::Default,
+            tessera_design::PointerState::at(cancel_hovered, down),
             &design,
         );
         render_action_button(
@@ -363,7 +364,7 @@ impl Chrome for SecretPrompt {
             layout.accept,
             "Unlock",
             ActionButtonStyle::Accented,
-            accept_hovered,
+            tessera_design::PointerState::at(accept_hovered, down),
             &design,
         );
 

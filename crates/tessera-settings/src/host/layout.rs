@@ -4,6 +4,7 @@ use super::*;
 impl SettingsHost {
     /// Build one frame of the window at `size` logical pixels.
     pub fn render(&mut self, f: &mut Frame, size: (f32, f32), i18n: &Localizer) {
+        tessera_design::interaction::configure_cursors(f);
         let design = *self.design();
         let palette = self.palette();
         let compact = size.0 < COMPACT_BREAKPOINT;
@@ -261,16 +262,9 @@ fn apply_bar(f: &mut Frame, kit: &Kit, state: DraftState) -> BarAction {
                     );
                     f.flex(1.0);
                     f.spacer(0.0);
-                    f.push_style(
-                        Style::new()
-                            .with_bg(p.control)
-                            .with_bg_hover(p.control_hover)
-                            .with_bg_pressed(p.control_pressed),
-                    );
                     if kit::button(f, kit, revert, false, false) {
                         action = BarAction::Revert;
                     }
-                    f.pop_style();
                     if kit::button(f, kit, apply, true, !can_apply) {
                         action = BarAction::Apply;
                     }

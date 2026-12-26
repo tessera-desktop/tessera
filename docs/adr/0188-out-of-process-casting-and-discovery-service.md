@@ -1,16 +1,16 @@
 ---
 id: ADR-0188
 title: "Out-of-Process Casting and Discovery Service, and the Control-Center Cast Surface"
-status: accepted
+status: superseded
 date: 2026-10-26
 scope: shell/control_center, desktop/system, runtime, protocol
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0188. Out-of-Process Casting and Discovery Service, and the Control-Center Cast Surface
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-10-26
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0001](0001-scope-and-responsibility-boundary.md), [ADR-0128](0128-peer-identity-bound-built-in-scopes-and-capture-indicator.md), [ADR-0186](0186-session-scoped-virtual-extend-outputs-and-offscreen-output-streaming.md)

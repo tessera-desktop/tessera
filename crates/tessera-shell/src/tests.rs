@@ -419,59 +419,92 @@ fn reserved_inset_clamps_to_non_negative() {
 }
 
 #[test]
-fn cursor_shape_discriminants_match_protocol_table() {
-    let cases = [
-        (CursorShape::Default, "default"),
-        (CursorShape::Pointer, "pointer"),
-        (CursorShape::Crosshair, "crosshair"),
-        (CursorShape::Text, "text"),
-        (CursorShape::NotAllowed, "not-allowed"),
-        (CursorShape::Grab, "grab"),
-        (CursorShape::Grabbing, "grabbing"),
-        (CursorShape::ResizeEw, "ew-resize"),
-        (CursorShape::ResizeNs, "ns-resize"),
-    ];
-    for (shape, expected_name) in cases {
+fn cursor_hints_match_the_wayland_shape_table() {
+    use optics_ui::CursorHint;
+    for (hint, name) in [
+        (CursorHint::Default, "default"),
+        (CursorHint::Pointer, "pointer"),
+        (CursorHint::Busy, "wait"),
+        (CursorHint::Crosshair, "crosshair"),
+        (CursorHint::Text, "text"),
+        (CursorHint::Copy, "copy"),
+        (CursorHint::Move, "move"),
+        (CursorHint::NotAllowed, "not-allowed"),
+        (CursorHint::Grab, "grab"),
+        (CursorHint::Grabbing, "grabbing"),
+        (CursorHint::ResizeEw, "ew-resize"),
+        (CursorHint::ResizeNs, "ns-resize"),
+        (CursorHint::ResizeNesw, "nesw-resize"),
+        (CursorHint::ResizeNwse, "nwse-resize"),
+        (CursorHint::ZoomIn, "zoom-in"),
+        (CursorHint::ZoomOut, "zoom-out"),
+    ] {
+        let shape = CursorShape::from(hint).protocol_shape().unwrap();
         assert_eq!(
-            tessera_primitives::cursor_shape::xdg_names(shape as u32)[0],
-            expected_name,
-            "CursorShape::{shape:?} discriminant {} must match wp_cursor_shape_device_v1",
-            shape as u32
+            tessera_primitives::cursor_shape::xdg_names(shape)[0],
+            name,
+            "{hint:?}"
         );
+    }
+    assert_eq!(CursorShape::from(CursorHint::Hidden).protocol_shape(), None);
+}
+
+#[test]
+fn shell_controls_use_the_arrow_but_links_keep_the_hand() {
+    struct CapturingComponent(optics_ui::ButtonVariant);
+    impl Chrome for CapturingComponent {
+        fn requires_composition(&self) -> bool {
+            true
+        }
+        fn render(
+            &mut self,
+            frame: &mut Frame,
+            _input: &Input,
+            _windows: &[Window],
+            _workspaces: &WorkspaceSnapshot,
+            _i18n: &Localizer,
+            _out: &mut ChromeEvents,
+        ) {
+            frame
+                .action("Details")
+                .variant(self.0)
+                .size(120., 40.)
+                .show();
+        }
+
+        fn captures_pointer(
+            &self,
+            _x: f32,
+            _y: f32,
+            _display: (f32, f32),
+            _windows: &[Window],
+            _workspaces: &WorkspaceSnapshot,
+        ) -> bool {
+            true
+        }
+    }
+
+    for (variant, expected) in [
+        (optics_ui::ButtonVariant::Default, CursorShape::Default),
+        (optics_ui::ButtonVariant::Link, CursorShape::Link),
+    ] {
+        let mut shell = Shell::headless().unwrap();
+        shell.add(Box::new(CapturingComponent(variant)));
+        let size = (320., 200.);
+        let mut input = Input::new(size, 1. / 60.);
+        input.set_cursor(-1., -1.);
+        shell.prepare_frame(&input);
+        shell.activate_scene().unwrap();
+        input.set_cursor(20., 15.);
+        shell.prepare_frame(&input);
+        assert_eq!(shell.cursor_shape_at(20., 15., size), Some(expected));
+        shell.frame_headless(&input);
+        assert_eq!(shell.cursor_hint(), expected);
     }
 }
 
 #[test]
-fn cursor_shape_from_ui_cursor_hint() {
-    assert_eq!(CursorShape::from_hint(optics_ui::CursorHint::Default), None);
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::Pointer),
-        Some(CursorShape::Pointer)
-    );
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::Text),
-        Some(CursorShape::Text)
-    );
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::ResizeNs),
-        Some(CursorShape::ResizeNs)
-    );
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::ResizeEw),
-        Some(CursorShape::ResizeEw)
-    );
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::Grab),
-        Some(CursorShape::Grab)
-    );
-    assert_eq!(
-        CursorShape::from_hint(optics_ui::CursorHint::Grabbing),
-        Some(CursorShape::Grabbing)
-    );
-}
-
-#[test]
-fn cursor_shape_at_defaults_to_arrow_and_filters_pointer_hint() {
+fn cursor_shape_at_falls_back_to_ui_cursor_hint() {
     struct CapturingComponent(optics_ui::CursorHint);
     impl Chrome for CapturingComponent {
         fn requires_composition(&self) -> bool {
@@ -501,62 +534,19 @@ fn cursor_shape_at_defaults_to_arrow_and_filters_pointer_hint() {
         }
     }
 
-    for hint in [
-        optics_ui::CursorHint::Default,
-        optics_ui::CursorHint::Pointer,
-    ] {
-        let mut shell = Shell::headless().unwrap();
-        shell.add(Box::new(CapturingComponent(hint)));
-        let input = Input::default();
-        shell.frame_headless(&input);
-        assert_eq!(
-            shell.cursor_shape_at(10.0, 10.0, (1920.0, 1080.0)),
-            Some(CursorShape::Default),
-            "capturing chrome must own the cursor as Default for {hint:?}"
-        );
-    }
-}
-
-#[test]
-fn cursor_shape_at_falls_back_to_ui_cursor_hint() {
-    struct CapturingComponent;
-    impl Chrome for CapturingComponent {
-        fn requires_composition(&self) -> bool {
-            true
-        }
-        fn render(
-            &mut self,
-            frame: &mut Frame,
-            _input: &Input,
-            _windows: &[Window],
-            _workspaces: &WorkspaceSnapshot,
-            _i18n: &Localizer,
-            _out: &mut ChromeEvents,
-        ) {
-            frame.set_cursor_hint(optics_ui::CursorHint::Text);
-        }
-
-        fn captures_pointer(
-            &self,
-            _x: f32,
-            _y: f32,
-            _display: (f32, f32),
-            _windows: &[Window],
-            _workspaces: &WorkspaceSnapshot,
-        ) -> bool {
-            true
-        }
-    }
-
     let mut shell = Shell::headless().unwrap();
-    shell.add(Box::new(CapturingComponent));
-    let input = Input::default();
-    shell.frame_headless(&input);
-    assert_eq!(shell.cursor_hint(), Some(CursorShape::Text));
-    assert_eq!(
-        shell.cursor_shape_at(10.0, 10.0, (1920.0, 1080.0)),
-        Some(CursorShape::Text)
-    );
+    let display = (1920., 1080.);
+    assert_eq!(shell.cursor_shape_at(10., 10., display), None);
+    shell.add(Box::new(CapturingComponent(optics_ui::CursorHint::Hidden)));
+    for hint in [
+        optics_ui::CursorHint::Hidden,
+        optics_ui::CursorHint::Text,
+        optics_ui::CursorHint::Default,
+    ] {
+        shell.with_component_mut::<CapturingComponent, _>(|component| component.0 = hint);
+        shell.frame_headless(&Input::default());
+        assert_eq!(shell.cursor_shape_at(10., 10., display), Some(hint.into()));
+    }
 }
 
 /// A full-output cover reports its own opacity, so the compositor can tell
@@ -753,6 +743,23 @@ fn a_pointer_outside_chrome_claims_nothing() {
         shell.pointer_damage_regions(500.0, 500.0, (1920.0, 1080.0)),
         Some(Vec::new())
     );
+}
+
+#[test]
+fn fractional_ui_damage_covers_every_touched_pixel() {
+    let mut regions = Vec::new();
+    for w in [0., 1.5] {
+        shell_queries::push_damage(
+            &mut regions,
+            optics_ui::Rect {
+                x: -0.25,
+                y: 4.5,
+                w,
+                h: 1.75,
+            },
+        );
+    }
+    assert_eq!(regions, [tessera_primitives::Rect::new(-1, 4, 3, 3)]);
 }
 
 /// `[INV-ARCH-92]`-adjacent: the scene must be **built** by the time damage

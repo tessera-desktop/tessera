@@ -321,6 +321,7 @@ impl DisplayModule {
                     let interactive = selected || !locked;
                     let opts = LayoutOpts {
                         width: tile_w,
+                        style: p.interaction.row_style(selected),
                         padding: Insets::all(m.space_md),
                         gap: 2.0,
                         bg: p.card,
@@ -894,7 +895,7 @@ fn screen_shape(frame: &mut Frame, kit: &Kit, mode: &OutputMode, selected: bool)
                     width: w,
                     height: h,
                     padding: Insets::all(3.0),
-                    bg: if selected { p.accent } else { p.control_hover },
+                    bg: if selected { p.accent } else { p.control },
                     corner_radii: CornerRadii::uniform(5.0),
                     ..Default::default()
                 })

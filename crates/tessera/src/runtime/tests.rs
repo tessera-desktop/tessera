@@ -256,7 +256,7 @@ fn desktop_preferences_have_one_deterministic_override_chain() {
 
     let defaults = resolve_desktop_preferences(None, &PreferenceOverrides::default());
     assert_eq!(defaults.icon_theme, "hicolor");
-    assert_eq!(defaults.cursor_theme, "default");
+    assert_eq!(defaults.cursor_theme, "tessera-user");
     assert_eq!(defaults.cursor_size, 24);
     assert_eq!(
         defaults.color_scheme,
@@ -558,12 +558,11 @@ fn builtin_scopes_are_fail_closed_allowlists() {
     }));
 }
 
-/// The compositor side of the casting contract (ADR-0188) is already a subset
-/// of the identity-bound `atrium-portal` scope: the virtual-output + stream
+/// The identity-bound `atrium-portal` scope covers the virtual output and stream
 /// pair a `ScreenCast` `SourceType::VIRTUAL` session needs, plus output-scoped
 /// input on a virtual connector and nothing on a physical one.
 #[test]
-fn portal_scope_covers_the_cast_contract() {
+fn portal_scope_covers_virtual_output_streams() {
     let scopes = builtin_ipc_scopes();
     let portal = scopes
         .get(tessera_protocol::LOCAL_PORTAL_SCOPE)

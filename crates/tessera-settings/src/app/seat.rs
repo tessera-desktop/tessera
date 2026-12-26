@@ -3,19 +3,10 @@ use super::*;
 
 impl App {
     fn clear_pointer_focus(&mut self) {
+        self.pointer_cursor.leave();
         self.pointer_on_surface = false;
         self.input.pointer_left();
         self.frames.discrete_input();
-    }
-
-    pub(super) fn set_cursor(&mut self, shape: Shape) {
-        if self.cursor_shape == Some(shape) {
-            return;
-        }
-        if let Some(device) = &self.cursor_device {
-            device.set_shape(self.last_pointer_serial, shape);
-            self.cursor_shape = Some(shape);
-        }
     }
 
     fn handle_key(&mut self, event: KeyEvent, pressed: bool, repeat: bool) {
@@ -39,17 +30,6 @@ impl App {
         }
         self.input.key(&event, pressed, repeat);
         self.frames.discrete_input();
-    }
-}
-
-pub(super) fn cursor_shape(hint: optics_ui::CursorHint) -> Shape {
-    match hint {
-        optics_ui::CursorHint::Default | optics_ui::CursorHint::Pointer => Shape::Default,
-        optics_ui::CursorHint::Text => Shape::Text,
-        optics_ui::CursorHint::ResizeNs => Shape::NsResize,
-        optics_ui::CursorHint::ResizeEw => Shape::EwResize,
-        optics_ui::CursorHint::Grab => Shape::Grab,
-        optics_ui::CursorHint::Grabbing => Shape::Grabbing,
     }
 }
 
@@ -169,8 +149,7 @@ impl Dispatch<WlPointer, ()> for App {
             } => {
                 if surface == app.wl_surface {
                     app.pointer_on_surface = true;
-                    app.last_pointer_serial = serial;
-                    app.cursor_shape = None;
+                    app.pointer_cursor.enter(serial);
                     app.pointer_pos = (surface_x, surface_y);
                     app.input.pointer_moved(app.pointer_pos);
                     app.frames.discrete_input();
@@ -199,7 +178,6 @@ impl Dispatch<WlPointer, ()> for App {
                 ..
             } => {
                 if app.pointer_on_surface {
-                    app.last_pointer_serial = serial;
                     let pressed = state == ButtonState::Pressed;
                     if pressed {
                         app.input_serial = serial;

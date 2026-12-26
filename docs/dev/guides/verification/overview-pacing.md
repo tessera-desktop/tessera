@@ -34,7 +34,7 @@ export TESSERA_TARGET_DIR="$PWD/target/release-fast"
 export TESSERA_AUTOMATION_TRACE_DIR="$(mktemp -d)"
 export TESSERA_PROFILE_CLIENTS=6 TESSERA_PROFILE_ACTIVE=6
 export TESSERA_AUTOMATION_BACKEND=headless
-case_name=desktop_automation::overview_profile::overview_frame_profile
+case_name=desktop_automation::vista_profile::vista_frame_profile
 "$profile_bin" --list --ignored --exact "$case_name" | grep -Fx "$case_name: test" &&
   chrt -o 0 "$profile_bin" --exact "$case_name" --ignored --nocapture --test-threads=1
 ```
@@ -101,7 +101,7 @@ under `profile` and rejects a mismatched source, malformed provenance or
 multiple headers. Plain compositor logs and older samples lack this field.
 
 The ordinary `desktop_automation::` suite includes
-`overview_resource_lifecycle_and_mid_upload_exit_recovery`, which runs a
+`vista_profile::vista_resource_lifecycle_and_mid_upload_exit_recovery`, which runs a
 fixed headless `1200x800@60` workload of six 320 × 240 full-frame SHM
 clients (> 256 KiB, triggering `UploadBuffer` promotion) across one warm-up
 and five churn rounds with overview toggles and mid-upload client `SIGKILL`.

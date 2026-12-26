@@ -317,7 +317,6 @@ pub(super) struct HostProbes {
     pub(super) system_status: tessera_shell::component::SystemStatus,
     pub(super) network: crate::network::NetworkHandle,
     pub(super) bluetooth: crate::bluetooth::BluetoothHandle,
-    pub(super) casting: crate::casting::CastHandle,
     pub(super) pending_status:
         std::sync::Arc<std::sync::Mutex<Option<tessera_shell::component::SystemStatus>>>,
     pub(super) status_refresh_tx: super::power_uevent::StatusRefreshHandle,

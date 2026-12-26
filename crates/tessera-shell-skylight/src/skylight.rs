@@ -1160,12 +1160,7 @@ mod tests {
                 scene.draw(pass.as_raw().cast(), (0.0, 0.0)).unwrap();
             }
             pass.end().unwrap();
-            let (_, _, stride, pixels) = canvas.read_pixels().unwrap();
-            let mut tight = Vec::with_capacity((w * h * 4) as usize);
-            for row in 0..h as usize {
-                let start = row * stride as usize;
-                tight.extend_from_slice(&pixels[start..start + (w as usize) * 4]);
-            }
+            let (_, _, _, pixels) = canvas.read_pixels().unwrap();
 
             // Compute exact battery gauge rect matching `render_card`.
             let inner_right = card.x + card.w - CARD_PAD;
@@ -1176,7 +1171,7 @@ mod tests {
                 w: GAUGE_W,
                 h: GAUGE_H,
             };
-            (w, h, tight, gauge)
+            (w, h, pixels, gauge)
         };
 
         let is_ink_bolt = |px: &[u8], design: &Design| {

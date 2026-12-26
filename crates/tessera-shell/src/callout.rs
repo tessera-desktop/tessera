@@ -11,7 +11,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use optics_gfx::{Arena, Brush, CornerRadii, DisplayList, Encoder};
+use optics_gfx::{Arena, Brush, CornerRadii, DisplayList, Encoder, FillRule, Path, StrokeStyle};
 use optics_ui::{Color, Frame, Insets, LayoutOpts, Rect, Shadow};
 use tessera_design::materials::{
     self, CalloutBeak, CalloutBeakSide, chrome_place, elevation_shadow, report_backdrop_callout,
@@ -298,48 +298,6 @@ pub fn place_callout(
     );
 }
 
-struct RawPath<'arena> {
-    raw: *mut optics_gfx::sys::optics_gfx_path,
-    _arena: std::marker::PhantomData<&'arena Arena>,
-}
-
-impl<'arena> RawPath<'arena> {
-    fn new(arena: &'arena Arena) -> Option<Self> {
-        let mut raw = std::ptr::null_mut();
-        // SAFETY: `arena` outlives `Self`, and `raw` is a valid out-pointer.
-        let rc = unsafe { optics_gfx::sys::optics_gfx_path_create(&mut raw, arena.as_raw()) };
-        if rc != optics_gfx::sys::optics_gfx_result::OPTICS_GFX_OK || raw.is_null() {
-            return None;
-        }
-        Some(Self {
-            raw,
-            _arena: std::marker::PhantomData,
-        })
-    }
-
-    fn move_to(&self, x: f32, y: f32) {
-        // SAFETY: `self.raw` is live for `'arena`.
-        unsafe { optics_gfx::sys::optics_gfx_path_move_to(self.raw, x, y) };
-    }
-
-    fn line_to(&self, x: f32, y: f32) {
-        // SAFETY: `self.raw` is live for `'arena`.
-        unsafe { optics_gfx::sys::optics_gfx_path_line_to(self.raw, x, y) };
-    }
-
-    fn cubic_to(&self, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
-        // SAFETY: `self.raw` is live for `'arena`.
-        unsafe {
-            optics_gfx::sys::optics_gfx_path_cubic_to(self.raw, c1x, c1y, c2x, c2y, x, y);
-        }
-    }
-
-    fn close(&self) {
-        // SAFETY: `self.raw` is live for `'arena`.
-        unsafe { optics_gfx::sys::optics_gfx_path_close(self.raw) };
-    }
-}
-
 fn build_callout_display_list(
     body: Rect,
     radius: f32,
@@ -350,8 +308,11 @@ fn build_callout_display_list(
     shadow: Shadow,
 ) -> Option<(DisplayList, u64)> {
     let arena = Arena::with_capacity(4096).ok()?;
-    let path = RawPath::new(&arena)?;
+    let path = Path::new(&arena).ok()?;
     trace_g2_callout_path(&path, body, radius, beak);
+    if path.dropped_count() != 0 {
+        return None;
+    }
 
     let mut encoder = Encoder::new().ok()?;
     if shadow.blur > 0.0 && shadow.color.a() > 0 {
@@ -370,10 +331,17 @@ fn build_callout_display_list(
         );
     }
     if fill.a() > 0 {
-        encode_path_geometry(&mut encoder, &path, fill.raw(), 0.0);
+        encoder.fill_path(&path, FillRule::NonZero, &Brush::solid(fill.raw()));
     }
     if border_width > 0.0 && border.a() > 0 {
-        encode_path_geometry(&mut encoder, &path, border.raw(), border_width);
+        encoder.stroke_path(
+            &path,
+            StrokeStyle {
+                width: border_width,
+                ..Default::default()
+            },
+            &Brush::solid(border.raw()),
+        );
     }
 
     let list = encoder.finish().ok()?;
@@ -381,37 +349,10 @@ fn build_callout_display_list(
     Some((list, revision))
 }
 
-fn encode_path_geometry(encoder: &mut Encoder, path: &RawPath<'_>, color: u32, stroke_width: f32) {
-    let geom = optics_gfx::sys::optics_gfx_geometry {
-        kind: optics_gfx::sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_PATH,
-        _pad: [0; 3],
-        stroke: optics_gfx::sys::optics_gfx_stroke_style {
-            width: stroke_width,
-            ..Default::default()
-        },
-        __bindgen_anon_1: optics_gfx::sys::optics_gfx_geometry__bindgen_ty_1 {
-            path: optics_gfx::sys::optics_gfx_geom_path_data {
-                path: path.raw,
-                fill_rule: optics_gfx::sys::optics_gfx_fill_rule::OPTICS_GFX_FILL_NON_ZERO,
-            },
-        },
-    };
-    let brush = Brush::solid(color);
-    let opts = optics_gfx::sys::optics_gfx_encoder_draw_geometry_opts {
-        geom: &geom,
-        brush: brush.as_raw(),
-        slot: 0,
-        use_slot: false,
-    };
-    // SAFETY: `encoder`, `geom` (and its `path`), and `brush` are live for this call.
-    // `optics_gfx_encoder_draw_geometry` deep-copies the path vertices into the display list.
-    unsafe { optics_gfx::sys::optics_gfx_encoder_draw_geometry(encoder.as_raw(), &opts) };
-}
-
 /// Trace a closed clockwise G2-continuous callout path: L4 superellipse corners
 /// + smooth concave-filleted rounded beak on `beak.side`.
 fn trace_g2_callout_path(
-    path: &RawPath<'_>,
+    path: &Path<'_>,
     body: Rect,
     requested_radius: f32,
     beak: Option<CalloutBeak>,
@@ -498,7 +439,7 @@ fn trace_g2_callout_path(
 /// Emit two symmetric cubic Béziers approximating the L4 G2 superellipse corner
 /// from `start` to `end` around corner `vertex`, with exact `κ = 0` curvature at
 /// both straight-edge joins.
-fn trace_g2_corner(path: &RawPath<'_>, start: (f32, f32), end: (f32, f32), vertex: (f32, f32)) {
+fn trace_g2_corner(path: &Path<'_>, start: (f32, f32), end: (f32, f32), vertex: (f32, f32)) {
     let ox = start.0 + end.0 - vertex.0;
     let oy = start.1 + end.1 - vertex.1;
     let ux = start.0 - ox;
@@ -529,7 +470,7 @@ fn trace_g2_corner(path: &RawPath<'_>, start: (f32, f32), end: (f32, f32), verte
 /// Matches the rotated-diamond + cubic smooth-union SDF in `frosted.comp.slang`
 /// and `liquid_glass.comp.slang` to within ~0.12 px.
 fn trace_beak(
-    path: &RawPath<'_>,
+    path: &Path<'_>,
     center: (f32, f32),
     along: (f32, f32),
     outward: (f32, f32),
@@ -676,18 +617,20 @@ mod tests {
     }
 
     #[test]
-    fn callout_display_list_builds_for_all_beak_sides() {
+    fn callout_display_list_renders_each_beak_after_the_path_arena_drops() {
         let body = Rect {
             x: 20.0,
             y: 20.0,
             w: 120.0,
             h: 28.0,
         };
-        for side in [
-            CalloutBeakSide::Bottom,
-            CalloutBeakSide::Top,
-            CalloutBeakSide::Left,
-            CalloutBeakSide::Right,
+        // Sample inside the beak, beyond the rectangular body on each side.
+        let mut canvas = optics_gfx::Canvas::new_cpu(160, 68, 1.0).unwrap();
+        for (side, x, y) in [
+            (CalloutBeakSide::Bottom, 80, 50),
+            (CalloutBeakSide::Top, 80, 17),
+            (CalloutBeakSide::Left, 17, 34),
+            (CalloutBeakSide::Right, 142, 34),
         ] {
             let beak = CalloutBeak {
                 side,
@@ -705,8 +648,21 @@ mod tests {
                 Shadow::new(0.0, 4.0, 12.0, 0.0, Color::rgba(0, 0, 0, 100)),
             )
             .expect("callout display list should compile");
-            assert!(dl.command_count() >= 3);
-            assert!(rev != 0);
+            assert_eq!(dl.command_count(), 3); // shadow, fill and stroke
+            assert_ne!(rev, 0);
+            let pass = canvas
+                .begin_session(
+                    (),
+                    optics_gfx::CanvasPassOptions {
+                        clear: Some(0),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            pass.submit_display_list(&dl).unwrap();
+            pass.end().unwrap();
+            let alpha = canvas.pixels().unwrap()[(y * 160 + x) * 4 + 3];
+            assert!(alpha >= 240, "{side:?} beak alpha was {alpha}");
         }
     }
 }

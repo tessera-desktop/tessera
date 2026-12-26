@@ -11,9 +11,10 @@ negative_knowledge: true
 # ADR-0311: Functional data/ tree, crate-owned embedded assets, and declarative DESTDIR staging
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — Miracast-specific provisions are historical.
 - Date: 2026-12-15
 - Deciders: Tessera Maintainers
-- Consulted: `data/manifest.toml`, `docs/how-to/build-and-run.md`, `xtask`, CI
+- Note: The root `Makefile` now owns staging. The installer and manifest checks formerly in `xtask` have been retired.
 - Supersedes: [ADR-0241](0241-system-mirrors-the-install-prefix.md)
 - Amends: [ADR-0069](0069-documentation-owned-installation-and-throwaway-development-staging.md)
 - Amended by: [ADR-0338](0338-optional-miracast-module.md) — `casting` is an opt-in install component; default staging installs `core` and `agent`.
@@ -51,63 +52,48 @@ gaps remained compared to standard Linux desktop packaging practice:
 - Align root layout with established Linux desktop conventions (`data/`).
 - Keep embedded binary assets owned by the crate that compiles them in, with no
   cross-crate `../../../assets/` traversal.
-- Make `--prefix`, `--bindir`, `--datadir`, `--sysconfdir`, and systemd unit
+- Make the binary, data, configuration and systemd unit
   directories genuinely configurable via `.in` templates.
-- Provide a single machine-readable install manifest and a fail-closed
+- Provide one executable install contract and a fail-closed
   `DESTDIR`-only staging interface that never touches host `/` or `~/.local`.
 
 ## Decision Outcome
 
 1. **Crate-owned embedded assets and fixture placement replace root `assets/`.**
    - Bundled cursor SVG themes live under `crates/tessera-assets/assets/cursors/`.
-   - Bundled shell icons live under `crates/tessera-shell/assets/icons/`.
+   - Bundled shell icons live under `crates/tessera-shell-catalog/assets/icons/`.
    - The default fallback wallpaper lives under
      `crates/tessera-wallpaper/assets/procedural-generation.png` and is exported
      once as `tessera_wallpaper::DEFAULT_WALLPAPER_BYTES`.
-   - Local developer VRM debug drop-ins live under
-     `crates/tessera-avatar/assets/debug/`.
-   - The Alpine parallax example planes live beside their example config under
-     `docs/examples/parallax-wallpaper/layers/`, and the sample test video lives
-     under `tests/fixtures/wallpapers/wallpaper.mp4`.
+   - Test media lives in `tests/fixtures/`. [ADR-0348](0348-image-and-video-only-wallpaper.md)
+     retired the parallax example.
+
 2. **Functional `data/` replaces prefix-mirrored `system/`.**
    Installable non-binary artifacts live in functional directories under `data/`:
    `data/bin/`, `data/systemd/{user,system}/`, `data/pam/`,
    `data/applications/`, and `data/icons/`.
 3. **Templates parameterize installed paths.**
-   Files containing installed paths use the `.in` suffix and `@var@`
-   placeholders (`@bindir@`, `@datadir@`, `@sysconfdir@`,
-   `@systemduserunitdir@`, `@systemdsystemunitdir@`, `@prefix@`). In particular,
-   `data/systemd/user/tessera.service.in` declares `ExecStart=@bindir@/tessera`.
-4. **`data/manifest.toml` is the single source of truth.**
-   It declares every shipped `[[binary]]` and `[[file]]` with destination
-   template, POSIX mode (`0755` or `0644`), component (`core`, `agent`,
-   `casting`), and `template` flag.
-5. **Fail-closed `DESTDIR`-only staging via `xtask install` and thin root `Makefile`.**
-   - `cargo run --locked -p xtask -- install --destdir <DIR> [OPTIONS]` and
-     `make install DESTDIR=<DIR> [PREFIX=/usr] [SYSCONFDIR=/etc] ...` stage
-     already-built artifacts into `DESTDIR` without compiling implicitly.
-   - `DESTDIR` is mandatory and may never be empty or `/`; host `/` and
-     `~/.local` are never written, preserving ADR-0069's isolation guarantee.
-   - `make install-data DESTDIR=<DIR>` / `--data-only` stages non-binary data
-     and renders templates for throwaway XDG staging and CI verification.
-6. **Unified `xtask check-install-manifest` gate replaces `check-system-files`.**
-   One gate enforces workspace binary parity, `data/` tree completeness, on-disk
-   file modes, `.in` template expansion under `/usr` and `/usr/local`, absence
-   of hardcoded `ExecStart=/usr/bin/tessera`, 1:1 agreement with the Install
-   Manifest table in `docs/how-to/build-and-run.md`, and living Markdown path
-   resolution (including rejecting retired `system/` and root `assets/` paths).
+   `data/systemd/user/tessera.service.in` expands `@bindir@` and
+   `@systemdsystemunitdir@`. The unit starts the compositor at the selected
+   binary path without embedding the package root.
+4. **The root Makefile owns staging.** `make install` copies prebuilt
+   binaries and data. `make install-data` needs no compiled binaries.
+   The [install guide](../how-to/build-and-run.md#install-manifest)
+   lists destinations, components and overrides.
+5. **Exercise the installer in CI.** The
+   [packaging tests](../../scripts/tests/test_install.py) stage each
+   component, the default selection and the complete package. CI also
+   stages the actual release binaries under a non-default prefix.
 
 ### Invariants & Behavioral Boundaries
 
-- `[INV-ARCH-182] Single Declarative Install Contract`: Every shipped binary
-  and every file under `data/` (except `data/manifest.toml`) is declared once in
-  `data/manifest.toml`, agrees with `docs/how-to/build-and-run.md` and desktop
-  entry metadata (`Exec`/`TryExec`/`Icon`/`StartupWMClass`), and is enforced
-  fail-closed by `cargo run -p xtask -- check-install-manifest`.
-- `[INV-ARCH-183] Relocatable Templates and DESTDIR Isolation`: Shipped units
-  never hardcode `/usr/bin/tessera`; `xtask install` and `Makefile` refuse to
-  run without an explicit non-root `DESTDIR`, refuse host `/` and `~/.local`,
-  and stage files atomically without following target symlinks.
+- [INV-ARCH-182] The installed paths and modes match the documented
+  components. Every file under `data/` has a documented source and the
+  default binary set agrees with the session launcher.
+- [INV-ARCH-183] Staging requires a separate package root. Reject protected
+  destinations, escaping paths and symlinks within that tree. Stop on a
+  failed copy. The packager owns the private staging directory and publishes
+  it only after the command succeeds.
 
 ## Rejected Alternatives & Negative Knowledge
 
@@ -137,5 +123,5 @@ gaps remained compared to standard Linux desktop packaging practice:
 
 - Breaking for external packaging recipes that copied paths directly from
   `system/`.
-- Adding a new shipped file requires adding its row to both `data/manifest.toml`
-  and `docs/how-to/build-and-run.md` (drift is caught immediately in CI).
+- A shipped file needs an install rule and a row in the public guide.
+  A failed staging attempt can leave a partial package in `DESTDIR`.

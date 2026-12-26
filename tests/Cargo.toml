@@ -22,6 +22,12 @@ optics-window-pacing = ["dep:tessera-wayland"]
 # built from the compositor stack). Native-free CI runs this package with
 # --no-default-features.
 native = [
+    "dep:optics-gfx",
+    "dep:tessera-design",
+    "dep:tessera-i18n",
+    "dep:tessera-settings",
+    "dep:tessera-shell",
+    "dep:tessera-shell-pivot",
     "dep:drm",
     "dep:serde",
     "dep:tessera-telemetry",
@@ -33,8 +39,6 @@ native = [
     "dep:optics-ui",
     "dep:tessera-dbus",
 ]
-# Optional Miracast integration and E2E suites (ADR-0338).
-miracast = ["dep:tessera-cast", "dep:tessera-dbus"]
 
 [dependencies]
 libc.workspace = true
@@ -57,11 +61,14 @@ tessera-primitives.workspace = true
 tessera-protocol.workspace = true
 tessera-test-support.workspace = true
 
-# Optional Miracast suites (ADR-0338): a fake NetworkManager on a private bus
-# (`tessera-dbus`) drives the caster's radio; gated behind `--features miracast`.
-tessera-cast = { workspace = true, optional = true }
 tessera-composite = { workspace = true, optional = true }
 tessera-image = { workspace = true, optional = true }
+optics-gfx = { workspace = true, optional = true }
+tessera-design = { workspace = true, optional = true }
+tessera-i18n = { workspace = true, optional = true }
+tessera-settings = { workspace = true, optional = true }
+tessera-shell = { workspace = true, optional = true }
+tessera-shell-pivot = { workspace = true, optional = true }
 tessera-shell-compositor = { workspace = true, optional = true }
 tessera-shell-dial = { workspace = true, optional = true }
 # Direct `optics-ui` edge publishes the local Optics rpaths (including
@@ -93,6 +100,11 @@ path = "integration/main.rs"
 [[test]]
 name = "e2e"
 path = "e2e/main.rs"
+
+[[test]]
+name = "interaction"
+path = "interaction.rs"
+required-features = ["native"]
 
 [package.metadata.cargo-machete]
 # Native rpath metadata for the test harnesses, plus the shared test

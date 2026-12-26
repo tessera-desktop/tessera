@@ -33,23 +33,16 @@ does nothing before that snapshot arrives.
 
 ## Interaction feedback
 
-Button-like tonal controls (quick-toggle tiles, detail power switches, action
-pills, and session strip buttons) keep their tonal surface still on hover
-(`tile_still_style`), responding purely with smooth foreground ink or knob
-wake-up along Optics' `hover_t` while retaining inherited pressed feedback and
-keyboard focus rings. List rows own their whisper-quiet background hover tint
-and press feedback via `themes::dial_feedback`. Use `inline_action`
-for plateless icon
-actions (header actions, back, scan, disclosure chevrons, mute buttons,
-secondary media transport) — it suppresses background hover/press washes
-(`inline_style()`) while keeping the full hit area, independent keyboard focus
-ring, and smooth foreground ink interpolation along Optics' `hover_t` /
-`active_t`. Never wrap static readings (such as slider percentages) inside an
-adjacent chevron's `inline_action`. Tray textures use the same plateless style
-and vary opacity. Persistent colours communicate state, including microphone
-capture.
+Use the [shared interaction policy](../../docs/dev/design/surfaces.md#interaction-hierarchy).
+List rows inherit `hud.interaction.row_style(false)`. Quick toggles, detail
+switches, action pills and session buttons keep their surface still on
+hover. Inline actions keep the full hit area and keyboard ring and change
+only the foreground. Read `interaction::Progress` from the Optics response
+before building children. Preserve meaningful colours such as a live
+microphone indicator and vary only the opacity of tray textures. Keep
+static readings outside adjacent hit targets.
 
-Wi-Fi, Bluetooth and Cast share one scan indicator. The service snapshot
+Wi-Fi and Bluetooth share one scan indicator. The service snapshot
 controls the scanning state. Only the visible detail page requests animation
 frames, and reduced motion keeps the accent with a stationary arrow.
 
@@ -65,9 +58,8 @@ reserved edges. Only the active sheet contributes a body to the frame.
   Power icon buttons with tooltips. Power discloses a session strip —
   Suspend, Restart, Power off — and every action leaves through the
   system-level confirmation.
-- **Toggles** — Wi-Fi and Bluetooth (with disclosures to their pages), Cast
-  (opens the receiver list; shown when built with `--features miracast` or active,
-  ADR-0338), Power profile (session picker), Do Not Disturb, and Dark Mode.
+- **Toggles** — Wi-Fi and Bluetooth (with disclosures to their pages),
+  Power profile (session picker), Do Not Disturb, and Dark Mode.
 - **Faders** show an icon, a track and one percentage on the same line.
   The microphone icon highlights live capture. Stepped backlights get
   one mark per level and a named reading (ADR-0168). Display and keyboard brightness share a row unless the
@@ -85,13 +77,13 @@ Detail pages replace the whole main page, including the account header,
 with their own navigation bar and content. Sound lists playback devices. Microphone
 lists capture devices and shows the live capture banner. Each row offers a
 picker only when its own inventory contains multiple devices. Only a constrained list reserves a
-scrollbar gutter. Wi-Fi and Cast start discovery on entry. Bluetooth
+scrollbar gutter. Wi-Fi starts discovery on entry. Bluetooth
 requests one scan on entry only when the provider reports a powered adapter.
 The power switch and device rows follow confirmed snapshots. An unavailable
 adapter has no power switch. See the
 [Bluetooth regression checks](../tessera/README.md#bluetooth-regression-checks)
 for provider, protocol and UI coverage.
-Leaving Cast stops discovery. Leaving Wi-Fi drops a half-typed passphrase.
+Leaving Wi-Fi drops a half-typed passphrase.
 
 **Echo (Notifications)** opens a toolbar beside the newest messages. The shared
 `echo` module draws the same app icon, sender, summary and first body

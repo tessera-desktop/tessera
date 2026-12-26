@@ -30,8 +30,6 @@ pub enum ActionButtonStyle {
     Default,
     /// Accented affirmative button (e.g. primary action or "Allow once").
     Accented,
-    /// Subtle/card surface background for secondary actions (e.g. "Cancel").
-    Subtle,
 }
 
 /// Paint a modal's full-output veil.
@@ -79,25 +77,14 @@ pub fn render_action_button(
     rect: Rect,
     label: &str,
     style: ActionButtonStyle,
-    is_hovered: bool,
+    state: tessera_design::PointerState,
     design: &Design,
 ) {
-    let bg = match style {
-        ActionButtonStyle::Accented => {
-            if is_hovered {
-                design.colors.accent_hover
-            } else {
-                design.colors.application_accent
-            }
-        }
-        ActionButtonStyle::Subtle | ActionButtonStyle::Default => {
-            if is_hovered {
-                design.colors.application_surface_hover
-            } else {
-                design.colors.card_surface
-            }
-        }
+    let feedback = match style {
+        ActionButtonStyle::Accented => design.interaction.primary,
+        ActionButtonStyle::Default => design.interaction.button,
     };
+    let bg = feedback.paint(frame, id, state);
 
     frame.place(
         id,
@@ -138,6 +125,7 @@ pub fn render_grant_action_buttons(
     base_id: &str,
     rects: &[Rect; 4],
     cursor: (f32, f32),
+    down: bool,
     design: &Design,
 ) {
     for (index, (&rect, &label)) in rects.iter().zip(GRANT_LABELS.iter()).enumerate() {
@@ -145,7 +133,7 @@ pub fn render_grant_action_buttons(
         let style = if index == GRANT_ACCENT_INDEX {
             ActionButtonStyle::Accented
         } else {
-            ActionButtonStyle::Subtle
+            ActionButtonStyle::Default
         };
         render_action_button(
             frame,
@@ -153,7 +141,7 @@ pub fn render_grant_action_buttons(
             rect,
             label,
             style,
-            is_hovered,
+            tessera_design::PointerState::at(is_hovered, down),
             design,
         );
     }

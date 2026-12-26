@@ -713,8 +713,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "optics-build"
-version = "0.0.124"
-source = "git+https://github.com/ming2k/optics?rev=9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae#9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae"
+version = "0.0.125"
+source = "git+https://github.com/ming2k/optics?rev=08afc979507d637b82c048f873a707048a32868a#08afc979507d637b82c048f873a707048a32868a"
 dependencies = [
  "bindgen",
  "pkg-config",
@@ -722,8 +722,8 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx"
-version = "0.0.124"
-source = "git+https://github.com/ming2k/optics?rev=9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae#9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae"
+version = "0.0.125"
+source = "git+https://github.com/ming2k/optics?rev=08afc979507d637b82c048f873a707048a32868a#08afc979507d637b82c048f873a707048a32868a"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -731,16 +731,16 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx-sys"
-version = "0.0.124"
-source = "git+https://github.com/ming2k/optics?rev=9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae#9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae"
+version = "0.0.125"
+source = "git+https://github.com/ming2k/optics?rev=08afc979507d637b82c048f873a707048a32868a#08afc979507d637b82c048f873a707048a32868a"
 dependencies = [
  "optics-build",
 ]
 
 [[package]]
 name = "optics-ui"
-version = "0.0.124"
-source = "git+https://github.com/ming2k/optics?rev=9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae#9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae"
+version = "0.0.125"
+source = "git+https://github.com/ming2k/optics?rev=08afc979507d637b82c048f873a707048a32868a#08afc979507d637b82c048f873a707048a32868a"
 dependencies = [
  "optics-build",
  "optics-gfx",
@@ -749,8 +749,8 @@ dependencies = [
 
 [[package]]
 name = "optics-ui-sys"
-version = "0.0.124"
-source = "git+https://github.com/ming2k/optics?rev=9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae#9f05ee8edde1f9cbfa4cbf7612f367a50106e3ae"
+version = "0.0.125"
+source = "git+https://github.com/ming2k/optics?rev=08afc979507d637b82c048f873a707048a32868a#08afc979507d637b82c048f873a707048a32868a"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -1153,7 +1153,6 @@ dependencies = [
  "tessera-audit",
  "tessera-authority",
  "tessera-bluetooth",
- "tessera-cast",
  "tessera-composite",
  "tessera-config",
  "tessera-control",
@@ -1251,28 +1250,6 @@ dependencies = [
  "tessera-desktop",
  "tessera-env",
  "tessera-test-support",
-]
-
-[[package]]
-name = "tessera-cast"
-version = "0.0.136"
-dependencies = [
- "libc",
- "log",
- "rustix",
- "serde",
- "serde_json",
- "tessera-dbus",
- "tessera-desktop",
- "tessera-env",
-]
-
-[[package]]
-name = "tessera-cast-capture"
-version = "0.0.136"
-dependencies = [
- "cc",
- "pkg-config",
 ]
 
 [[package]]
@@ -1656,6 +1633,7 @@ dependencies = [
  "optics-build",
  "optics-gfx",
  "optics-ui",
+ "proptest",
  "tessera-assets",
  "tessera-authority",
  "tessera-design",
@@ -1792,27 +1770,32 @@ version = "0.0.136"
 dependencies = [
  "drm",
  "libc",
+ "optics-gfx",
  "optics-ui",
  "serde",
  "serde_json",
  "tempfile",
  "tessera-audit",
  "tessera-authority",
- "tessera-cast",
  "tessera-composite",
  "tessera-config",
  "tessera-control",
  "tessera-dbus",
+ "tessera-design",
  "tessera-desktop",
  "tessera-env",
+ "tessera-i18n",
  "tessera-image",
  "tessera-ipc",
  "tessera-launch-services",
  "tessera-mcp",
  "tessera-primitives",
  "tessera-protocol",
+ "tessera-settings",
+ "tessera-shell",
  "tessera-shell-compositor",
  "tessera-shell-dial",
+ "tessera-shell-pivot",
  "tessera-telemetry",
  "tessera-test-support",
  "tessera-wayland",
@@ -1875,6 +1858,7 @@ version = "0.0.136"
 dependencies = [
  "libc",
  "wayland-client",
+ "wayland-protocols",
  "xkbcommon",
 ]
 
@@ -2166,8 +2150,10 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 name = "xtask"
 version = "0.0.136"
 dependencies = [
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "tempfile",
  "toml",
 ]

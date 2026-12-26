@@ -272,17 +272,19 @@ impl CompositorRuntime<'_> {
         server: &tessera_wayland::Server,
         shell: &tessera_shell::Shell,
     ) -> CaptureCursorState {
-        let chrome_cursor = (!server.session_locked())
-            .then(|| shell.cursor_shape_at(position.0, position.1, display_size))
-            .flatten();
-        let compositor_cursor = server.compositor_cursor_shape();
-        let owned_cursor = if server.interactive().is_some() {
-            compositor_cursor
-        } else {
-            chrome_cursor
-                .map(|shape| shape as u32)
-                .or(compositor_cursor)
-        };
+        if !server.session_locked()
+            && server.interactive().is_none()
+            && let Some(cursor) = shell.cursor_shape_at(position.0, position.1, display_size)
+        {
+            let shape = cursor.protocol_shape();
+            return CaptureCursorState {
+                position,
+                shape: shape.unwrap_or(tessera_primitives::cursor_shape::DEFAULT_SHAPE),
+                hidden: shape.is_none(),
+                client_surface: false,
+            };
+        }
+        let owned_cursor = server.compositor_cursor_shape();
         let hidden = owned_cursor.is_none() && server.cursor_hidden();
         CaptureCursorState {
             position,

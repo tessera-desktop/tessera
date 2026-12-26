@@ -237,6 +237,9 @@ fn single_server_client(server: &Server) -> *mut ffi::wl_client {
     client_ptr as *mut ffi::wl_client
 }
 
+#[path = "decoration.rs"]
+mod decoration;
+
 #[path = "presentation_feedback.rs"]
 mod presentation_feedback;
 

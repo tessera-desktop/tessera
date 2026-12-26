@@ -6,9 +6,6 @@ use std::sync::{Arc, mpsc};
 use tessera_desktop::system::{SystemAction, SystemStatus};
 use tessera_protocol::Origin;
 
-const MIRACAST_DISABLED_ERROR: &str =
-    "Miracast casting is not enabled in this build (compile with `--features miracast`)";
-
 /// Publish one normalized live-system snapshot to in-process chrome and IPC.
 pub(super) fn publish_system_status_parts(
     status: &tessera_desktop::system::SystemStatus,
@@ -470,8 +467,6 @@ pub(super) fn apply_system_action(
     idle_process: &mut super::session::IdleProcess,
     network: &crate::network::NetworkHandle,
     bluetooth: &crate::bluetooth::BluetoothHandle,
-    casting: &crate::casting::CastHandle,
-    cast_video: Option<&tessera_desktop::cast::CastPreferences>,
     action: tessera_desktop::system::SystemAction,
 ) -> Result<(), String> {
     use tessera_desktop::system::SystemAction;
@@ -530,33 +525,6 @@ pub(super) fn apply_system_action(
         SystemAction::ConnectBluetooth { address } => bluetooth.connect(address),
         SystemAction::DisconnectBluetooth { address } => bluetooth.disconnect(address),
         SystemAction::ForgetBluetooth { address } => bluetooth.forget(address),
-        SystemAction::ScanCast => {
-            if !casting.is_enabled() {
-                return Err(MIRACAST_DISABLED_ERROR.to_owned());
-            }
-            // The service owns discovery; chrome renders the snapshot it pushes
-            // (merged in `iteration.rs`). No D-Bus read and no state mutation here.
-            casting.start_discovery();
-        }
-        SystemAction::StopCastDiscovery => {
-            if !casting.is_enabled() {
-                return Err(MIRACAST_DISABLED_ERROR.to_owned());
-            }
-            casting.stop_discovery();
-        }
-        SystemAction::ConnectCast { sink } => {
-            if !casting.is_enabled() {
-                return Err(MIRACAST_DISABLED_ERROR.to_owned());
-            }
-            let policy = cast_video.map(|v| v.policy(&sink)).unwrap_or_default();
-            casting.connect(sink, policy);
-        }
-        SystemAction::DisconnectCast { session } => {
-            if !casting.is_enabled() {
-                return Err(MIRACAST_DISABLED_ERROR.to_owned());
-            }
-            casting.disconnect(session);
-        }
         SystemAction::SetDoNotDisturb { enabled } => {
             notifications
                 .lock()

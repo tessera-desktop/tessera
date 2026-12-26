@@ -7,6 +7,9 @@
 Use this guide after a change works in the nested backend and you want to try
 the actual desktop experience on real display and input hardware.
 
+For Super+Tab exit and client updates use the
+[Reel hardware test](render-correctness.md#check-presentation-on-a-physical-host).
+
 For overview transitions use the [controlled overview profile](overview-pacing.md).
 It launches its own isolated compositor. Run it from the spare text login
 before starting any interactive compositor there.

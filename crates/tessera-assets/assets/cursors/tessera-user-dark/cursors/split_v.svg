@@ -1,3 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-hotspot-x="128" data-hotspot-y="128">
-<path d="M128 40L158 84L141 84L141 172L158 172L128 216L98 172L115 172L115 84L98 84Z" fill="#202630" stroke="#F5F7FA" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><rect x="82" y="114" width="92" height="28" rx="8" fill="#202630" stroke="#F5F7FA" stroke-width="12"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" data-hotspot-x="12" data-hotspot-y="12">
+<g transform="rotate(90 12 12)">
+<path d="M3.25 12H20.75M16.73 7.98L20.75 12L16.73 16.02M7.27 7.98L3.25 12L7.27 16.02" fill="none" stroke="#F5F7FA" stroke-width="4.31" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M3.25 12H20.75M16.73 7.98L20.75 12L16.73 16.02M7.27 7.98L3.25 12L7.27 16.02" fill="none" stroke="#202630" stroke-width="2.45" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M12 6.16V17.84" fill="none" stroke="#F5F7FA" stroke-width="3.76" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M12 6.16V17.84" fill="none" stroke="#202630" stroke-width="1.96" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
 </svg>

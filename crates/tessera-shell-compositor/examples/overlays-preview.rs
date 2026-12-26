@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use tessera_authority::interaction_domain::{InteractionDomainId, InteractionDomainModel};
+use tessera_authority::interaction_domain::{HUMAN_INTERACTION_DOMAIN, InteractionDomainModel};
 use tessera_desktop::hot_zone::HotZonePolicy;
 use tessera_desktop::window::{Window, WindowId};
 use tessera_primitives::{Point, Size};
@@ -118,7 +118,7 @@ impl OverlaysPreview {
         let offset = ((self.agent_seq % 4) as i32) * 32;
         let activity = AgentActivity {
             sequence: self.agent_seq,
-            interaction_domain: InteractionDomainId(1),
+            interaction_domain: HUMAN_INTERACTION_DOMAIN,
             interaction_domain_label: "Coding Agent".into(),
             window: WindowId(42),
             position: Some(Point {
@@ -132,6 +132,17 @@ impl OverlaysPreview {
             .with_component_mut::<AgentFeedback, _>(|fb| fb.report_activity(&activity));
         host.dirty = true;
     }
+
+    fn mount_overlays(&mut self, host: &mut HostState, feedback: AgentFeedback) {
+        host.shell.add(Box::new(ControlledWindowGuard::new()));
+        host.shell
+            .add(Box::new(HotZones::new(HotZonePolicy::default())));
+        host.shell.add(Box::new(feedback));
+        host.shell.add(Box::new(PrivacyIndicator::new()));
+        host.shell
+            .set_interaction_domains(InteractionDomainModel::new().snapshot());
+        self.sync_state(host);
+    }
 }
 
 impl PreviewApp for OverlaysPreview {
@@ -140,14 +151,11 @@ impl PreviewApp for OverlaysPreview {
     }
 
     fn mount(&mut self, host: &mut HostState) {
-        host.shell.add(Box::new(ControlledWindowGuard::new()));
-        host.shell
-            .add(Box::new(HotZones::new(HotZonePolicy::default())));
-        host.shell.add(Box::new(AgentFeedback::headless()));
-        host.shell.add(Box::new(PrivacyIndicator::new()));
-        host.shell
-            .set_interaction_domains(InteractionDomainModel::new().snapshot());
-        self.sync_state(host);
+        self.mount_overlays(host, AgentFeedback::headless());
+    }
+
+    fn mount_gpu(&mut self, host: &mut HostState, device: &optics_gfx::Device) {
+        self.mount_overlays(host, AgentFeedback::new(device));
     }
 
     fn reopen(&mut self, host: &mut HostState) {

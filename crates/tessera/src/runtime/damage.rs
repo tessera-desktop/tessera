@@ -1,4 +1,26 @@
 use super::*;
+use tessera_telemetry::{Facet, FlightEvent};
+
+/// Diagnostic control for already acquired images only. Do not change
+/// scheduling, plane selection, presentation damage or the gfx epoch ledger.
+pub(super) static FORCE_FULL_REPAINT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::env::var_os("TESSERA_FORCE_FULL_REPAINT").as_deref() == Some(std::ffi::OsStr::new("1"))
+});
+
+pub(super) fn canvas_repaint(scope: optics_gfx::Damage) -> FrameDamage {
+    if *FORCE_FULL_REPAINT {
+        FrameDamage::Full
+    } else {
+        FrameDamage::for_canvas_repaint(scope)
+    }
+}
+
+struct ClientAssessment {
+    damage: SplitClientDamage,
+    sampled_surface_ids: Vec<usize>,
+    planes: super::scanout::PlaneSurfaces,
+    popup_count: u32,
+}
 
 // The damage *value layer* lives in `tessera-composite` (api tier): frame
 // damage verdicts, the assessment split, the logical→physical mapping, and the
@@ -154,7 +176,7 @@ impl CompositorRuntime<'_> {
         &mut self,
         include_client_cursor: bool,
         offloaded_surface_ids: &[usize],
-    ) -> (SplitClientDamage, Vec<usize>, super::scanout::PlaneSurfaces) {
+    ) -> ClientAssessment {
         let server = &self.server;
         // Share one visibility/occlusion snapshot across the SHM and dma-buf
         // client lists (see `Server::desktop_frame_sets`): the damage pass
@@ -210,7 +232,24 @@ impl CompositorRuntime<'_> {
         );
         let mut planes = super::scanout::PlaneSurfaces::from(client_sets);
         planes.top_surface = top_surface;
-        (damage, sampled, planes)
+        // Reuse this exact snapshot. Querying overlays again can reposition
+        // the popup and would make observation affect the scene.
+        let popup_count = if tessera_telemetry::is_enabled(Facet::RENDER) {
+            overlay
+                .iter()
+                .map(|f| f.id)
+                .chain(overlay_dmabuf.iter().map(|f| f.id))
+                .filter(|&id| server.overlay_role(id) == "input-popup")
+                .count() as u32
+        } else {
+            0
+        };
+        ClientAssessment {
+            damage,
+            sampled_surface_ids: sampled,
+            planes,
+            popup_count,
+        }
     }
 
     /// Assess this frame's output damage from every change signal the
@@ -221,6 +260,7 @@ impl CompositorRuntime<'_> {
     pub(super) fn assess_frame_damage(
         &mut self,
         assessment: DamageAssessment,
+        reel_visibility: Option<f32>,
         include_client_cursor_overlay: bool,
     ) -> (AssessedFrameDamage, super::scanout::PlaneSurfaces) {
         let DamageAssessment {
@@ -239,7 +279,7 @@ impl CompositorRuntime<'_> {
         // vista, Reel, keyboard-grabbing chrome (launcher),
         // Aperture, and modal/exclusive overlays.
         let chrome_mode = (
-            self.shell.vista_active(),
+            self.shell.vista_reveal().is_some(),
             self.shell.reel_active(),
             self.shell.captures_keyboard(),
             self.shell.aperture_active(),
@@ -598,8 +638,12 @@ impl CompositorRuntime<'_> {
         // Always collect client damage so surface baseline generations advance
         // in lockstep with client commits across all frames.
         let active_overlay_surfaces = self.bypass.plane_state.active_surface_ids();
-        let (client_split, sampled_surface_ids, planes) =
-            self.client_damage(include_client_cursor_overlay, &active_overlay_surfaces);
+        let ClientAssessment {
+            damage: client_split,
+            sampled_surface_ids,
+            planes,
+            popup_count,
+        } = self.client_damage(include_client_cursor_overlay, &active_overlay_surfaces);
         let overlay_buffer_changed = client_split.overlay_buffer_changed;
         let changed_overlay_surfaces = client_split.changed_overlay_surfaces;
         let (output, primary_output) = if output_full {
@@ -649,6 +693,7 @@ impl CompositorRuntime<'_> {
                 self.damage.client_damage.assessment_sequence(), gpu_timing::damage_kind(&output),
                 gpu_timing::damage_kind(&primary_output), self.damage.pending_damage.as_ref().map_or("none", gpu_timing::damage_kind), !base_full && output_full);
         }
+        let carried = self.damage.pending_damage.is_some();
         let (output, primary_output) = match self.damage.pending_damage.take() {
             Some(pending) => (
                 union_frame_damage(pending.clone(), output),
@@ -656,6 +701,28 @@ impl CompositorRuntime<'_> {
             ),
             None => (output, primary_output),
         };
+        if tessera_telemetry::is_enabled(Facet::RENDER) {
+            let mut flags = 0;
+            if chrome_mode.1 {
+                flags |= FlightEvent::REEL_ACTIVE;
+            }
+            if matches!(output, FrameDamage::Full) {
+                flags |= FlightEvent::FULL_DELTA;
+            }
+            if carried {
+                flags |= FlightEvent::CARRIED_DAMAGE;
+            }
+            if *FORCE_FULL_REPAINT {
+                flags |= FlightEvent::FORCE_REPAINT;
+            }
+            tessera_telemetry::record(FlightEvent::render_scene(
+                tessera_wayland::monotonic_ns() / 1000,
+                self.damage.client_damage.assessment_sequence(),
+                reel_visibility,
+                popup_count,
+                flags,
+            ));
+        }
         match &output {
             FrameDamage::Full => log::trace!("damage: output=Full"),
             FrameDamage::None => log::trace!("damage: output=None"),

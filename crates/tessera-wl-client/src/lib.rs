@@ -15,6 +15,9 @@ pub const BTN_LEFT: u32 = 0x110;
 pub const BTN_RIGHT: u32 = 0x111;
 pub const BTN_MIDDLE: u32 = 0x112;
 
+mod cursor;
+pub use cursor::PointerCursor;
+
 mod scroll;
 pub use scroll::{Scroll, ScrollFrame};
 

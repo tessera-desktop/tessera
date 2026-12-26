@@ -1,5 +1,5 @@
 //! Shared presentation primitives for Dial detail pages
-//! (`Page::Wifi`, `Page::Bluetooth`, `Page::Cast`, `Page::Sound`, `Page::Microphone`).
+//! (`Page::Wifi`, `Page::Bluetooth`, `Page::Sound`, `Page::Microphone`).
 //!
 //! Keeping the header chrome, section headings, empty states, leading badges,
 //! disclosure toggles, and action pills in one place guarantees visual and
@@ -167,7 +167,7 @@ pub(super) fn render_detail_header(
                     .id_label(power_id, "Power")
                     .show(|f| {
                         let state = f.response();
-                        let off_knob = hud.text_muted.lerp(hud.text, state.hover_t * 0.45);
+                        let off_knob = Progress::from(state).knob(hud.text_muted, hud.text);
                         let lead = t * travel;
                         if lead > 0.01 {
                             f.spacer(lead);
@@ -296,20 +296,6 @@ pub(super) fn render_disclosure_btn(
     .clicked
 }
 
-fn pill_hover_fg(fg: Color, bg: Color, hud: &DialColors) -> Color {
-    if fg == hud.text_muted {
-        hud.text
-    } else if fg == hud.accent_foreground {
-        fg.lerp(bg, 0.16)
-    } else if fg == hud.accent_text {
-        fg.lerp(hud.text, 0.35)
-    } else if fg == hud.text {
-        hud.accent_text
-    } else {
-        fg.lerp(hud.text, 0.35)
-    }
-}
-
 pub(super) fn render_action_pill(
     f: &mut Frame,
     id: &str,
@@ -322,7 +308,7 @@ pub(super) fn render_action_pill(
 ) -> bool {
     let original = f.theme();
     let text = ellipsize(f, label, type_scale.footnote, (width - 12.0).max(20.0));
-    let hover_fg = pill_hover_fg(fg, bg, hud);
+    let hover_fg = hud.hover_ink(fg, bg);
     let (resp, _) = f
         .row()
         .with_opts(&LayoutOpts {
@@ -337,11 +323,10 @@ pub(super) fn render_action_pill(
         .id_label(id, label)
         .show(|f| {
             let state = f.response();
-            let ink = fg.lerp(hover_fg, state.hover_t);
-            let alpha = (f32::from(ink.a()) * (1.0 - 0.18 * state.active_t)).round() as u8;
+            let ink = Progress::from(state).ink(fg, hover_fg);
             f.flex(1.0);
             f.spacer(0.0);
-            f.set_theme(themes::hud(hud).with_fg(ink.with_alpha(alpha)));
+            f.set_theme(themes::hud(hud).with_fg(ink));
             display_label(f, &text, type_scale.footnote);
             f.flex(1.0);
             f.spacer(0.0);

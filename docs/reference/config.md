@@ -34,7 +34,7 @@ untouched.
 | `[layout]` | table | gaps `8`, master_ratio `0.5` | Tiling policy parameters. See [Layout](#layout). |
 | `[dock]` | table | automatic pins | Applications pinned to the dock. See [Dock](#dock). |
 | `[hot_zones]` | table | Dock, Skylight, Overview, Dial and Notifications zones, 48 px proximity; 140 ms dwell | Screen-edge and corner triggers that summon chrome surfaces. See [Hot Zones](#hot-zones). |
-| `[ui]` | table | `hicolor` icons, `default` 24 px cursor, borderless windows, full motion | Desktop-wide UI and window-presentation policy. See [UI](#ui). |
+| `[ui]` | table | `hicolor` icons, `tessera-user` 24 px cursor, borderless windows, full motion | Desktop-wide UI and window-presentation policy. See [UI](#ui). |
 | `[input.keyboard]`, `[input.mouse]`, `[input.touchpad]`, `[[input.mapping]]` | tables | repeat 25/250 ms, neutral mouse, natural touchpad, no bindings | Keyboard repeat, mouse/touchpad motion, and absolute-device output bindings. See [Input](#input). |
 | `[input_method]` | table | `enabled = true`, `command = []` | Supervised Wayland input-method daemon (`zwp_input_method_manager_v2` / `zwp_virtual_keyboard_manager_v1`; [ADR-0307](../adr/0307-supervised-wayland-input-method-capability-handoff.md)). See [Input Method](#input-method). |
 | `[wallpaper]` | table | built-in image | Still/animated image or short video wallpaper. See [Wallpaper](#wallpaper). |
@@ -43,7 +43,6 @@ untouched.
 | `[sounds]` | table | 50% gain | [System sounds](#system-sounds) |
 | `[battery]` | table | warn at 20% and 5% | Low-battery warning thresholds. See [Battery](#battery). |
 | `[night_light]` | table | disabled, 3400 K, 21:00–07:00 | Scheduled or manual warm color-temperature shift. See [Night Light](#night-light). |
-| `[cast]` | table | validated 720p30 formats, desktop source, source opening, audio off, 30 fps, ports 7236/19000 | Out-of-process Miracast service: formats, source, pacing, ports, audio, and timeouts. See [Cast](#cast). |
 | `[network]` | table | `backend = "auto"` | Station-network service backend: prefer Kestrel, then NetworkManager when running. See [Network](#network). |
 | `[[output]]` | array of tables | none | Per-connector display policy: extend or mirror, source, mode, scale, position, transform, primary. See [Outputs](#outputs). |
 | `[[gesture]]` | array of tables | built-in three/four-finger defaults | Touchpad gesture bindings. See [Touchpad Gestures](#touchpad-gestures). |
@@ -65,7 +64,7 @@ not written back to TOML.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TESSERA_ICON_THEME` | `[ui] icon_theme`, then `hicolor` | Highest-precedence icon theme override used by the Dock, launcher, and exported toolkit preference. No GNOME or KDE settings database is consulted. |
-| `XCURSOR_THEME` | `[ui] cursor_theme`, then `default` | Highest-precedence cursor-theme override used by compositor rendering and exported toolkit preferences. |
+| `XCURSOR_THEME` | `[ui] cursor_theme`, then `tessera-user` | Highest-precedence cursor-theme override used by compositor rendering and exported toolkit preferences. |
 | `XCURSOR_SIZE` | `[ui] cursor_size`, then `24` | Highest-precedence cursor size override. Values outside 8–128 are ignored. |
 | `TESSERA_WALLPAPER` | `[wallpaper]`, then bundled image | Process-start source override. Accepts a still/animated image or short video and disables the configured source mode for that process. |
 | `TESSERA_BACKEND` | `auto` | Presentation backend target: `auto`, `drm`, `nested`, or `headless`. When `auto`, automatically selects `nested` if `$WAYLAND_DISPLAY` is present, or `drm` on bare-metal virtual terminals. `headless` runs an offscreen virtual output (`VIRTUAL-headless`) with full Vulkan rendering and IPC capture for automated testing and CI. |
@@ -190,7 +189,7 @@ Applied live on reload.
 |-------|------|---------|-------------|
 | `reduced_motion` | boolean | `false` | Accessibility reduced-motion switch. When `true`, every chrome and UI transition (dock magnification, launcher reveal, fades, slides) resolves to its end state in at most one frame. |
 | `icon_theme` | string | `"hicolor"` | Freedesktop application icon theme used by the launcher, Dock, and themed shell symbols. `$TESSERA_ICON_THEME` wins when set. Changes apply live. |
-| `cursor_theme` | string | `"default"` | SVG cursor theme for the software cursor on direct display, resolved through the freedesktop cursor spec. `cursors/<name>.svg` is compiled in process at the output's own scale, honouring the art's `data-hotspot-x`/`data-hotspot-y`; a pre-baked `cursors/<name>.png` in the same theme wins as the artist's own override. A conventional Xcursor binary theme resolves but contributes nothing, logs how many of its directories contributed, and falls back to the bundled art. `$XCURSOR_THEME` wins when set. Built-in `tessera-user-light` and `tessera-user-dark` need no installation; legacy `Tessera` selects the light variant. Unresolved shapes fall back to `tessera-user-light`. AI feedback uses separate sprites whose polarity follows the shell foreground. |
+| `cursor_theme` | string | `"tessera-user"` | Human cursor theme for compositor-drawn shapes. The bundled default follows the foreground. `$XCURSOR_THEME` wins when set. See [cursor themes](#cursor-themes). |
 | `cursor_size` | integer | `24` | Cursor size in logical pixels, 8–128. `$XCURSOR_SIZE` wins when set. |
 | `window_decorations` | string | `"borderless"` | Decoration ownership for Wayland toplevels. `"borderless"` makes Tessera own window controls without drawing per-window title bars; `"client-side"` asks applications to draw their own frames. |
 | `window_shadow` | string | `"resize"` | Compositor drop-shadow style for floating windows (ADR-0139). `"resize"` draws the historic 4-px stroke shadow; `"soft"` renders a blurred shadow through the Optics shadow operator (rounded-rect mask, Gaussian blur, downward offset; focus raises its opacity); `"none"` disables shadows. Tiled, maximized, fullscreen, and minimized windows never cast one. |
@@ -213,6 +212,23 @@ follow the freedesktop Icon Theme Specification.
 `reduced_motion` is the single switch for animation policy; individual
 effects do not override it. Changes to `window_decorations` reconfigure
 existing decoration-aware Wayland windows as well as newly created windows.
+
+### Cursor themes
+
+`tessera-user` uses a light pointer on a dark desktop and a dark pointer
+on a light desktop. Set `tessera-user-light` or `tessera-user-dark` to pin
+the foreground. Legacy `Tessera` selects light. These themes are embedded.
+
+An explicit `default` or another external name searches the XDG cursor
+directories. Tessera compiles `cursors/<name>.svg` or `.svgz` at the
+output scale and reads `data-hotspot-x` and `data-hotspot-y`. A sibling
+PNG takes precedence. Missing shapes and binary-only Xcursor themes fall
+back to the automatic human theme.
+
+Client-supplied cursor surfaces and the host pointer of a nested session
+remain under their respective owners' control. Agent feedback always uses
+its own embedded `tessera-ai-light` or `tessera-ai-dark` foreground. The
+human theme setting cannot select those two reserved names.
 
 ## Input
 
@@ -463,85 +479,12 @@ start = "19:00"
 end = "07:00"
 ```
 
-## Cast
+## Legacy wireless display settings
 
-The out-of-process Miracast (Wi-Fi Display) service (ADR-0188, ADR-0192,
-ADR-0338). The `[cast]` schema remains valid in `tessera-config` in all builds,
-while compositor supervision (`tessera-castd`) and the `tessera-settings cast`
-page are opt-in compile-time modules requiring `--features miracast`. When
-enabled, the service owns discovery and sessions; the compositor starts and
-supervises it and renders its `CastStatus`. **Miracast's source is the RTSP
-server**: the service listens on `control_port` and the sink connects to it, so
-the host firewall must accept inbound tcp/`control_port` on the P2P interface.
-
-```toml
-[cast]
-# Validated end-to-end against the reference Skyworth A3F: CEA 720p30.
-# Fallback when the receiver omits video capabilities.
-video_formats = "38 00 01 01 00000020 00000000 00000000 00 0000 0000 00 none none"
-# "desktop" (ScreenCast portal + VA-API) or "pattern" (test pattern).
-source = "desktop"
-# "source" (default) drives M1–M6 and puts wfd_trigger_method: SETUP in M5;
-# "sink" is Miracast's documented direction for sinks that send OPTIONS first.
-opening = "source"
-# Share system/microphone audio with the sink. Off by default: capturing the
-# desktop's audio is an explicit privacy decision.
-audio = false
-# "system" (default sink monitor) or "microphone" (default source).
-audio_source = "system"
-# AAC-LC bitrate in kbit/s (32..=512).
-audio_bitrate_kbps = 128
-fps = 30
-# The source's RTSP control port; the sink connects to it.
-control_port = 7236
-# RTP port used when the sink does not name one.
-rtp_port = 19000
-settle_seconds = 4
-session_timeout_seconds = 60
-```
-
-| Field | Default | Validation |
-|-------|---------|------------|
-| `video_formats` | the validated 720p30 value above | At most 1024 printable ASCII bytes, no CR/LF/NUL. Empty refuses a session. |
-| `source` | `"desktop"` | `"desktop"` or `"pattern"`. |
-| `opening` | `"source"` | `"sink"` or `"source"`. |
-| `audio` | `false` | Boolean; opt-in. |
-| `audio_source` | `"system"` | `"system"` or `"microphone"`. |
-| `audio_bitrate_kbps` | `128` | 32..=512. |
-| `fps` | `30` | 1..=120. |
-| `control_port` | `7236` | 1024..=65535. |
-| `rtp_port` | `19000` | 1024..=65535. |
-| `settle_seconds` | `4` | 0..=60. |
-| `session_timeout_seconds` | `60` | 1..=600. |
-
-Open `tessera-settings cast` to set a default or override a receiver after
-connecting. Changes apply to the next connection. Each override replaces the
-whole default policy. Omit `peak_mbps` for automatic rate adjustment, or
-choose 1–20 Mbit/s. Omit `timing` to follow the priority. An unavailable saved
-timing falls back to the priority. See [ADR-0330](../adr/0330-miracast-video-policy.md).
-
-```toml
-[cast.video.default]
-priority = "auto" # auto, quality, motion, low-latency
-
-[cast.video.devices."02:00:00:00:00:01"]
-priority = "low-latency"
-timing = { width = 1280, height = 720, fps = 60 }
-peak_mbps = 3
-```
-
-The source-driven path always includes `wfd_trigger_method: SETUP` in M5 and
-answers the sink's `SETUP` with a `Transport` header; there is no separate
-trigger setting. The compositor passes these values to `tessera-castd` on spawn.
-
-Audio is opt-in: with `audio = false` the source advertises
-`wfd_audio_codecs: none` and sends video only. With `audio = true` it echoes the
-sink's AAC codec in M5, captures the selected PipeWire node (`system` is the
-default sink monitor, `microphone` the default source), encodes AAC-LC 48 kHz
-stereo, and interleaves it into the same MPEG-TS/RTP flow. The default sink must
-not be muted; the capture target is resolved at session start. See
-[Miracast Source §7.5](../explanation/miracast-source.md#75-audio) for the
-capture, grouping, pre-roll, and validation details.
+The archived Miracast sender no longer reads `[cast]` or `[cast.video]`.
+Existing tables are accepted for upgrades and preserved when Settings edits
+another section. They can be removed manually. Screen sharing permissions
+remain available in Privacy. See [ADR-0353](../adr/0353-archive-miracast.md).
 
 ## Network
 
@@ -1051,7 +994,7 @@ and Dial:
 - **Privacy indicator** ([ADR-0313](../adr/0313-privacy-indicator-outranks-every-presentation.md),
   [ADR-0327](../adr/0327-component-owned-motion-and-skylight-privacy-fusion.md))
   sits centered on Skylight's mount as its non-collapsed resting state whenever
-  screen capture, casting, microphone capture, or desktop control is live.
+  screen sharing, microphone capture, or desktop control is live.
 - **Notification history** opens with `Super+N`. The tray and quick settings
   live in Dial (`Super+S` or a four-finger touchpad swipe down).
   See [Key Bindings](#key-bindings) and [System Shortcuts](keyboard-shortcuts.md).

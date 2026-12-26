@@ -318,14 +318,6 @@ pub(super) fn init_host_services(
             backend: crate::bluetooth::BluetoothServiceBackend::Auto,
         })
     };
-    // The cast service owns discovery and sessions. Its policy comes from the
-    // `[cast]` configuration; the default is the hardware-validated 720p30
-    // subset, not an invented bitfield.
-    let cast_config = config
-        .as_ref()
-        .map(|config| config.cast.clone())
-        .unwrap_or_default();
-    let casting = crate::casting::CastHandle::spawn_from_config(cast_config);
     let bluetooth_snapshot = bluetooth.snapshot();
     system_status.bluetooth_enabled = bluetooth_snapshot.enabled;
     system_status.bluetooth_state = bluetooth_snapshot.state;
@@ -421,7 +413,6 @@ pub(super) fn init_host_services(
             system_status,
             network,
             bluetooth,
-            casting,
             pending_status,
             status_refresh_tx,
             battery_latches: tessera_desktop::system::BatteryWarningLatches::default(),
@@ -584,8 +575,6 @@ pub(super) fn init_ipc_and_ingress(
     );
     let settings_snapshot = tessera_protocol::SettingsSnapshot {
         color_theme: config.and_then(|c| c.appearance.resolved_theme),
-        cast: config.map(|c| c.cast.video.clone()).unwrap_or_default(),
-        receivers: system_status.cast.receivers.clone(),
         sounds: config.map(|c| c.sounds).unwrap_or_default(),
         hot_zones: settings::hot_zone_settings(config, shell),
         revision: settings_revision,

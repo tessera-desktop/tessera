@@ -16,7 +16,7 @@ RELEASES = (
     ("wayland", WAYLAND, "c065f040afdff3177680600f249727e41a1afc22fccf27222f15f5306faa1f03"),
     ("wayland-protocols", PROTOCOLS, "ec4c8f74942d6dff7ace8b4ce4764f0ef9ff618a935d974ea77edee2ad240b14"),
 )
-REQUIRED = [f"wayland-{part} >= {WAYLAND}" for part in ("client", "server", "scanner")]
+REQUIRED = [f"wayland-{part} >= {WAYLAND}" for part in ("client", "cursor", "server", "scanner")]
 REQUIRED.append(f"wayland-protocols >= {PROTOCOLS}")
 
 

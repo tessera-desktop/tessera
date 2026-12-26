@@ -39,7 +39,7 @@ pub enum EntryRisk {
     ReadOnly,
     /// Low-risk, reversible change (focus, volume, brightness, workspace, DND).
     Reversible,
-    /// Disruptive change (closing windows, disconnecting radios/cast, forgetting credentials).
+    /// Disruptive change (closing windows, disconnecting radios, forgetting credentials).
     Disruptive,
     /// Privacy- or session-critical action (microphone mute, suspend, reboot, power-off, quit).
     Sensitive,
@@ -166,7 +166,6 @@ impl EntryCall {
                 SettingsAction::SetSounds { .. } => "settings.set_sounds",
                 SettingsAction::SetDock { .. } => "settings.set_dock",
                 SettingsAction::SetWallpaper { .. } => "settings.set_wallpaper",
-                SettingsAction::SetCastVideo { .. } => "cast.set_video",
             },
         }
     }
@@ -308,10 +307,6 @@ fn system_action_entry_id(action: &SystemAction) -> &'static str {
         SystemAction::PairBluetooth { .. } => "bluetooth.pair",
         SystemAction::ForgetBluetooth { .. } => "bluetooth.forget",
         SystemAction::SetDoNotDisturb { .. } => "dnd.set",
-        SystemAction::ScanCast => "cast.scan",
-        SystemAction::StopCastDiscovery => "cast.stop_scan",
-        SystemAction::ConnectCast { .. } => "cast.connect",
-        SystemAction::DisconnectCast { .. } => "cast.disconnect",
         SystemAction::SetOutputPower { .. } => "display.set_power",
         SystemAction::SetPowerProfile { .. } => "power.set_profile",
         SystemAction::Suspend => "session.suspend",
@@ -332,8 +327,7 @@ fn system_action_risk(action: &SystemAction) -> EntryRisk {
         SystemAction::DisconnectWifi
         | SystemAction::ForgetWifi { .. }
         | SystemAction::DisconnectBluetooth { .. }
-        | SystemAction::ForgetBluetooth { .. }
-        | SystemAction::DisconnectCast { .. } => EntryRisk::Disruptive,
+        | SystemAction::ForgetBluetooth { .. } => EntryRisk::Disruptive,
         _ => EntryRisk::Reversible,
     }
 }
@@ -346,8 +340,6 @@ fn system_action_to_params(action: &SystemAction) -> Value {
         | SystemAction::ScanWifi
         | SystemAction::DisconnectWifi
         | SystemAction::ScanBluetooth
-        | SystemAction::ScanCast
-        | SystemAction::StopCastDiscovery
         | SystemAction::Suspend
         | SystemAction::Reboot
         | SystemAction::PowerOff => json!({}),
@@ -376,8 +368,6 @@ fn system_action_to_params(action: &SystemAction) -> Value {
         | SystemAction::DisconnectBluetooth { address }
         | SystemAction::PairBluetooth { address }
         | SystemAction::ForgetBluetooth { address } => json!({ "address": address }),
-        SystemAction::ConnectCast { sink } => json!({ "sink": sink }),
-        SystemAction::DisconnectCast { session } => json!({ "session": session }),
         SystemAction::SetOutputPower { powered } => json!({ "powered": powered }),
         SystemAction::SetPowerProfile { name } => json!({ "name": name }),
     }
@@ -704,29 +694,12 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
             },
         }),
 
-        // DND & Cast
+        // DND
         "dnd.set" => EntryCall::Command(Command::System {
             action: SystemAction::SetDoNotDisturb {
                 enabled: req_bool(&params, "enabled")?,
             },
         }),
-        "cast.scan" => EntryCall::Command(Command::System {
-            action: SystemAction::ScanCast,
-        }),
-        "cast.stop_scan" => EntryCall::Command(Command::System {
-            action: SystemAction::StopCastDiscovery,
-        }),
-        "cast.connect" => EntryCall::Command(Command::System {
-            action: SystemAction::ConnectCast {
-                sink: req_string(&params, "sink")?,
-            },
-        }),
-        "cast.disconnect" => EntryCall::Command(Command::System {
-            action: SystemAction::DisconnectCast {
-                session: req_u64(&params, "session")?,
-            },
-        }),
-
         // Session power transitions
         "session.suspend" => EntryCall::Command(Command::System {
             action: SystemAction::Suspend,
@@ -747,8 +720,7 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
         | "settings.set_hot_zones"
         | "settings.set_sounds"
         | "settings.set_dock"
-        | "settings.set_wallpaper"
-        | "cast.set_video" => {
+        | "settings.set_wallpaper" => {
             let tag = match id {
                 "settings.set_preferences" => "SetDesktopPreferences",
                 "settings.set_input" => "SetInput",
@@ -759,7 +731,6 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
                 "settings.set_sounds" => "SetSounds",
                 "settings.set_dock" => "SetDock",
                 "settings.set_wallpaper" => "SetWallpaper",
-                "cast.set_video" => "SetCastVideo",
                 other => return Err(format!("unknown settings entry '{other}'")),
             };
             let mut obj = match params {
@@ -867,7 +838,7 @@ pub fn catalog() -> Vec<EntryDescriptor> {
             EntryKind::Query,
             EntryRisk::ReadOnly,
             cap_query(),
-            "Read live system status (audio, brightness, Wi-Fi, Bluetooth, DND, cast, power).",
+            "Read live system status (audio, brightness, Wi-Fi, Bluetooth, DND, power).",
             empty_schema(),
         ),
         desc(
@@ -1504,7 +1475,7 @@ pub fn catalog() -> Vec<EntryDescriptor> {
                 "additionalProperties": false
             }),
         ),
-        // DND & Cast
+        // DND
         desc(
             "dnd.set",
             "dnd",
@@ -1517,65 +1488,6 @@ pub fn catalog() -> Vec<EntryDescriptor> {
                 "properties": { "enabled": { "type": "boolean" } },
                 "required": ["enabled"],
                 "additionalProperties": false
-            }),
-        ),
-        desc(
-            "cast.scan",
-            "cast",
-            EntryKind::Action,
-            EntryRisk::Reversible,
-            cap_control(),
-            "Scan for wireless display (Miracast) sinks.",
-            empty_schema(),
-        ),
-        desc(
-            "cast.stop_scan",
-            "cast",
-            EntryKind::Action,
-            EntryRisk::Reversible,
-            cap_control(),
-            "Stop wireless display discovery.",
-            empty_schema(),
-        ),
-        desc(
-            "cast.connect",
-            "cast",
-            EntryKind::Action,
-            EntryRisk::Reversible,
-            cap_control(),
-            "Start casting to a discovered wireless sink.",
-            json!({
-                "type": "object",
-                "properties": { "sink": { "type": "string", "minLength": 1 } },
-                "required": ["sink"],
-                "additionalProperties": false
-            }),
-        ),
-        desc(
-            "cast.disconnect",
-            "cast",
-            EntryKind::Action,
-            EntryRisk::Disruptive,
-            cap_control(),
-            "Stop an active wireless casting session.",
-            json!({
-                "type": "object",
-                "properties": { "session": { "type": "integer", "minimum": 1 } },
-                "required": ["session"],
-                "additionalProperties": false
-            }),
-        ),
-        desc(
-            "cast.set_video",
-            "cast",
-            EntryKind::Action,
-            EntryRisk::Reversible,
-            cap_session(),
-            "Update persistent wireless cast video preferences.",
-            json!({
-                "type": "object",
-                "properties": { "preferences": { "type": "object" } },
-                "required": ["preferences"]
             }),
         ),
         // Persistent settings
@@ -1754,7 +1666,7 @@ pub fn required_actor_capability(id: &str) -> Option<ActorCapability> {
             Some(Cap::ControlKeyboardBacklight)
         }
         "power.set_profile" => Some(Cap::ControlPowerMode),
-        "display.set_mode" | "display.set_topology" | "display.confirm" | "cast.set_video" => {
+        "display.set_mode" | "display.set_topology" | "display.confirm" => {
             Some(Cap::WriteSettingsDisplay)
         }
         "network.set_wifi"
@@ -1770,9 +1682,6 @@ pub fn required_actor_capability(id: &str) -> Option<ActorCapability> {
         | "bluetooth.pair"
         | "bluetooth.forget" => Some(Cap::ControlBluetooth),
         "dnd.set" => Some(Cap::ControlDoNotDisturb),
-        "cast.scan" | "cast.stop_scan" | "cast.connect" | "cast.disconnect" => {
-            Some(Cap::ControlCast)
-        }
         "settings.set_preferences" => Some(Cap::WriteSettingsPreferences),
         "settings.set_input" => Some(Cap::WriteSettingsInput),
         "settings.set_power_profiles" => Some(Cap::WriteSettingsIdle),
@@ -1790,6 +1699,24 @@ pub fn required_actor_capability(id: &str) -> Option<ActorCapability> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn archived_wireless_display_entries_are_unavailable() {
+        assert!(catalog().iter().all(|entry| !entry.id.starts_with("cast.")));
+        for id in [
+            "cast.scan",
+            "cast.stop_scan",
+            "cast.connect",
+            "cast.disconnect",
+            "cast.set_video",
+        ] {
+            assert!(required_actor_capability(id).is_none(), "{id}");
+            assert!(
+                decode_entry(id, json!({"sink":"tv","session":1,"preferences":{}})).is_err(),
+                "{id}"
+            );
+        }
+    }
 
     #[test]
     fn test_inv_entry_catalog_roundtrip_and_uniqueness() {
@@ -1986,20 +1913,6 @@ mod tests {
                 action: SystemAction::SetDoNotDisturb { enabled: true },
             }),
             EntryCall::Command(Command::System {
-                action: SystemAction::ScanCast,
-            }),
-            EntryCall::Command(Command::System {
-                action: SystemAction::StopCastDiscovery,
-            }),
-            EntryCall::Command(Command::System {
-                action: SystemAction::ConnectCast {
-                    sink: "living-room".into(),
-                },
-            }),
-            EntryCall::Command(Command::System {
-                action: SystemAction::DisconnectCast { session: 1 },
-            }),
-            EntryCall::Command(Command::System {
                 action: SystemAction::Suspend,
             }),
             EntryCall::Command(Command::System {
@@ -2057,7 +1970,6 @@ mod tests {
                             | "settings.set_sounds"
                             | "settings.set_dock"
                             | "settings.set_wallpaper"
-                            | "cast.set_video"
                     ),
                     "catalog entry '{}' is missing from exhaustive round-trip coverage",
                     entry.id

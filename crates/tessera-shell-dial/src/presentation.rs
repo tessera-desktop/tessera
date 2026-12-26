@@ -11,7 +11,6 @@ pub(crate) use tessera_design::materials::{chrome_place, sized, transparent};
 mod audio;
 mod battery;
 mod bluetooth;
-mod cast;
 pub(super) mod controls;
 mod detail;
 mod header;
@@ -22,35 +21,6 @@ pub(super) mod wifi;
 // ---- rendering -----------------------------------------------------------
 
 impl Dial {
-    /// The Cast tile's subtitle: the live casting/extended-display state read
-    /// from the compositor-published status fields (`[INV-ARCH-80]`,
-    /// ADR-0188). Casting streams win over a merely-present extended display;
-    /// an idle desktop reads as not casting.
-    pub(super) fn cast_tile_subtitle(status: &SystemStatus, i18n: &Localizer) -> String {
-        use tessera_desktop::system::CastSessionState;
-        if let Some(session) = status.cast.active_session() {
-            let state = match session.state {
-                CastSessionState::Connecting => i18n.text(Message::Casting),
-                CastSessionState::Negotiating => i18n.text(Message::Casting),
-                CastSessionState::Streaming => i18n.text(Message::Casting),
-                CastSessionState::Stopping => i18n.text(Message::NotCasting),
-                CastSessionState::Failed => i18n.text(Message::NotCasting),
-            };
-            return format!("{state} · {}", session.sink_name);
-        }
-        if status.cast_streams > 0 {
-            format!("{} · {}", i18n.text(Message::Casting), status.cast_streams)
-        } else if status.virtual_displays > 0 {
-            format!(
-                "{} · {}",
-                i18n.text(Message::Displays),
-                status.virtual_displays
-            )
-        } else {
-            i18n.text(Message::NotCasting).to_owned()
-        }
-    }
-
     /// Whether the sound fader offers the output picker (ADR-0215).
     ///
     /// The disclosure appears only when there is a choice to make. With no
@@ -175,14 +145,6 @@ impl Dial {
                 &detail
             }
             Tip::Action(message) | Tip::Media(message) => i18n.text(message),
-            Tip::Cast => {
-                detail = format!(
-                    "{} · {}",
-                    i18n.text(Message::Cast),
-                    Self::cast_tile_subtitle(&self.status, i18n)
-                );
-                &detail
-            }
             Tip::Profiles => {
                 detail = format!(
                     "{} · {}",

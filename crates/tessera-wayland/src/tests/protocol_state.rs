@@ -2146,6 +2146,26 @@ fn minimize_flight_falls_back_to_the_screen_edge_stub_without_an_icon() {
 }
 
 #[test]
+fn automatic_placement_keeps_window_controls_inside_the_work_area() {
+    use tessera_primitives::{Point, Rect, Size};
+    let area = Rect::new(-1280, 32, 1280, 768);
+    let cascade = Point { x: -1188, y: 124 };
+    let base = clamped_origin(cascade, area.size, area);
+    assert_eq!(base, area.origin);
+    assert_eq!(
+        nudged_origin_if_colliding(base, &[base], area.size, area),
+        None
+    );
+    let smaller = Size { w: 1200, h: 500 };
+    let base = clamped_origin(cascade, smaller, area);
+    assert_eq!(base, Point { x: -1200, y: 124 });
+    assert_eq!(
+        nudged_origin_if_colliding(base, &[base], smaller, area),
+        Some(Point { x: -1200, y: 156 })
+    );
+}
+
+#[test]
 fn nudged_origin_resolves_exact_collisions_diagonally() {
     let output = tessera_primitives::Rect::new(0, 0, 1920, 1080);
 
@@ -2154,6 +2174,7 @@ fn nudged_origin_resolves_exact_collisions_diagonally() {
         nudged_origin_if_colliding(
             tessera_primitives::Point { x: 40, y: 40 },
             &[tessera_primitives::Point { x: 60, y: 60 }],
+            tessera_primitives::Size { w: 100, h: 100 },
             output
         ),
         None
@@ -2165,6 +2186,7 @@ fn nudged_origin_resolves_exact_collisions_diagonally() {
         nudged_origin_if_colliding(
             tessera_primitives::Point { x: 60, y: 60 },
             &occupied,
+            tessera_primitives::Size { w: 100, h: 100 },
             output
         ),
         Some(tessera_primitives::Point { x: 92, y: 92 })
@@ -2179,6 +2201,7 @@ fn nudged_origin_resolves_exact_collisions_diagonally() {
         nudged_origin_if_colliding(
             tessera_primitives::Point { x: 60, y: 60 },
             &occupied,
+            tessera_primitives::Size { w: 100, h: 100 },
             output
         ),
         Some(tessera_primitives::Point { x: 124, y: 124 })
@@ -2191,6 +2214,7 @@ fn nudged_origin_resolves_exact_collisions_diagonally() {
         nudged_origin_if_colliding(
             near_edge,
             &[near_edge, tessera_primitives::Point { x: 1820, y: 470 }],
+            tessera_primitives::Size { w: 100, h: 100 },
             output
         ),
         Some(tessera_primitives::Point { x: 1820, y: 532 })
@@ -2208,6 +2232,7 @@ fn nudged_origin_resolves_exact_collisions_diagonally() {
         nudged_origin_if_colliding(
             tessera_primitives::Point { x: 60, y: 60 },
             &occupied,
+            tessera_primitives::Size { w: 100, h: 100 },
             output
         ),
         None

@@ -336,6 +336,7 @@ impl Chrome for ConfirmPrompt {
         let display = input.display_size();
         let cursor = input.cursor();
         let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
 
@@ -441,8 +442,8 @@ impl Chrome for ConfirmPrompt {
                     "tessera-confirm-prompt-cancel",
                     layout.cancel,
                     "Cancel",
-                    ActionButtonStyle::Subtle,
-                    cancel_hovered,
+                    ActionButtonStyle::Default,
+                    tessera_design::PointerState::at(cancel_hovered, down),
                     &design,
                 );
                 render_action_button(
@@ -451,7 +452,7 @@ impl Chrome for ConfirmPrompt {
                     layout.accept,
                     &self.accept_label,
                     ActionButtonStyle::Accented,
-                    accept_hovered,
+                    tessera_design::PointerState::at(accept_hovered, down),
                     &design,
                 );
             }
@@ -461,6 +462,7 @@ impl Chrome for ConfirmPrompt {
                     "tessera-confirm-prompt",
                     &layout.grant,
                     cursor,
+                    down,
                     &design,
                 );
             }

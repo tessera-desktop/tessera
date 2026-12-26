@@ -576,9 +576,7 @@ impl OutputStreams {
             .any(|stream| !stream.frozen && !stream.paused && !stream.is_offscreen())
     }
 
-    /// Count of live streams rendering a virtual extend output — the
-    /// extended-display "casting" streams (ADR-0188). Distinct from a mirror
-    /// (physical output) stream or a window capture.
+    /// Live virtual output streams, excluding physical outputs and windows.
     pub fn live_virtual_outputs(&self) -> u32 {
         self.streams
             .values()

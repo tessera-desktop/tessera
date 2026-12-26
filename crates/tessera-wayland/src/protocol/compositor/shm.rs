@@ -607,57 +607,60 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
             // live window's origin, nudge diagonally to a free origin. The
             // nudge is session-scoped and never persisted (see
             // `placement_nudge`).
-            let output = if !(*rec).state.is_null() {
-                (*(*rec).state).output_geometry.logical_rect()
-            } else {
-                tessera_primitives::Rect::new(0, 0, 1920, 1080)
-            };
-            let target_pos =
-                rule_pos.or_else(|| remembered_store_entry.as_ref().and_then(|s| s.position));
-            let base_pos = if let Some(pos) = target_pos {
-                let max_x = output
-                    .origin
-                    .x
-                    .saturating_add(output.size.w)
-                    .saturating_sub(100)
-                    .max(output.origin.x);
-                let max_y = output
-                    .origin
-                    .y
-                    .saturating_add(output.size.h)
-                    .saturating_sub(100)
-                    .max(output.origin.y);
-                tessera_primitives::Point {
-                    x: pos.x.clamp(output.origin.x, max_x),
-                    y: pos.y.clamp(output.origin.y, max_y),
-                }
-            } else if let Some(rect) = last_app_rect {
-                rect.origin
-            } else if parent_rect.is_none() {
-                let count = if (*rec).state.is_null() {
-                    0
-                } else {
-                    (*(*rec).state)
-                        .live_surfaces()
-                        .filter(|p| !(**p).xdg_toplevel.is_null() && (**p).mapped)
-                        .count()
-                };
-                let idx = count.min(8) as i32;
-                tessera_primitives::Point {
-                    x: 60 + idx * 32,
-                    y: 60 + idx * 32,
-                }
-            } else {
-                // Transients keep their eventual centered position; the
-                // parent-centering pass below owns them.
-                (*rec).position
-            };
             let target_size =
                 rule_size.or_else(|| remembered_store_entry.as_ref().and_then(|s| s.size));
             let mapped_size = (*rec)
                 .window_geometry
                 .map(|geometry| geometry.size)
                 .unwrap_or_else(|| surface_logical_size(&*rec));
+            let target_pos =
+                rule_pos.or_else(|| remembered_store_entry.as_ref().and_then(|s| s.position));
+            // Explicit and remembered positions can be intentionally partly
+            // offscreen. For an automatic cascade, fit the entire window and
+            // keep the same constraint when resolving origin collisions.
+            let automatic =
+                target_pos.is_none() && last_app_rect.is_none() && parent_rect.is_none();
+            let output = if (*rec).state.is_null() {
+                tessera_primitives::Rect::new(0, 0, 1920, 1080)
+            } else if automatic {
+                (*(*rec).state).work_area_for_window((*rec).window.id)
+            } else {
+                (*(*rec).state).output_rect_for_window((*rec).window.id)
+            };
+            let footprint = if automatic {
+                target_size
+                    .and_then(valid_policy_size)
+                    .unwrap_or(mapped_size)
+            } else {
+                tessera_primitives::Size { w: 100, h: 100 }
+            };
+            let base_pos =
+                if let Some(pos) = target_pos.or_else(|| last_app_rect.map(|rect| rect.origin)) {
+                    clamped_origin(pos, footprint, output)
+                } else if parent_rect.is_none() {
+                    let count = if (*rec).state.is_null() {
+                        0
+                    } else {
+                        (*(*rec).state)
+                            .live_surfaces()
+                            .filter(|p| !(**p).xdg_toplevel.is_null() && (**p).mapped)
+                            .count()
+                    };
+                    let idx = count.min(8) as i32;
+                    let offset = 60 + idx * PLACEMENT_NUDGE_STEP;
+                    clamped_origin(
+                        tessera_primitives::Point {
+                            x: output.origin.x.saturating_add(offset),
+                            y: output.origin.y.saturating_add(offset),
+                        },
+                        footprint,
+                        output,
+                    )
+                } else {
+                    // Transients keep their eventual centered position; the
+                    // parent-centering pass below owns them.
+                    (*rec).position
+                };
             let pre_map_layout_state =
                 (*rec).window.state.maximized || (*rec).window.state.fullscreen;
             if pre_map_layout_state {
@@ -702,7 +705,9 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                             .map(|p| (*p).position)
                             .collect::<Vec<_>>()
                     };
-                    if let Some(nudged) = nudged_origin_if_colliding(base_pos, &occupied, output) {
+                    if let Some(nudged) =
+                        nudged_origin_if_colliding(base_pos, &occupied, footprint, output)
+                    {
                         (*rec).placement_nudge = Some(PlacementNudge {
                             base: base_pos,
                             nudged,

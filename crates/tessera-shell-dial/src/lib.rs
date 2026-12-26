@@ -55,6 +55,9 @@ mod tray_shelf;
 
 use mpris::{MediaCommand, MediaHandle};
 use rendering::*;
+use tessera_design::interaction::{
+    Progress, ink_only as inline_style, still_tile as tile_still_style,
+};
 
 #[cfg(test)]
 mod tests;
@@ -139,7 +142,6 @@ pub(crate) enum Page {
     Sound,
     Microphone,
     Profiles,
-    Cast,
 }
 
 /// An icon-only control whose name is shown as a tooltip on hover.
@@ -153,7 +155,6 @@ enum Tip {
     Sound,
     Microphone,
     Profiles,
-    Cast,
     Media(Message),
     Tray(usize),
 }
@@ -591,16 +592,14 @@ impl Dial {
         }
     }
 
-    /// Switch the controls card's page, ending the side effects of the page
-    /// being left: Cast discovery stops and a half-typed Wi-Fi passphrase is
-    /// dropped. Entering a page starts its scan.
+    /// Clear transient input on departure and request a scan when entering
+    /// a wireless device page.
     pub(crate) fn show_page(&mut self, page: Page, out: &mut ChromeEvents) {
         if self.rendering_outgoing || self.page == page {
             return;
         }
         let prev_page = self.page;
         match self.page {
-            Page::Cast => out.system_actions.push(SystemAction::StopCastDiscovery),
             Page::Wifi => {
                 self.clear_wifi_passphrase();
                 self.wifi_expanded_ssid = None;
@@ -617,7 +616,6 @@ impl Dial {
                     out.system_actions.push(SystemAction::ScanBluetooth);
                 }
             }
-            Page::Cast => out.system_actions.push(SystemAction::ScanCast),
             Page::Main | Page::Sound | Page::Microphone | Page::Profiles => {}
         }
         self.page = page;
@@ -978,7 +976,6 @@ impl Dial {
             Page::Sound | Page::Microphone => self.audio_content_height() + layout::CARD_PAD * 2.0,
             Page::Bluetooth => self.bluetooth_content_height() + layout::CARD_PAD * 2.0,
             Page::Wifi => self.wifi_content_height() + layout::CARD_PAD * 2.0,
-            Page::Cast => self.cast_content_height() + layout::CARD_PAD * 2.0,
             Page::Profiles => self.profiles_content_height() + layout::CARD_PAD * 2.0,
             Page::Main => self.main_natural_height(),
         }
@@ -1196,7 +1193,7 @@ impl Chrome for Dial {
         );
         match self.surface {
             Sheet::Controls => {
-                f.push_style(themes::dial_feedback(&self.panel_colors()));
+                f.push_style(self.panel_colors().interaction.row_style(false));
                 self.render_controls_card(
                     f,
                     shifted.card,

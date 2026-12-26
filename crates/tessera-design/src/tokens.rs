@@ -30,7 +30,7 @@ pub struct Design {
     pub radii: Radii,
     pub strokes: Strokes,
     pub surfaces: SurfaceStyles,
-    pub selection: SelectionStyles,
+    pub interaction: crate::Interaction,
     pub preview: Preview,
     pub avatars: AvatarStyles,
     /// Contour policy for glyphs and labels drawn straight onto the desktop
@@ -115,10 +115,12 @@ impl Design {
                 radii,
                 1.0,
             ),
-            selection: SelectionStyles {
-                hover_tint: colors.selection_colors.surface_hover,
-                selected_tint: colors.selection_colors.surface_selected,
-            },
+            interaction: crate::Interaction::new(
+                semantic,
+                contrast == Contrast::High,
+                colors.row,
+                colors.current,
+            ),
             preview: Preview {
                 inactive_content_brightness: 0.74,
                 focused: PreviewSelection {
@@ -709,18 +711,6 @@ impl SurfaceStyles {
     }
 }
 
-/// Paint hierarchy for interactive content hosted inside one surface.
-///
-/// Hover and selection are quiet painted washes on top of the parent body.
-/// Neither creates a second surface, an outline, or an accent tint: the
-/// selection reads through luminance against the role's own fill.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct SelectionStyles {
-    pub hover_tint: Color,
-    pub selected_tint: Color,
-}
-
 /// Shared presentation policy for live window previews.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -883,7 +873,7 @@ mod tests {
         let (r, g, b, a) = light.colors.application_surface.components();
         assert!(r > 220 && g > 220 && b > 220 && a == 255);
         // Tints and tracks become dark washes instead of white ones.
-        let (r, g, b, _) = light.colors.menu_surface_hover.components();
+        let (r, g, b, _) = light.interaction.row.hover.components();
         assert!(r < 64 && g < 64 && b < 64);
         // Radii, strokes, and preview policy are scheme-invariant.
         assert_eq!(light.radii, dark.radii);
@@ -996,16 +986,6 @@ mod tests {
         assert!(floating.text_contour_width > 0.0);
         assert!(floating.text_contour_width < floating.glyph_contour_width);
         assert!(floating.glyph_contour_width <= 1.0);
-    }
-
-    #[test]
-    fn selection_is_neutral_borderless_policy() {
-        let design = Design::dark();
-        let selection = design.selection;
-        let colors = crate::colors::dark_appearance().selection_colors;
-        assert_eq!(selection.hover_tint, colors.surface_hover);
-        assert_eq!(selection.selected_tint, colors.surface_selected);
-        assert_eq!(design.preview.inactive_content_brightness, 0.74);
     }
 
     #[test]

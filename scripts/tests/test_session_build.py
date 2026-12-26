@@ -129,6 +129,16 @@ class SessionBuildTests(unittest.TestCase):
         self.source = None
         self.dynamic = True
 
+    def test_release_checks_every_shipped_binary_for_symbols(self):
+        binaries = self.binaries("release")
+        build.verify_binaries(binaries, None, require_stripped=True)
+        inspected = {cmd[-1].name for cmd, _ in self.calls if cmd[0] == "readelf" and "-S" in cmd}
+        self.assertEqual(inspected, set(build.BINARIES))
+        with patch.object(optics, "run", return_value="  [30] .symtab   SYMTAB"):
+            with self.assertRaisesRegex(ValueError, "retains a symbol table"):
+                build.verify_binaries(binaries, None, require_stripped=True)
+            build.verify_binaries(binaries, None)  # Debug and release-fast keep symbols.
+
     def test_canonical_ignores_sibling_and_shell_overrides(self):
         os.environ.update(OPTICS_BUILD_DIR="stale", OPTICS_DYNAMIC="1", OPTICS_SOURCE_DIR="stale")
         sibling_pc = self.local / "build/meson-uninstalled"

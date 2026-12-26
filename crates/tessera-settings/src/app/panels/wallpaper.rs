@@ -241,18 +241,23 @@ impl WallpaperPreview {
         let Some(target) = self.target.as_mut() else {
             return;
         };
-        if let Ok(session) = canvas.begin_session(
-            ImageTarget {
-                frame,
-                image: target,
-            },
-            CanvasPassOptions {
-                clear: Some(optics_gfx::rgba(14, 18, 28, 255)),
-                ..Default::default()
-            },
-        ) {
-            wallpaper.draw_cover(device, &session, PREVIEW_W as f32, PREVIEW_H as f32);
-            let _ = session.end();
+        let result = canvas
+            .begin_session(
+                ImageTarget {
+                    frame,
+                    image: target,
+                },
+                CanvasPassOptions {
+                    clear: Some(optics_gfx::rgba(14, 18, 28, 255)),
+                    ..Default::default()
+                },
+            )
+            .and_then(|session| {
+                wallpaper.draw_cover(device, &session, PREVIEW_W as f32, PREVIEW_H as f32);
+                session.end()
+            });
+        if let Err(error) = result {
+            log::warn!("settings: wallpaper preview pass failed: {error}");
         }
     }
 

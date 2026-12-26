@@ -54,7 +54,6 @@ pub enum ActorCapability {
     ControlKeyboardBacklight,
     ControlWifi,
     ControlBluetooth,
-    ControlCast,
     ControlDoNotDisturb,
     ControlPowerMode,
     ControlHostPower,
@@ -255,12 +254,6 @@ impl ActorCapability {
                     class: DeviceClass::Bluetooth,
                 },
             ),
-            Self::ControlCast => (
-                Action::DeviceControl,
-                Resource::Device {
-                    class: DeviceClass::Cast,
-                },
-            ),
             Self::ControlDoNotDisturb => (
                 Action::DeviceControl,
                 Resource::Device {
@@ -429,14 +422,13 @@ impl ActorCapability {
     ];
 
     /// All non-destructive live device-control capabilities (excludes `ControlHostPower`).
-    pub const ALL_LIVE_DEVICE_CONTROLS: [Self; 9] = [
+    pub const ALL_LIVE_DEVICE_CONTROLS: [Self; 8] = [
         Self::ControlAudioOutput,
         Self::ControlAudioInput,
         Self::ControlBacklight,
         Self::ControlKeyboardBacklight,
         Self::ControlWifi,
         Self::ControlBluetooth,
-        Self::ControlCast,
         Self::ControlDoNotDisturb,
         Self::ControlPowerMode,
     ];
@@ -493,7 +485,6 @@ impl ActorCapability {
             "controlkeyboardbacklight" => Self::ControlKeyboardBacklight,
             "controlwifi" => Self::ControlWifi,
             "controlbluetooth" => Self::ControlBluetooth,
-            "controlcast" => Self::ControlCast,
             "controldonotdisturb" => Self::ControlDoNotDisturb,
             "controlpowermode" => Self::ControlPowerMode,
             "controlhostpower" => Self::ControlHostPower,
@@ -573,7 +564,6 @@ impl ActorCapability {
             Self::ControlKeyboardBacklight => "Control keyboard backlight",
             Self::ControlWifi => "Control Wi-Fi connections",
             Self::ControlBluetooth => "Control Bluetooth devices",
-            Self::ControlCast => "Control wireless display casting",
             Self::ControlDoNotDisturb => "Toggle Do Not Disturb",
             Self::ControlPowerMode => "Select session power profile",
             Self::ControlHostPower => "Suspend, reboot, or shut down host",

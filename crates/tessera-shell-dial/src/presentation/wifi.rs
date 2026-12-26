@@ -745,9 +745,7 @@ impl Dial {
                                 width: text_area_w,
                                 height: PASSPHRASE_FIELD_H - 4.0,
                                 cross: Align::Center,
-                                style: optics_ui::Style::new()
-                                    .with_bg_hover(Color::TRANSPARENT)
-                                    .with_bg_pressed(Color::TRANSPARENT),
+                                style: tessera_design::interaction::ink_only(),
                                 ..Default::default()
                             })
                             .id_label(

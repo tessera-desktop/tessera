@@ -136,6 +136,8 @@ impl Echo {
                             i18n.text(Message::Dial),
                             Glyph::Sliders.id(),
                             hud.surface_recessed,
+                            &hud,
+                            true,
                         );
                         let nav_w = if max_scroll > 0 { 84.0 } else { 0.0 };
                         let title = ellipsize(
@@ -183,8 +185,9 @@ impl Echo {
                                     i18n.text(label),
                                     icon.into(),
                                     Color::TRANSPARENT,
-                                ) && enabled
-                                {
+                                    &hud,
+                                    enabled,
+                                ) {
                                     let step = stack.visible as f32;
                                     let change = if up != upward { -step } else { step };
                                     self.scroll =
@@ -194,10 +197,12 @@ impl Echo {
                         }
                         if !empty {
                             f.set_theme(base.with_fg(hud.accent));
-                            if f.button_with_variant(
-                                i18n.text(Message::ClearAllNotifications),
-                                optics_ui::ButtonVariant::Subtle,
-                            ) {
+                            if f.action(i18n.text(Message::ClearAllNotifications))
+                                .variant(optics_ui::ButtonVariant::Subtle)
+                                .style(hud.interaction.subtle_style())
+                                .show()
+                                .clicked
+                            {
                                 out.dismissed_notifications
                                     .extend(notifications.iter().map(|n| n.id));
                             }
@@ -249,17 +254,36 @@ impl Echo {
     }
 }
 
-fn header_button(f: &mut Frame, id: &str, label: &str, icon: IconId, bg: Color) -> bool {
+fn header_button(
+    f: &mut Frame,
+    id: &str,
+    label: &str,
+    icon: IconId,
+    bg: Color,
+    hud: &tessera_design::DialColors,
+    enabled: bool,
+) -> bool {
     f.row()
         .with_opts(&LayoutOpts {
             width: HEADER_BUTTON,
             height: HEADER_BUTTON,
             bg,
+            disabled: !enabled,
+            style: hud.interaction.icon_style(),
             corner_radii: optics_ui::CornerRadii::uniform(HEADER_BUTTON * 0.5),
             ..Default::default()
         })
         .id_label(id, label)
-        .show(|f| f.centered(HEADER_BUTTON, HEADER_BUTTON, |f| f.icon(icon, 18.0)))
+        .show(|f| {
+            let base = f.theme();
+            if enabled {
+                let ink = tessera_design::interaction::Progress::from(f.response())
+                    .ink(base.fg(), hud.accent_text);
+                f.set_theme(base.with_fg(ink));
+            }
+            f.centered(HEADER_BUTTON, HEADER_BUTTON, |f| f.icon(icon, 18.0));
+            f.set_theme(base);
+        })
         .0
         .clicked
 }

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use ash::vk::{self, Handle};
 use optics_ui::{CursorHint, MouseButton};
-use tessera_design::SettingsColors;
+use tessera_design::{CursorShape, SettingsColors};
 use tessera_primitives::input::{KeyChar, Mods};
 use tessera_shell::Input;
 use tessera_wl_client::{
@@ -42,7 +42,7 @@ use wayland_client::protocol::{
 };
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::cursor_shape::v1::client::{
-    wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+    wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
     wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
 };
 use wayland_protocols::wp::fractional_scale::v1::client::{
@@ -125,10 +125,8 @@ pub struct RunConfig {
 fn submit_cpu_frame(
     shell: &mut tessera_shell::Shell,
     canvas: &mut optics_gfx::Canvas,
-    pw: u32,
-    ph: u32,
     bg: [u8; 4],
-) -> Result<(u32, u32, Vec<u8>), String> {
+) -> Result<(), String> {
     let clear = argb_u32(bg);
     let pass = canvas
         .begin_session(
@@ -145,17 +143,7 @@ fn submit_cpu_frame(
             .submit(pass.as_raw().cast())
             .map_err(|e| format!("submit: {e}"))?;
     }
-    pass.end().map_err(|e| format!("end pass: {e}"))?;
-
-    let (_, _, stride, pixels) = canvas
-        .read_pixels()
-        .ok_or_else(|| "read_pixels returned None".to_string())?;
-    let mut tight = Vec::with_capacity((pw * ph * 4) as usize);
-    for y in 0..ph as usize {
-        let start = y * stride as usize;
-        tight.extend_from_slice(&pixels[start..start + (pw as usize) * 4]);
-    }
-    Ok((pw, ph, tight))
+    pass.end().map_err(|e| format!("end pass: {e}"))
 }
 
 fn argb_u32(rgba: [u8; 4]) -> u32 {
@@ -174,8 +162,9 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
 ) -> Result<(), String> {
     let pw = (logical_size.0 * scale).round().max(1.0) as u32;
     let ph = (logical_size.1 * scale).round().max(1.0) as u32;
-    let mut panels = Vec::with_capacity(2);
-    for dark in [true, false] {
+    let sheet_w = pw * 2;
+    let mut sheet = vec![0; sheet_w as usize * ph as usize * 4];
+    for (dark, x) in [(true, 0), (false, pw)] {
         let mut host = HostState::new(dark, scale)?;
         host.reduced_motion = true;
         host.sync_design();
@@ -189,25 +178,11 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
             host.shell.prepare_frame(&input);
         }
         let bg = host.backdrop_rgba();
-        let (_, _, rgba) = submit_cpu_frame(&mut host.shell, &mut canvas, pw, ph, bg)?;
-        panels.push(rgba);
+        submit_cpu_frame(&mut host.shell, &mut canvas, bg)?;
+        let pixels = canvas.pixels().ok_or("CPU canvas readback failed")?;
+        png::blit(&mut sheet, sheet_w, x, 0, pixels, pw, ph);
     }
-    write_side_by_side_png(path, pw, ph, &panels[0], &panels[1])
-}
-
-fn write_side_by_side_png(
-    path: &Path,
-    pw: u32,
-    ph: u32,
-    left: &[u8],
-    right: &[u8],
-) -> Result<(), String> {
-    let sheet_w = pw * 2;
-    let sheet_h = ph;
-    let mut sheet = vec![0u8; (sheet_w * sheet_h * 4) as usize];
-    png::blit(&mut sheet, sheet_w, 0, 0, left, pw, ph);
-    png::blit(&mut sheet, sheet_w, pw, 0, right, pw, ph);
-    let bytes = png::encode_rgba(sheet_w, sheet_h, &sheet)?;
+    let bytes = png::encode_rgba(sheet_w, ph, &sheet)?;
     std::fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
@@ -331,7 +306,6 @@ impl Graphics {
     }
 
     fn destroy_surface(&self, surface: GpuSurface) {
-        let _ = self.device.wait_idle();
         let vk_surface = surface.vk_surface;
         drop(surface);
         self.ash.destroy_surface(vk_surface);
@@ -479,8 +453,7 @@ struct App<A: PreviewApp + 'static> {
     _fractional_scale: Option<WpFractionalScaleV1>,
     cursor_shapes: Option<WpCursorShapeManagerV1>,
     cursor_device: Option<WpCursorShapeDeviceV1>,
-    cursor_shape: Option<Shape>,
-    last_pointer_serial: u32,
+    pointer_cursor: tessera_wl_client::PointerCursor,
 
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
@@ -606,14 +579,15 @@ impl<A: PreviewApp + 'static> App<A> {
         }
     }
 
-    fn set_cursor(&mut self, shape: Shape) {
-        if self.cursor_shape == Some(shape) {
-            return;
-        }
-        if let Some(device) = &self.cursor_device {
-            device.set_shape(self.last_pointer_serial, shape);
-            self.cursor_shape = Some(shape);
-        }
+    fn clear_pointer_focus(&mut self) {
+        self.pointer_cursor.leave();
+        self.pointer_inside = false;
+        self.pointer_capture = None;
+        self.scroll_frame = ScrollFrame::default();
+        self.cursor = (-10_000.0, -10_000.0);
+        self.left_down = false;
+        self.right_down = false;
+        self.schedule.discrete_input();
     }
 
     fn sync_window_title(&self) {
@@ -1044,11 +1018,20 @@ impl<A: PreviewApp + 'static> App<A> {
 
         // Update native cursor shape for the active pane.
         let cursor_shape = if active == Pane::Drawer && self.inspector_open {
-            cursor_shape_for(drawer_cursor)
+            CursorShape::from(drawer_cursor)
+        } else if active == Pane::Stage && self.pointer_inside {
+            let (x, y) = stage_input.cursor();
+            self.host()
+                .and_then(|h| h.shell.cursor_shape_at(x, y, stage_input.display_size()))
+                .unwrap_or_default()
         } else {
-            Shape::Default
+            CursorShape::Default
         };
-        self.set_cursor(cursor_shape);
+        self.pointer_cursor.apply(
+            self.pointer.as_ref(),
+            self.cursor_device.as_ref(),
+            cursor_shape.protocol_shape(),
+        );
 
         // 3. Submit BOTH stage and attached drawer in ONE Vulkan GPU canvas pass!
         if self.frame_callback.is_none() {
@@ -1181,17 +1164,6 @@ fn build_pane_input(
     input
 }
 
-fn cursor_shape_for(hint: CursorHint) -> Shape {
-    match hint {
-        CursorHint::Default | CursorHint::Pointer => Shape::Default,
-        CursorHint::Text => Shape::Text,
-        CursorHint::ResizeNs => Shape::NsResize,
-        CursorHint::ResizeEw => Shape::EwResize,
-        CursorHint::Grab => Shape::Grab,
-        CursorHint::Grabbing => Shape::Grabbing,
-    }
-}
-
 /// Open a hardware-accelerated Vulkan GPU Wayland preview window (with optional
 /// attached right-hand Inspector drawer) and run the interactive event loop.
 pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(), String> {
@@ -1210,7 +1182,7 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
     host.high_contrast = cfg.high_contrast;
     host.reduced_motion = cfg.reduced_motion;
     host.sync_design();
-    app_impl.mount(&mut host);
+    app_impl.mount_gpu(&mut host, &graphics.device);
 
     let compositor: WlCompositor = globals
         .bind(&qh, 1..=6, ())
@@ -1276,8 +1248,7 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
         _fractional_scale: fractional_scale,
         cursor_shapes,
         cursor_device: None,
-        cursor_shape: None,
-        last_pointer_serial: 0,
+        pointer_cursor: Default::default(),
         pointer: None,
         keyboard: None,
         xkb: XkbKeyboard::new(),
@@ -1320,14 +1291,18 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
 
     // Deterministic Vulkan teardown order: wait idle, drop all UI/Shell contexts
     // and swapchain surface BEFORE `graphics` (`optics_gfx::Device`) drops.
-    let _ = app.graphics.device.wait_idle();
+    let idle_result = app
+        .graphics
+        .device
+        .wait_idle()
+        .map_err(|err| format!("wait for preview GPU teardown: {err}"));
     drop(app.host.take());
     drop(app.inspector_ui.take());
     if let Some(surface) = app.gpu_surface.take() {
         app.graphics.destroy_surface(surface);
     }
 
-    loop_result
+    loop_result.and(idle_result)
 }
 
 fn single_printable(text: &str) -> Option<char> {
@@ -1505,6 +1480,16 @@ impl<A: PreviewApp + 'static> Dispatch<WlSeat, ()> for App<A> {
                     .as_ref()
                     .map(|mgr| mgr.get_pointer(&pointer, qh, ()));
                 app.pointer = Some(pointer);
+            } else if !caps.contains(wl_seat::Capability::Pointer)
+                && let Some(pointer) = app.pointer.take()
+            {
+                app.clear_pointer_focus();
+                if let Some(device) = app.cursor_device.take() {
+                    device.destroy();
+                }
+                if pointer.version() >= 3 {
+                    pointer.release();
+                }
             }
             if caps.contains(wl_seat::Capability::Keyboard) && app.keyboard.is_none() {
                 app.keyboard = Some(seat.get_keyboard(qh, ()));
@@ -1516,12 +1501,15 @@ impl<A: PreviewApp + 'static> Dispatch<WlSeat, ()> for App<A> {
 impl<A: PreviewApp + 'static> Dispatch<WlPointer, ()> for App<A> {
     fn event(
         app: &mut Self,
-        _: &WlPointer,
+        pointer: &WlPointer,
         event: wl_pointer::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if app.pointer.as_ref() != Some(pointer) {
+            return;
+        }
         match event {
             wl_pointer::Event::Enter {
                 serial,
@@ -1530,8 +1518,7 @@ impl<A: PreviewApp + 'static> Dispatch<WlPointer, ()> for App<A> {
                 ..
             } => {
                 app.pointer_inside = true;
-                app.last_pointer_serial = serial;
-                app.cursor_shape = None;
+                app.pointer_cursor.enter(serial);
                 app.cursor = (surface_x as f32, surface_y as f32);
                 app.schedule.discrete_input();
             }
@@ -1546,16 +1533,9 @@ impl<A: PreviewApp + 'static> Dispatch<WlPointer, ()> for App<A> {
                 }
             }
             wl_pointer::Event::Leave { .. } => {
-                app.pointer_inside = false;
-                app.pointer_capture = None;
-                app.scroll_frame = ScrollFrame::default();
-                app.cursor = (-10_000.0, -10_000.0);
-                app.left_down = false;
-                app.right_down = false;
-                app.schedule.discrete_input();
+                app.clear_pointer_focus();
             }
             wl_pointer::Event::Button {
-                serial,
                 button,
                 state: WEnum::Value(state),
                 ..
@@ -1563,7 +1543,6 @@ impl<A: PreviewApp + 'static> Dispatch<WlPointer, ()> for App<A> {
                 if !app.pointer_inside {
                     return;
                 }
-                app.last_pointer_serial = serial;
                 let mb = match button {
                     BTN_LEFT => Some(MouseButton::Left),
                     BTN_RIGHT => Some(MouseButton::Right),

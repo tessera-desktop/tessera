@@ -8,7 +8,7 @@ maintaining subsystem runbooks and diagnostic playbooks under `docs/dev/guides/r
 ## 1. Scope & Intent
 
 A **Runbook** is an operational and hands-on guide for complex subsystems,
-hardware integrations, or external protocols (such as Miracast WFD, DRM/KMS
+hardware integrations, or external protocols (such as DRM/KMS
 bring-up, Bluetooth peripherals, or PipeWire audio routing).
 
 It captures hard-won operational know-how that cannot be fully expressed in

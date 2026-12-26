@@ -36,6 +36,12 @@ pub trait PreviewApp {
     /// initial preview flags.
     fn mount(&mut self, host: &mut HostState);
 
+    /// Live previews can upload images to the same device as the shell.
+    /// CPU exports and tests keep using `mount`.
+    fn mount_gpu(&mut self, host: &mut HostState, _device: &optics_gfx::Device) {
+        self.mount(host);
+    }
+
     /// Reopen / re-present the component when it has been dismissed or retracted.
     /// Invoked by clicking the empty preview stage, pressing `Space` while
     /// retracted, or clicking the "Reopen" button in the attached Inspector drawer.

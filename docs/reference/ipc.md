@@ -1,9 +1,13 @@
 # IPC Reference
 
-The tessera IPC is protocol version 51, carried as length-framed JSON over the
+The tessera IPC is protocol version 52, carried as length-framed JSON over the
 owner-only Unix socket at `$XDG_RUNTIME_DIR/tessera.sock`, or at
 `$TESSERA_IPC_SOCKET` when that is set (see [Socket Path](#socket-path)). Every connection starts
 with `Hello`; commands are accepted only after capability and scope checks.
+Version 52 removes the wireless display actions, `ControlCast`, receiver
+snapshots and `cast.*` entries ([ADR-0353](../adr/0353-archive-miracast.md)).
+Discover supported actions with `ListEntries`. The `cast_streams` counter
+still counts live virtual output streams, including portal screen sharing.
 Unified Desktop Entry discovery, context snapshots, and invocation
 (`ListEntries`, `GetDesktopContext`, `InvokeEntry`; [ADR-0340](../adr/0340-unified-desktop-entry-and-context-contract.md))
 require version 51. Profile selection and power settings mutations require version 50.
@@ -120,6 +124,13 @@ survive; its execution session cannot.
 | `StreamOutputPace { stream_id, max_fps }` | `Ok` | Protocol 49, stream owner with active capture authorization |
 | `StreamOutputStop { stream_id }` | `StreamOutputStopped` | `control` + `StreamOutput` scope op |
 | `SetIdleInhibit { inhibit }` | `IdleInhibitSet { inhibited }` | `control` + `IdleInhibit` scope op (held by the `atrium-portal` and `tessera-idle` built-in scopes; the latter forwards session-bus `org.freedesktop.ScreenSaver` inhibitors, ADR-0271) |
+
+The flight recorder accepts a bit mask of `pacing` (1), `scanout` (2),
+`app_frame` (4) and `render` (8). Check the granted mask before interpreting a
+snapshot. The `render` diagnostic profile requests `render` and `scanout`.
+Group `render_scene`, `render_target` and `render_outcome` events by field `a`,
+the damage assessment sequence. An assessment may touch several targets.
+Missing events or a lease boundary can leave an incomplete group.
 
 `Observe` (protocol 28, ADR-0125; the Observe primitive) reads windows,
 workspaces, outputs, notifications, Interaction Domains, and the journal
@@ -431,7 +442,6 @@ Nonzero dim, lock and suspend times must be strictly increasing.
 | `SetDisplayTopology` | `auto`, `extend`, or `mirror` | Persist `[display] topology` and re-resolve connectors without an explicit role. |
 | `SetDesktopPreferences` | complete `DesktopPreferences` | Validate, atomically persist the `[appearance]` and preference-related `[ui]` fields, apply chrome and cursor policy, and refresh application icons. |
 | `SetIdle` | complete `PowerProfiles` | Validate and atomically persist `[idle]`, then update the coordinator in place. |
-| `SetCastVideo` | `preferences` containing [cast video policies](config.md#cast) | Requires protocol 48 and `WriteSettingsDisplay`. Takes effect on reconnect. |
 | `SetSounds` | `settings` containing the complete [sound preferences](config.md#system-sounds) | Requires protocol 44 and `WriteSettingsSounds`. Applies the session feedback policy independently of device volume. |
 | `SetHotZones` | `bindings` as an ordered array of `HotZoneBinding` or null | Requires protocol 39 and `WriteSettingsHotZones`. Validate and persist only the [binding list](config.md#hot-zones), then refresh active slots and sheet placement. |
 | `SetDock` | complete `DockSettings` | Validate, atomically persist the `[dock]` presentation fields, and apply the minimize flight style to the compositor. |

@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0340. Unified Desktop Entry and Context Contract
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — The cast entry namespace is retired at IPC 52.
 - Date: 2026-12-23
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0027](0027-ipc-and-introspection.md), [ADR-0093](0093-unified-domain-oriented-aegis-command-surface.md), [ADR-0125](0125-ipc-primitive-families-and-shared-ipc-client.md)

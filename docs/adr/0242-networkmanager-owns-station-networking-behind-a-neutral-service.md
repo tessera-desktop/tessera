@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0242. NetworkManager Owns Station Networking Behind a Neutral Out-of-Process Service
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — The station service remains. P2P and sender verification are archived.
 - Date: 2026-11-17
 - Amended by: [ADR-0332](0332-wireless-service-ownership.md) — Kestrel and NetworkManager are the two production wireless providers.
 - Deciders: Tessera Maintainers

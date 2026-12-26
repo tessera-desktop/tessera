@@ -7,10 +7,9 @@
 //! above the rail, controls one plane above the card they rest on, and
 //! transient surfaces (menus, the apply bar) above everything.
 //!
-//! Washes, borders, and dividers are opaque colors precomputed against the
-//! surface they sit on rather than translucent overlays: Optics blends in
-//! linear light, where a small alpha reads far stronger than the same alpha
-//! in sRGB, and a translucent hairline turns into a heavy rule.
+//! Borders and dividers stay opaque because linear-light blending makes
+//! translucent hairlines heavy. Navigation rows use the same neutral
+//! overlays as shell lists, composed over the opaque rail.
 
 use optics_ui::{Color, Shadow, Theme};
 
@@ -124,6 +123,24 @@ impl Default for SettingsMetrics {
 pub use crate::colors::SettingsColors;
 
 impl SettingsColors {
+    /// Optics paints a rectangular row wash whenever switch hover is
+    /// enabled. Standalone pills retain their own track and focus ring.
+    #[must_use]
+    pub fn switch_style(self) -> optics_ui::Style {
+        crate::interaction::ink_only().with_bg(self.switch_track)
+    }
+
+    /// Use the resolved primary stops for both manual and toolkit buttons.
+    #[must_use]
+    pub fn button_style(self, primary: bool) -> optics_ui::Style {
+        let style = if primary {
+            self.interaction.primary.style().with_fg(self.on_accent)
+        } else {
+            self.interaction.button.style()
+        };
+        style.with_accent(self.interaction.focus)
+    }
+
     /// A soft wash of a status hue for a callout body or edge.
     #[must_use]
     pub fn wash(&self, color: Color, strong: bool) -> Color {
@@ -155,8 +172,6 @@ impl SettingsColors {
             .with_fg(self.text)
             .with_accent(self.accent)
             .with_border(self.control_border)
-            .with_hover(self.control_hover)
-            .with_active(self.control_pressed)
             .with_surface(self.card)
             .with_surface_sunken(self.sunken)
             .with_surface_elevated(self.elevated)
@@ -208,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn boundaries_and_washes_are_opaque() {
+    fn boundaries_and_tracks_are_opaque() {
         // Linear-light blending turns a translucent hairline into a heavy
         // rule; every precomputed boundary must stay opaque.
         for design in [Design::dark(), Design::light()] {
@@ -218,9 +233,6 @@ mod tests {
                     c.card_border,
                     c.divider,
                     c.control_border,
-                    c.nav_selected,
-                    c.nav_hover,
-                    c.nav_pressed,
                     c.switch_track,
                     c.slider_track,
                 ] {
@@ -229,6 +241,24 @@ mod tests {
                 for tint in PageTint::ALL {
                     assert_eq!(c.tint(tint).a(), 255);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn navigation_and_dial_share_the_painted_row_hierarchy() {
+        for design in [Design::dark(), Design::light()] {
+            for contrast in [Contrast::Normal, Contrast::High] {
+                let design = design.with_contrast(contrast);
+                let c = SettingsColors::for_design(&design);
+                let dial = design.dial_colors();
+                assert_eq!(c.interaction, design.interaction);
+                assert_eq!(dial.interaction, design.interaction);
+                let hover = c.interaction.box_hover();
+                let painted = (f32::from(hover.a()) * 0.72).round() as u8;
+                assert_eq!(hover.with_alpha(painted), design.interaction.row.hover);
+                assert!(painted < design.interaction.row.press.a());
+                assert!(design.interaction.row.press.a() < design.interaction.current.a());
             }
         }
     }

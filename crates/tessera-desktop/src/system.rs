@@ -104,131 +104,6 @@ pub struct BluetoothDevice {
     pub trusted: bool,
 }
 
-/// The wireless-display protocol a sink speaks (ADR-0188, ADR-0192).
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum CastProtocol {
-    /// Miracast / Wi-Fi Display (WFD).
-    #[default]
-    Wfd,
-}
-
-/// What a sink can do, as verified by its backend.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CastCapability {
-    /// The sink can receive a mirrored screen (the only mode this project ships).
-    ScreenMirroring,
-    Audio,
-    InputBackchannel,
-    ContentProtection,
-}
-
-/// One discovered sink, with the reason it cannot be used when it cannot.
-///
-/// There is deliberately no `connected` boolean: a discovered sink is not a
-/// session, and the old field let Dial claim a cast that did not
-/// exist. A live stream is [`CastSession`].
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
-pub struct CastSink {
-    /// Stable within one discovery run: the backend's peer identity.
-    pub id: String,
-    /// Human-readable name (e.g. "Living Room TV").
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub protocol: CastProtocol,
-    #[serde(default)]
-    pub capabilities: Vec<CastCapability>,
-    /// `None` means the sink is castable. A blocker names its cause and the
-    /// operator action; it is never a generic "not found".
-    #[serde(default)]
-    pub blocker: Option<String>,
-}
-
-/// Whether the out-of-process cast service is reachable.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum CastServiceState {
-    /// No service answered; the reason is in `CastStatus::last_error`.
-    #[default]
-    Unavailable,
-    Available,
-}
-
-/// What the cast service's discovery pass is doing.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum CastDiscovery {
-    #[default]
-    Idle,
-    Scanning,
-    Failed,
-}
-
-/// The lifecycle of one casting session.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CastSessionState {
-    /// The P2P group or the RTSP listener is being established.
-    Connecting,
-    /// M1–M7 is in flight.
-    Negotiating,
-    /// Media is flowing.
-    Streaming,
-    /// The session is tearing down.
-    Stopping,
-    /// The session ended in a named failure (`CastSession::failure`).
-    Failed,
-}
-
-/// One live (or failed) casting session. The service owns it; chrome renders it.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct CastSession {
-    /// Service-assigned, stable for the session's lifetime.
-    pub id: u64,
-    pub sink_id: String,
-    pub sink_name: String,
-    pub state: CastSessionState,
-    #[serde(default)]
-    pub frames_sent: u64,
-    /// The negotiated audio codec when audio is active, e.g. `AAC 00000001 00`.
-    #[serde(default)]
-    pub audio: Option<String>,
-    /// Present exactly when `state == Failed`.
-    #[serde(default)]
-    pub failure: Option<String>,
-}
-
-/// The compositor-facing snapshot of the cast service (ADR-0188, ADR-0192).
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
-pub struct CastStatus {
-    #[serde(default)]
-    pub receivers: Vec<crate::cast::ReceiverModes>,
-    #[serde(default)]
-    pub service: CastServiceState,
-    #[serde(default)]
-    pub discovery: CastDiscovery,
-    #[serde(default)]
-    pub sinks: Vec<CastSink>,
-    #[serde(default)]
-    pub sessions: Vec<CastSession>,
-    /// Why the service or the last command failed, when it did.
-    #[serde(default)]
-    pub last_error: Option<String>,
-}
-
-impl CastStatus {
-    /// Whether any session is currently rendering.
-    pub fn is_casting(&self) -> bool {
-        self.sessions
-            .iter()
-            .any(|session| session.state == CastSessionState::Streaming)
-    }
-
-    /// The first live session, if any.
-    pub fn active_session(&self) -> Option<&CastSession> {
-        self.sessions
-            .iter()
-            .find(|session| session.state != CastSessionState::Failed)
-    }
-}
-
 /// The system battery as one reading, aggregated over every system battery
 /// the machine has (ADR-0312).
 ///
@@ -786,21 +661,14 @@ pub struct SystemStatus {
     /// `idle_inhibited`: the host status poller must not clear it.
     #[serde(default)]
     pub capture_streams: u32,
-    /// Live virtual extend outputs (`OutputKind::Virtual`, ADR-0186). Chrome
-    /// shows how many extended displays exist (ADR-0188). Compositor-owned
-    /// like `capture_streams`: the host status poller must not clear it.
+    /// Live virtual extend outputs (ADR-0186). The host poller must
+    /// preserve both this count and the subset with live capture streams.
     #[serde(default)]
     pub virtual_displays: u32,
-    /// Live streams rendering a virtual extend output (the extended-display
-    /// "casting" streams, as distinct from mirror or window capture,
-    /// ADR-0188). Compositor-owned like `capture_streams`.
+    /// Live streams rendering a virtual output. The wire name predates
+    /// the retirement of the wireless display service (ADR-0353).
     #[serde(default)]
     pub cast_streams: u32,
-    /// Live casting domain state (ADR-0188, ADR-0192). The out-of-process cast
-    /// service owns discovery and sessions; the compositor publishes its
-    /// snapshot and never infers a session from network or window state.
-    #[serde(default)]
-    pub cast: CastStatus,
 }
 
 /// Machine form factor, for chrome that adapts its presentation.
@@ -958,21 +826,6 @@ pub enum SystemAction {
     SetDoNotDisturb {
         enabled: bool,
     },
-    /// Request an active wireless display discovery scan (ADR-0188, ADR-0192).
-    ScanCast,
-    /// Stop the cast service's discovery pass. The service owns the radio; the
-    /// surface that started discovery releases it when it closes.
-    StopCastDiscovery,
-    /// Initiate a session with a discovered sink, by its service-assigned id
-    /// (ADR-0188, ADR-0192). The cast service owns the session.
-    ConnectCast {
-        sink: String,
-    },
-    /// End a live casting session by its service-assigned id (ADR-0188,
-    /// ADR-0192). Never by process name: the service owns the session.
-    DisconnectCast {
-        session: u64,
-    },
     /// Enable or disable physical scanout without changing the output
     /// topology. Used by the trusted idle policy after the session lock has
     /// been compositor-confirmed.
@@ -1047,9 +900,6 @@ impl SystemAction {
                 if address.trim().is_empty() =>
             {
                 Err("bluetooth address cannot be empty")
-            }
-            Self::ConnectCast { sink } if sink.trim().is_empty() => {
-                Err("cast sink id cannot be empty")
             }
             _ => Ok(()),
         }

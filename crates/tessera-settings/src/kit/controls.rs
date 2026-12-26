@@ -16,7 +16,7 @@ use std::ffi::CString;
 use optics_ui::patterns::SegmentedControl;
 use optics_ui::patterns::combobox::{ComboBox, ComboBoxItem};
 use optics_ui::sys;
-use optics_ui::{ButtonVariant, Frame, Style, TextBuf};
+use optics_ui::{Frame, TextBuf};
 
 use super::Kit;
 
@@ -60,10 +60,7 @@ pub(crate) struct Name<'a> {
 
 /// A switch with no visible label.
 ///
-/// The stock skin paints the knob in the foreground color and the off track
-/// in the surrounding surface, which in the light scheme gives a dark knob on
-/// a near-white track. A switch here always has a white knob on a track deep
-/// enough to hold it.
+/// Optics owns the knob, focus and toggle animation.
 pub(crate) fn switch(
     f: &mut Frame,
     kit: &Kit,
@@ -73,12 +70,7 @@ pub(crate) fn switch(
     disabled: bool,
 ) -> bool {
     let p = kit.palette;
-    f.push_style(
-        Style::new()
-            .with_fg(if *value { p.on_accent } else { p.on_tint })
-            .with_bg(p.switch_track)
-            .with_bg_hover(p.switch_track_hover),
-    );
+    f.push_style(p.switch_style());
     let label = format!("##{id}");
     let before = *value;
     let (_, changed) = f.row().disabled(disabled).show(|f| {
@@ -155,7 +147,6 @@ pub(crate) fn choice(
             .with_surface_sunken(p.control)
             .with_surface_elevated(p.elevated)
             .with_border(p.control_border)
-            .with_hover(p.control_hover)
             .with_fg(if disabled { p.text_tertiary } else { p.text }),
     );
     let (_, result) = f
@@ -213,7 +204,7 @@ pub(crate) fn segmented(
             .with_disabled(p.text_secondary)
             .with_accent(p.segment_thumb),
     );
-    f.push_style(Style::new().with_bg_hover(p.control_hover));
+    f.push_style(p.interaction.segment_style());
     let height = kit.control_height();
     f.size_next(width, height);
     SegmentedControl::new(id)
@@ -237,6 +228,7 @@ pub(crate) fn field(
 ) -> bool {
     let mut builder = f
         .field(id, buffer)
+        .style(kit.palette.interaction.field_style())
         .size(width, kit.control_height())
         .accept_tab(true)
         .select_all_on_focus(true);
@@ -252,11 +244,7 @@ pub(crate) fn field(
 /// surface.
 pub(crate) fn button(f: &mut Frame, kit: &Kit, label: &str, primary: bool, disabled: bool) -> bool {
     f.action(label)
-        .variant(if primary {
-            ButtonVariant::Primary
-        } else {
-            ButtonVariant::Default
-        })
+        .style(kit.palette.button_style(primary))
         .height(kit.control_height())
         .disabled(disabled)
         .show()

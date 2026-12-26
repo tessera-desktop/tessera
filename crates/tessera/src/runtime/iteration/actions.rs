@@ -1,5 +1,28 @@
 use super::*;
 
+/// A text-input-v3 commit emits no synthetic key events. Only its success
+/// reaches chrome, with no text, key name, or fabricated pointer coordinates.
+fn text_commit_feedback(
+    result: Result<(), String>,
+    interaction_domain: tessera_authority::interaction_domain::InteractionDomainId,
+    interaction_domain_label: &str,
+    window: tessera_desktop::window::WindowId,
+    sequence: &mut u64,
+    cursor_shape: Option<u32>,
+) -> Result<tessera_shell_compositor::AgentActivity, String> {
+    result?;
+    *sequence = sequence.saturating_add(1);
+    Ok(tessera_shell_compositor::AgentActivity {
+        sequence: *sequence,
+        interaction_domain,
+        interaction_domain_label: interaction_domain_label.to_owned(),
+        window,
+        position: None,
+        kind: tessera_shell_compositor::AgentInputKind::Keyboard { key_name: None },
+        cursor_shape,
+    })
+}
+
 impl CompositorRuntime<'_> {
     pub(super) fn drain_actor_actions(&mut self, cleanup_drained: bool) {
         let (disconnects_drained, discards_drained) = (cleanup_drained, cleanup_drained);
@@ -228,10 +251,18 @@ impl CompositorRuntime<'_> {
                                 applied = applied.saturating_add(actions.len() as u32);
                             }
                             PreparedStep::CommitText(text) => {
-                                if let Err(detail) =
-                                    self.server.commit_agent_text(seat, validated.window, &text)
-                                {
-                                    if applied > 0 {
+                                let result =
+                                    self.server.commit_agent_text(seat, validated.window, &text);
+                                match text_commit_feedback(
+                                    result,
+                                    request.intent.interaction_domain,
+                                    &interaction_domain_label,
+                                    validated.window,
+                                    &mut self.interaction_domains.agent_activity_sequence,
+                                    cursor_shape,
+                                ) {
+                                    Ok(activity) => self.shell.report_agent_activity(activity),
+                                    Err(detail) if applied > 0 => {
                                         self.live.record_actor_action_uncertain(
                                             action_id,
                                             applied,
@@ -245,12 +276,14 @@ impl CompositorRuntime<'_> {
                                             },
                                         );
                                     }
-                                    return Err((
-                                        Some(action_id),
-                                        tessera_protocol::ActorActionRefusal::UnsupportedInput {
-                                            detail,
-                                        },
-                                    ));
+                                    Err(detail) => {
+                                        return Err((
+                                            Some(action_id),
+                                            tessera_protocol::ActorActionRefusal::UnsupportedInput {
+                                                detail,
+                                            },
+                                        ));
+                                    }
                                 }
                                 applied = applied.saturating_add(1);
                             }
@@ -398,8 +431,6 @@ impl CompositorRuntime<'_> {
                     &mut self.idle_process,
                     &self.probes.network,
                     &self.probes.bluetooth,
-                    &self.probes.casting,
-                    self.config.as_ref().map(|c| &c.cast.video),
                     action,
                 )
             };
@@ -501,8 +532,6 @@ impl CompositorRuntime<'_> {
                     &mut self.idle_process,
                     &self.probes.network,
                     &self.probes.bluetooth,
-                    &self.probes.casting,
-                    self.config.as_ref().map(|c| &c.cast.video),
                     action.clone(),
                 ) {
                     Ok(()) => {
@@ -719,5 +748,50 @@ impl CompositorRuntime<'_> {
             request.reply.send(result);
         }
         pending_synthetic_input
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::text_commit_feedback;
+    use tessera_authority::interaction_domain::InteractionDomainId;
+    use tessera_desktop::window::WindowId;
+    use tessera_shell_compositor::{AgentActivity, AgentInputKind};
+
+    #[test]
+    fn text_commit_reports_only_keyboard_activity_for_the_receiving_window() {
+        let mut sequence = 43;
+        let domain = InteractionDomainId(7);
+        let window = WindowId(42);
+        assert_eq!(
+            text_commit_feedback(Ok(()), domain, "Fuji", window, &mut sequence, Some(9)),
+            Ok(AgentActivity {
+                sequence: 44,
+                interaction_domain: domain,
+                interaction_domain_label: "Fuji".into(),
+                window,
+                position: None,
+                kind: AgentInputKind::Keyboard { key_name: None },
+                cursor_shape: Some(9),
+            })
+        );
+        assert_eq!(sequence, 44);
+    }
+
+    #[test]
+    fn rejected_text_commit_does_not_create_activity_or_advance_sequence() {
+        let mut sequence = 43;
+        assert_eq!(
+            text_commit_feedback(
+                Err("sensitive field".into()),
+                InteractionDomainId(7),
+                "Fuji",
+                WindowId(42),
+                &mut sequence,
+                None,
+            ),
+            Err("sensitive field".into())
+        );
+        assert_eq!(sequence, 43);
     }
 }

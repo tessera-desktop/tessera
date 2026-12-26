@@ -108,39 +108,22 @@ impl SettingsHost {
                 ..Default::default()
             })
             .show(|f| {
+                if std::mem::take(&mut self.focus_search) {
+                    f.focus(SEARCH_FIELD_LABEL);
+                }
                 let response = f
                     .field(SEARCH_FIELD_LABEL, &mut self.search)
                     .placeholder(i18n.text(Message::SearchSettings))
                     .leading(Glyph::Search, 14.0)
                     .size(inner_w, kit.control_height() + 2.0)
-                    .style(Style::new().with_bg(p.card))
+                    .style(p.interaction.field_style().with_bg(p.card))
                     .show();
                 let submitted = response.changed && response.submitted;
                 kit::describe(f, i18n.text(Message::SearchSettings), None, None);
                 if submitted {
                     self.activate_first_result(i18n);
                 }
-                if self.focus_search
-                    && let Ok(label) = std::ffi::CString::new(SEARCH_FIELD_LABEL)
-                {
-                    // Resolve the field's id under the sidebar's current
-                    // id scope, while that scope is still on the stack.
-                    let raw = f.as_raw();
-                    // SAFETY: `raw` is live inside the frame, `label` is
-                    // NUL-terminated, and `optics_ui_set_focus` only records an
-                    // id for the next build.
-                    unsafe {
-                        let id = optics_ui::sys::optics_ui_current_id(
-                            raw as *const optics_ui::sys::optics_ui,
-                            label.as_ptr(),
-                        );
-                        if id != 0 {
-                            optics_ui::sys::optics_ui_set_focus(raw, id);
-                        }
-                    }
-                }
                 kit::spacer(f, m.space_lg);
-                self.focus_search = false;
                 let query = self.search.as_str();
                 let query = query.trim();
                 self.navigation.refresh(&self.modules, i18n, query);
@@ -173,13 +156,6 @@ impl SettingsHost {
                                 return;
                             }
                             let searching = !query.is_empty();
-                            // Rows wash on hover and press in the rail's own
-                            // tones, not the control tones of a card.
-                            f.push_style(
-                                Style::new()
-                                    .with_bg_hover(p.nav_hover)
-                                    .with_bg_pressed(p.nav_pressed),
-                            );
                             let mut first = true;
                             for (category, group) in ModuleCategory::ALL.into_iter().zip(groups) {
                                 if group.is_empty() {
@@ -223,7 +199,6 @@ impl SettingsHost {
                                     },
                                 );
                             }
-                            f.pop_style();
                         });
                 });
             });
@@ -246,8 +221,11 @@ fn nav_row(f: &mut Frame, kit: &Kit, module: &ModuleMetadata, selected: bool, wi
             padding: Insets::xy(m.space_sm, 0.0),
             corner_radii: CornerRadii::uniform(m.control_radius),
             cross: Align::Center,
+            // The current page has no click action. Keep its fill stable
+            // while Optics independently draws the keyboard focus ring.
+            style: p.interaction.row_style(selected),
             bg: if selected {
-                p.nav_selected
+                p.interaction.current
             } else {
                 Color::TRANSPARENT
             },

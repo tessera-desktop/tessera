@@ -1520,7 +1520,7 @@ fn format_outputs(outs: &[tessera_desktop::output::OutputInfo]) -> String {
     for o in outs {
         let g = &o.geometry;
         let logical = g.logical_size();
-        // Surface the output's class (ADR-0188): a `VIRTUAL-*` extend display
+        // Surface the output's class (ADR-0186): a `VIRTUAL-*` extend display
         // and an internal panel are what a user needs to tell apart from an
         // ordinary external monitor. `External` is the default and stays
         // unmarked so the common line is unchanged.
@@ -2656,6 +2656,15 @@ mod tests {
                 duration_secs: 10,
                 facets: None,
                 out: None,
+            })
+        ));
+
+        let render = crate::cli::Cli::try_parse_from(["tessera", "diagnose", "render"]).unwrap();
+        assert!(matches!(
+            render.command,
+            Some(crate::cli::Command::Diagnose {
+                profile: tessera_telemetry::DiagnosticProfile::Render,
+                ..
             })
         ));
 

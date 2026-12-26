@@ -54,7 +54,7 @@ never external desktop applications such as Qt6 or Chrome.
 
 | Command | Coverage | Environment |
 | :--- | :--- | :--- |
-| `cargo nextest run --locked` | Default workspace unit, integration, MCP takeover/recovery, and headless desktop automation E2E (excludes opt-in Miracast per ADR-0338) | Native graphics build and Vulkan (`.config/nextest.toml` builds default workspace binaries automatically) |
+| `cargo nextest run --locked` | Default workspace unit, integration, MCP takeover/recovery, and headless desktop automation E2E | Native graphics build and Vulkan (`.config/nextest.toml` builds default workspace binaries automatically) |
 | `cargo nextest run --locked -p tessera-tests --test e2e -E 'test(desktop_automation::)'` | Full-stack real `tessera` compositor E2E (event-driven IPC subscriptions, interactive Rust Wayland app, multi-output virtual hotplug/resize/input routing, first-party `tessera-settings` single-instance route hand-off + pixel-verified UI transition, and real `tessera` CLI) | Defaults to `headless`; set `TESSERA_AUTOMATION_BACKEND=nested` and optional `TESSERA_AUTOMATION_PACE_MS=300` to watch visually |
 | `cargo nextest run --locked -p tessera-tests --no-default-features --test integration` | Native-free integration suites (IPC, MCP bridge, config, launch services) | Linux build host, no display or Optics installation |
 | `cargo nextest run --locked -p tessera-tests --no-default-features --features window-pacing --test e2e -E 'test(reference_window_pace::)'` | Private Wayland reference client pixel/callback/feedback protocol check | Linux build host, no display or Optics installation |
@@ -110,6 +110,15 @@ external-toolkit interoperability probes in `crates/tessera-wayland/src/tests/`
 browser/toolkit popup reproducers) stay `#[ignore]` and never run in CI or
 default workspace runs; invoke them explicitly when verifying interoperability
 with a host toolkit.
+
+### Transient chrome and partial repaint
+
+Follow [ADR-0350](../../adr/0350-chrome-retirement-and-render-correctness.md)
+for changes to visual lifetime or repair. Use the shared preview assertions
+for retained scenes and the [render correctness checks](../guides/verification/render-correctness.md)
+for compositor effects. Include interruption coverage and verify the first
+clean scene before another client update can erase a stale image. Native CI
+requires a working Vulkan ICD for the incremental pixel comparison.
 
 ### Kernel-level sandbox tests
 

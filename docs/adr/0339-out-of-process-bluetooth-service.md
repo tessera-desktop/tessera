@@ -95,7 +95,7 @@ only system D-Bus edge still linked into `crates/tessera`:
   `crates/tessera/Cargo.toml`.
 - `xtask check-boundaries` forbids any `tessera -> tessera-dbus` or
   `tessera -> tessera-bluetooth-system` dependency edge.
-- `tessera-bluetoothd` is added as a `core` binary in `data/manifest.toml` and
+- `tessera-bluetoothd` is added as a `core` binary in the root `Makefile` and
   `scripts/lib/build.py`.
 
 ## Rejected Alternatives & Negative Knowledge

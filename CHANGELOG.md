@@ -14,6 +14,54 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+### Removed
+
+- Miracast is [archived at v0.0.136](docs/adr/0353-archive-miracast.md).
+  Remove `--features miracast` and the `casting` install component from
+  package recipes. IPC 52 drops receiver controls, preferences and `cast.*`
+  entries. Upgrade the compositor, shell, Settings and clients together.
+  Existing `[cast]` tables are inert and survive unrelated Settings edits.
+  Portal screen sharing, recording and virtual outputs remain available.
+
+### Changed
+
+- Tessera now uses Optics 0.0.125. Shell callouts use the Rust path
+  encoder. Shell, Settings and previews keep the arrow over ordinary
+  controls and honour explicit links, tool cursors and hidden pointers.
+- The new default `tessera-user` cursor follows desktop appearance. A
+  rounded arrow marks the human pointer. Agents use a centered focus frame
+  and a separate **AI** tag that identifies clicks, scrolling, dragging
+  and typing, including direct MCP text commits.
+- Pivot and Vista keep the arrow over ordinary controls. Aperture uses a
+  crosshair for screenshot regions and pixel picks. Shell previews follow
+  the component cursor.
+- Shell lists, Dock menus and Settings navigation share neutral hover,
+  press and current-row feedback. Keyboard focus stays visible when the
+  pointer moves to a different Settings row.
+- `Design.interaction` owns control feedback across Shell, Settings and
+  previews. The architecture check flags local state styling. The native
+  suite compares actual Pivot and Settings row pixels.
+
+### Fixed
+
+- Package staging now rejects root and escaping destinations, invalid
+  component selections and missing binaries. A failed file install stops
+  the build. The release check verifies stripping and Optics linkage on
+  the same set of session executables.
+- `tessera-session` preserves the service start status through cleanup and
+  leaves unrelated failed user services untouched.
+- Reel now repaints the clean desktop when its fade ends. This prevents a
+  faint Super+Tab image from surviving subsequent local updates.
+- Vista keeps composition through the final visible frame, including after
+  an interrupted swipe.
+
+### Added
+
+- CI runs the optional Miracast integration and private-bus tests and
+  checks staged component contents against the install guide.
+- [`tessera diagnose render`](docs/reference/rendering.md#reel-transition)
+  correlates Reel and input popup state with per-image repair and submission.
+
 ## [0.0.136] - 2026-12-26
 
 ### Changed
@@ -2121,8 +2169,7 @@ project cuts a tagged release.
   capturing system audio is a privacy decision. Audio PES groups eight AAC
   frames, PAT/PMT run at 100 ms, the media sender binds the advertised RTP
   server port, and RTCP SR/SDES is sent for A/V sync. See
-  [Miracast Source](docs/explanation/miracast-source.md) and
-  [Miracast Runbook](docs/dev/guides/runbooks/miracast.md).
+  [archived Miracast source notes and runbook](docs/adr/0353-archive-miracast.md#archive).
 - **Miracast documentation.** Added the technical architecture/protocol map and
   the case-based bring-up lessons and diagnostic playbook.
 

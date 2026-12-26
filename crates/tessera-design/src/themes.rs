@@ -12,8 +12,8 @@ pub fn menu(base: Theme, design: &Design) -> Theme {
     base.with_bg(design.colors.popover_surface)
         .with_fg(design.colors.menu_text)
         .with_border(design.colors.menu_border)
-        .with_hover(design.colors.menu_surface_hover)
-        .with_active(design.colors.menu_surface_active)
+        .with_hover(design.interaction.row.hover)
+        .with_active(design.interaction.current)
         .with_corner_radius(design.radii.menu_item)
         .with_border_width(0.0)
 }
@@ -51,8 +51,6 @@ pub fn application(design: &Design) -> Theme {
     );
     base.with_bg(design.colors.application_surface)
         .with_border(design.colors.application_border)
-        .with_hover(design.colors.application_surface_hover)
-        .with_active(design.colors.application_surface_active)
         .with_error(design.colors.critical)
         .with_success(design.colors.validation)
         .with_overlay_shadow(overlay_shadow)
@@ -86,6 +84,9 @@ pub fn application_base(design: &Design) -> Theme {
     };
     base.with_fg(design.colors.application_text)
         .with_accent(design.colors.application_accent)
+        .with_surface(design.interaction.button.rest)
+        .with_hover(design.interaction.button.hover)
+        .with_active(design.interaction.button.press)
 }
 
 /// The scheme-correct widget theme inside Dial's solid surfaces.
@@ -100,8 +101,8 @@ pub fn hud(colors: &crate::DialColors) -> Theme {
         .with_fg(colors.text)
         .with_accent(colors.accent)
         .with_border(colors.border)
-        .with_hover(colors.accent_surface_hover)
-        .with_active(colors.accent_surface_hover)
+        .with_hover(colors.interaction.box_hover())
+        .with_active(colors.interaction.row.press)
         .with_corner_radius(8.0)
         .with_border_width(0.0)
         .with_slider_track_color(colors.control_track)
@@ -116,20 +117,6 @@ pub fn hud(colors: &crate::DialColors) -> Theme {
         .with_scrollbar_thumb_color(colors.text_muted.with_alpha(96))
         .with_scrollbar_thumb_hover_color(colors.text_muted.with_alpha(150))
         .with_scrollbar_thumb_active_color(colors.accent.with_alpha(170))
-}
-
-/// Default feedback for list rows inside Dial. Kept
-/// whisper-quiet in dark mode because linear-space alpha blending amplifies
-/// low alpha over dark recessed surfaces. Button-like controls (quick-toggle
-/// tiles, detail switches, action pills, and session buttons) suppress
-/// `bg_hover` entirely to stay still on hover; inline icon actions override
-/// both washes to stay plateless while retaining the keyboard focus ring.
-#[must_use]
-pub fn dial_feedback(colors: &crate::DialColors) -> optics_ui::Style {
-    let hover_alpha = if colors.is_light() { 10 } else { 6 };
-    optics_ui::Style::new()
-        .with_bg_hover(colors.text.with_alpha(hover_alpha))
-        .with_bg_pressed(colors.pressed_overlay)
 }
 
 /// Derive the subdued HUD caption theme without changing other tokens.
@@ -148,8 +135,8 @@ mod tests {
         let theme = menu(Theme::light(), &design);
         assert_eq!(theme.fg(), design.colors.menu_text);
         assert_eq!(theme.border(), design.colors.menu_border);
-        assert_eq!(theme.hover(), design.colors.menu_surface_hover);
-        assert_eq!(theme.active(), design.colors.menu_surface_active);
+        assert_eq!(theme.hover(), design.interaction.row.hover);
+        assert_eq!(theme.active(), design.interaction.current);
     }
 
     #[test]
@@ -181,7 +168,8 @@ mod tests {
             assert_eq!(theme.fg(), colors.text);
             assert_eq!(theme.bg(), colors.surface);
             assert_eq!(theme.accent(), colors.accent);
-            assert_eq!(theme.hover(), colors.accent_surface_hover);
+            assert_eq!(theme.hover(), colors.interaction.box_hover());
+            assert_eq!(theme.active(), colors.interaction.row.press);
             assert_eq!(hud_muted(theme, &colors).fg(), colors.text_muted);
         }
     }

@@ -64,7 +64,7 @@ reading appears at the bottom of the card for a moment instead of closing it.
 
 ### See when something is recording, listening, or controlling the desktop
 
-While the screen is recorded or cast, an application captures audio, or an
+While the screen is recorded or shared, an application captures audio, or an
 agent holds ephemeral desktop control, a small capsule sits **centered on
 Skylight's Hot Zone mount** as Skylight's non-collapsed resting state
 ([ADR-0313](../adr/0313-privacy-indicator-outranks-every-presentation.md),
@@ -72,7 +72,7 @@ Skylight's Hot Zone mount** as Skylight's non-collapsed resting state
 
 | Indicator | Meaning |
 |-----------|---------|
-| Red dot | The screen is being recorded or cast. |
+| Red dot | The screen is being recorded or shared. |
 | Orange dot | An application is using the microphone. |
 | `AI • Esc` | Ephemeral desktop control is active (press `Escape` to pause). |
 
@@ -157,9 +157,6 @@ Hover a button to see its name.
 
 - **Wi-Fi** and **Bluetooth** tiles toggle their radio; their chevron opens
   the network or device list.
-- **Cast** opens the list of wireless displays (shown only when built with
-  optional Miracast support or when a cast stream / virtual display is active;
-  [ADR-0338](../adr/0338-optional-miracast-module.md)).
 - **Power profile** opens the list of profiles for this session.
 - **Do Not Disturb** (crescent moon) suppresses popups while keeping the list.
 - **Dark Mode** (half-filled circle) switches the desktop color scheme.

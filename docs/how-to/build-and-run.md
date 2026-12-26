@@ -14,9 +14,8 @@ Run every command below from the Tessera repository root.
 | Linux with a Vulkan 1.3 runtime and loader | The compositor renders through Optics `optics-gfx` |
 | Rust 1.89 or newer | The workspace uses edition 2024; `rust-toolchain.toml` pins the exact compiler, so `rustup` selects it for you |
 | Meson, Ninja, `pkg-config`, a C23 compiler, libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
-| PipeWire 0.3.50+ development headers (libpipewire-0.3-dev) | Native system sound playback and the `tessera-cast-capture` DMA-BUF capture helper. The session can run without a sound server. |
-| `libva-dev`, `libdrm-dev`, `libavcodec-dev`, `libavutil-dev`, `libswscale-dev` | Optional — only required when building `tessera-cast-capture` (Miracast DMA-BUF or mapped RGB to VA-API H.264; [ADR-0338](../adr/0338-optional-miracast-module.md)) |
-| Wayland client libraries, xkbcommon, libinput, libseat | Nested-host and input integration |
+| PipeWire 0.3.50+ development headers (libpipewire-0.3-dev) | Native system sound playback |
+| Wayland client and cursor libraries, xkbcommon, libinput, libseat | Nested-host and input integration |
 | XKB keyboard layouts and X11 locale Compose tables | Dead keys and Compose sequences in the Wayland shell and settings client |
 | `libpng16`, `libturbojpeg`, `libwebp`, `librsvg-2.0` (>= 2.48), `cairo` development files | Screenshot encoding, wallpaper, theme assets, and cursors |
 
@@ -66,7 +65,7 @@ sudo ldconfig
 pkg-config --modversion optics-gfx optics-ui optics-text
 ```
 
-Each module must report `0.0.124`. The build script checks that the Optics
+Each module must report `0.0.125`. The build script checks that the Optics
 `rev` pins in `Cargo.toml` match the commit in `Cargo.lock`. Pre-1.0 the Rust bindings and the library
 `SONAME` reject any other release instead of silently reading a different
 descriptor layout.
@@ -92,16 +91,6 @@ application; the compositor admits a sibling `tessera-settings` in its own
 directory after ownership and mode verification, while a binary from a different
 directory must be allowlisted in `[ipc.scope_executables]` to open writable.
 
-Miracast (`tessera-cast` / `tessera-cast-capture`) is an optional compile-time
-module ([ADR-0338](../adr/0338-optional-miracast-module.md)) excluded from
-default builds and default installs. To opt in, enable the `miracast` feature on
-`tessera` and `tessera-settings` and build the casting companion packages:
-
-```bash
-cargo build --locked --profile release-fast -p tessera -p tessera-settings --features miracast
-cargo build --locked --profile release-fast -p tessera-cast -p tessera-cast-capture
-```
-
 ### Build one binary
 
 The command above is the shortest path to a complete session, not a prerequisite
@@ -119,13 +108,11 @@ never replaces a `release-fast` sibling in `target/release-fast`.
 | `tessera-lock` | `tessera-lock` | `cargo build --locked --profile release-fast -p tessera-lock` |
 | `tessera-networkd` | `tessera-network-system` | `cargo build --locked --profile release-fast -p tessera-network-system` |
 | `tessera-bluetoothd` | `tessera-bluetooth-system` | `cargo build --locked --profile release-fast -p tessera-bluetooth-system` |
-| `tessera-cast` / `tessera-castd` / `tessera-cast-capture` | `tessera-cast`, `tessera-cast-capture` | `cargo build --locked --profile release-fast -p tessera-cast -p tessera-cast-capture` |
 | `tessera-settings` | `tessera-settings` | `cargo build --locked --profile release-fast -p tessera-settings` |
 | `tessera-mcp` | `tessera-mcp` | `cargo build --locked --profile release-fast -p tessera-mcp` |
 | `tessera-nora` | `tessera-nora` | `cargo build --locked --profile release-fast -p tessera-nora` |
 
-`tessera-cast` builds both the `tessera-cast` diagnostic CLI and
-`tessera-castd`; `--bin` selects one when running it. The contributor
+The contributor
 previews (`lock-preview` and `settings-preview`) are Cargo examples and are
 never built or installed by these commands.
 
@@ -139,10 +126,6 @@ not need the compositor:
 # Network service with its in-memory backend, on a private socket.
 cargo run --locked -p tessera-network-system --bin tessera-networkd -- \
   --backend mock --socket "$XDG_RUNTIME_DIR/tessera-dev/sockets/tessera-networkd.sock"
-
-# Cast service with the test pattern instead of a portal capture.
-cargo run --locked -p tessera-cast --bin tessera-castd -- \
-  --source pattern --socket "$XDG_RUNTIME_DIR/tessera-dev/sockets/tessera-castd.sock"
 ```
 
 Create `$XDG_RUNTIME_DIR/tessera-dev/sockets` first. A session's own daemons use
@@ -205,12 +188,14 @@ Release builds (`cargo build --locked --release`) link the Optics
 archives statically by default (pass `OPTICS_DYNAMIC=1` when packaging against
 shared system Optics libraries) and ship stripped binaries.
 
-Upgrade or roll back `tessera` and `tessera-shell` together while the desktop
-session is stopped. Panel protocol version 5 preserves earlier request
+Upgrade or roll back the compositor, shell and Settings together while the
+desktop session is stopped. [IPC version 52](../reference/ipc.md) retires wireless display
+controls. Unified Entry requires version 51. Settings profile and power updates require version 50.
+Panel protocol version 5 preserves earlier request
 numbers. An older peer uses simple rounded backdrops and lacks the
 notification history command. The compositor ignores the retired live
 preview request. If you install `tessera-mcp`, include it in the same upgrade. [Computer use](../reference/tessera-mcp.md)
-requires native IPC 40.
+requires native IPC 40 or later.
 
 The canonical logical prefix is `/usr`. The staging contract lives in the root
 `Makefile` (ADR-0311); files under `data/` are grouped by function, and `.in`
@@ -218,17 +203,22 @@ templates (such as `data/systemd/user/tessera.service.in`) expand `@bindir@`
 and other GNU/systemd directory variables at staging time.
 
 After `cargo build --locked --release`, stage the default package (or
-individual components via `COMPONENTS=core,agent,casting`) into `DESTDIR`:
+individual components via `COMPONENTS=core` or `COMPONENTS=agent`) into `DESTDIR`:
 
 ```bash
 make install DESTDIR="$pkgdir" PREFIX=/usr SYSCONFDIR=/etc
 ```
 
-`DESTDIR` is required; `make install` never writes directly into `/` or
-`~/.local`. By default, staging installs the `core` and `agent` components;
-pass `COMPONENTS=casting` or `COMPONENTS=all` to include the optional Miracast
-binaries. Pass `make install-data DESTDIR=...` to stage only `data/` and
-`LICENSE` without compiled binaries.
+Use GNU Make and GNU coreutils with a private staging directory. The installer
+rejects an empty `DESTDIR`, `/`, your home directory, `~/.local` and paths
+beneath `~/.local`. Use absolute install paths without parent traversal or
+symlinks inside the staging tree. If a copy fails, discard the partial
+package and stage again in a fresh directory.
+
+The default `core,agent` and `COMPONENTS=all` select both components.
+`BIN_DIR` defaults to
+`$CARGO_TARGET_DIR/release` or `target/release`. To stage the core metadata
+and license without compiled binaries, run `make install-data DESTDIR="$pkgdir"`.
 
 | Source | Destination | Component |
 |--------|-------------|-----------|
@@ -241,9 +231,6 @@ binaries. Pass `make install-data DESTDIR=...` to stage only `data/` and
 | `target/release/tessera-nora` | `/usr/bin/tessera-nora` | agent |
 | `target/release/tessera-networkd` | `/usr/bin/tessera-networkd` | core |
 | `target/release/tessera-bluetoothd` | `/usr/bin/tessera-bluetoothd` | core |
-| `target/release/tessera-cast` | `/usr/bin/tessera-cast` | casting |
-| `target/release/tessera-castd` | `/usr/bin/tessera-castd` | casting |
-| `target/release/tessera-cast-capture` | `/usr/bin/tessera-cast-capture` | casting |
 | `data/bin/tessera-session` | `/usr/bin/tessera-session` | core |
 | `data/systemd/user/tessera.service.in` | `/usr/lib/systemd/user/tessera.service` | core |
 | `data/systemd/user/tessera-shutdown.target` | `/usr/lib/systemd/user/tessera-shutdown.target` | core |
@@ -356,7 +343,9 @@ systemctl --user start --wait tessera.service
 
 Greeters and TTY logins should use the `tessera-session` wrapper instead: it
 additionally imports the login shell environment into `systemd --user` and
-D-Bus before starting `tessera.service`.
+D-Bus before starting `tessera.service`. The wrapper resets only that unit's
+failure state. It returns the service start command's status after cleanup
+and exits with an error if `systemctl` is missing.
 
 ## Stop the session
 
@@ -384,8 +373,8 @@ D-Bus before starting `tessera.service`.
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | Install the matching Optics release, or point `PKG_CONFIG_PATH` at its `.pc` files |
 | `error while loading shared libraries: liboptics_gfx*.so` | Run `sudo ldconfig` after installing Optics, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.124` validates every shader artifact |
-| Dial reports the network or Bluetooth service as unavailable (or casting when built with `--features miracast`) | The sibling `tessera-networkd`, `tessera-bluetoothd` (or optional `tessera-castd`) is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.125` validates every shader artifact |
+| Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |
 | Black screen from a hardware session | Check the modifier intersection in the log, and on a hybrid-GPU machine select the other card with `TESSERA_DRM_DEVICE` |
 | `cannot create a Vulkan renderer for KMS device` | The selected card has no matching Vulkan physical device; install the ICD for that GPU |

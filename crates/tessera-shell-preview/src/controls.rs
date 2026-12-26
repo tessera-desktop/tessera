@@ -10,7 +10,7 @@
 use optics_ui::patterns::SegmentedControl;
 use optics_ui::{
     Align, ButtonVariant, Color, CornerRadii, CursorHint, Frame, Icon, Input, Insets, LayoutOpts,
-    SliderOpts, Style, Ui,
+    SliderOpts, Ui,
 };
 use tessera_design::{Design, SettingsColors};
 use tessera_shell::scene::Scene;
@@ -140,7 +140,7 @@ impl InspectorUi {
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
-        self.ui.set_reduced_motion(reduced);
+        tessera_design::interaction::configure_motion(&mut self.ui, reduced);
     }
 
     pub fn set_status(&mut self, message: impl Into<String>) {
@@ -175,6 +175,7 @@ impl InspectorUi {
         let mut triggered = None;
 
         self.ui.frame(input, |frame| {
+            tessera_design::interaction::configure_cursors(frame);
             triggered = render_drawer(
                 frame,
                 design,
@@ -512,13 +513,7 @@ fn render_header(
             f.flex(1.0);
             f.spacer(0.0);
 
-            f.push_style(
-                Style::new()
-                    .with_bg(p.control)
-                    .with_bg_hover(p.control_hover)
-                    .with_bg_pressed(p.control_pressed)
-                    .with_fg(p.text_secondary),
-            );
+            f.push_style(p.button_style(false).with_fg(p.text_secondary));
             if f.action("Hide")
                 .variant(ButtonVariant::Default)
                 .height(24.0)
@@ -568,7 +563,11 @@ fn render_reopen_callout(
                         .ellipsis()
                         .show();
 
-                    if f.action("Reopen").primary().height(26.0).show().clicked
+                    if f.action("Reopen")
+                        .style(p.button_style(true))
+                        .height(26.0)
+                        .show()
+                        .clicked
                         && triggered.is_none()
                     {
                         *triggered = Some(ControlEvent::Action(ID_REOPEN));
@@ -650,12 +649,6 @@ fn render_group(
                     ..Default::default()
                 })
                 .show_flat(|f| {
-                    f.push_style(
-                        Style::new()
-                            .with_bg(p.control)
-                            .with_bg_hover(p.control_hover)
-                            .with_bg_pressed(p.control_pressed),
-                    );
                     let row_w = (card_w - hairline * 2.0).max(120.0);
                     let inner_w = (row_w - ROW_PAD_X * 2.0).max(80.0);
 
@@ -723,7 +716,6 @@ fn render_group(
                         }
                         f.pop_id();
                     }
-                    f.pop_style();
                 });
         });
     f.pop_id();
@@ -757,14 +749,7 @@ fn render_toggle_row(
                 .ellipsis()
                 .show();
 
-            // Disable `optics-ui`'s square row-hover wash on the standalone pill
-            // switch (`bg_hover = TRANSPARENT`) so hovering never paints a gray
-            // box behind the pill.
-            f.push_style(
-                Style::new()
-                    .with_bg(p.switch_track)
-                    .with_bg_hover(Color::TRANSPARENT),
-            );
+            f.push_style(p.switch_style());
             let mut val = active;
             let switch_id = format!("##insp-sw-{id}");
             if f.switch(&switch_id, &mut val) && triggered.is_none() {
@@ -821,7 +806,7 @@ fn render_choice_row(
                         .with_disabled(p.text_secondary)
                         .with_accent(p.segment_thumb),
                 );
-                f.push_style(Style::new().with_bg_hover(p.control_hover));
+                f.push_style(p.interaction.segment_style());
                 f.size_next(inner_w, CONTROL_H);
                 SegmentedControl::new(id)
                     .height(CONTROL_H)
@@ -874,13 +859,7 @@ fn render_choice_row(
                                             Color::TRANSPARENT
                                         };
                                         let fg = if active { p.text } else { p.text_secondary };
-                                        let style = Style::new()
-                                            .with_bg_hover(if active {
-                                                p.segment_thumb
-                                            } else {
-                                                p.control_hover
-                                            })
-                                            .with_bg_pressed(p.control_pressed);
+                                        let style = p.interaction.row_style(active);
                                         let cell_id = format!("seg-{id}-{value}");
                                         let (resp, ()) = f
                                             .row()
@@ -1036,15 +1015,6 @@ fn render_stepper_row(
                 })
                 .show(|f| {
                     let cell_h = CONTROL_H - 4.0 - hairline * 2.0;
-                    let dec_style = if can_dec {
-                        Style::new()
-                            .with_bg_hover(p.control_hover)
-                            .with_bg_pressed(p.control_pressed)
-                    } else {
-                        Style::new()
-                            .with_bg_hover(Color::TRANSPARENT)
-                            .with_bg_pressed(Color::TRANSPARENT)
-                    };
                     let (dec_resp, ()) = f
                         .row()
                         .with_opts(&LayoutOpts {
@@ -1053,7 +1023,12 @@ fn render_stepper_row(
                             corner_radii: CornerRadii::uniform(CONTROL_RADIUS - 2.0),
                             align: Align::Center,
                             cross: Align::Center,
-                            style: dec_style,
+                            style: if can_dec {
+                                p.interaction.row_style(false)
+                            } else {
+                                p.interaction.icon_style()
+                            },
+                            disabled: !can_dec,
                             ..Default::default()
                         })
                         .id_label(&format!("dec-{id}"), "Decrease")
@@ -1078,15 +1053,6 @@ fn render_stepper_row(
                         })
                         .show(|_| {});
 
-                    let inc_style = if can_inc {
-                        Style::new()
-                            .with_bg_hover(p.control_hover)
-                            .with_bg_pressed(p.control_pressed)
-                    } else {
-                        Style::new()
-                            .with_bg_hover(Color::TRANSPARENT)
-                            .with_bg_pressed(Color::TRANSPARENT)
-                    };
                     let (inc_resp, ()) = f
                         .row()
                         .with_opts(&LayoutOpts {
@@ -1095,7 +1061,12 @@ fn render_stepper_row(
                             corner_radii: CornerRadii::uniform(CONTROL_RADIUS - 2.0),
                             align: Align::Center,
                             cross: Align::Center,
-                            style: inc_style,
+                            style: if can_inc {
+                                p.interaction.row_style(false)
+                            } else {
+                                p.interaction.icon_style()
+                            },
+                            disabled: !can_inc,
                             ..Default::default()
                         })
                         .id_label(&format!("inc-{id}"), "Increase")
@@ -1134,9 +1105,7 @@ fn render_action_row(
             gap: 8.0,
             cross: Align::Center,
             bg: Color::TRANSPARENT,
-            style: Style::new()
-                .with_bg_hover(p.control_hover)
-                .with_bg_pressed(p.control_pressed),
+            style: p.interaction.row_style(false),
             ..Default::default()
         })
         .id_label(&format!("act-{id}"), label)
@@ -1265,6 +1234,7 @@ mod tests {
                     .prepare(&input, &design, visible, seam, &controls)
                     .unwrap();
                 assert!(event.is_none());
+                assert_eq!(inspector.cursor_hint(), CursorHint::Default);
             }
 
             let pw = size.0 * 2;
@@ -1291,7 +1261,7 @@ mod tests {
             }
             pass.end().unwrap();
 
-            let (_, _, _, pixels) = canvas.read_pixels().unwrap();
+            let pixels = canvas.pixels().unwrap();
             assert!(
                 pixels
                     .iter()

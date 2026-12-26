@@ -1,6 +1,6 @@
 //! Modern macOS-style Dock application context menu with G2 curvature-continuous
-//! callout geometry, aligned checkmark + window-icon rows, vibrant accent hover
-//! pill, `Options ▸` flyout submenu, and full keyboard navigation.
+//! callout geometry, aligned checkmark + window-icon rows, neutral active
+//! row, `Options ▸` flyout submenu, and full keyboard navigation.
 
 use optics_ui::{Align, Color, CornerRadii, Frame, Icon, Input, Insets, LayoutOpts, Rect};
 use tessera_design::icons::Glyph;
@@ -1105,16 +1105,17 @@ fn render_menu_contents(
                         let is_submenu_parent =
                             open_submenu.is_some() && row.submenu == open_submenu && !is_active;
                         let row_bg = if is_active {
-                            accent
+                            design.interaction.current
                         } else if is_submenu_parent {
-                            design.colors.menu_surface_hover
+                            design
+                                .interaction
+                                .row
+                                .tint(tessera_design::PointerState::Hover)
                         } else {
                             Color::TRANSPARENT
                         };
                         let fg = if row.disabled {
                             design.colors.menu_text_disabled
-                        } else if is_active {
-                            design.colors.on_accent
                         } else {
                             design.colors.menu_text
                         };
@@ -1239,11 +1240,6 @@ fn render_menu_contents(
 
                                 // 4. Optional Always-on-Top dot indicator.
                                 if row.always_on_top_badge {
-                                    let dot_color = if is_active {
-                                        design.colors.on_accent
-                                    } else {
-                                        accent
-                                    };
                                     frame
                                         .row()
                                         .with_opts(&LayoutOpts {
@@ -1259,7 +1255,7 @@ fn render_menu_contents(
                                                 .with_opts(&LayoutOpts {
                                                     width: 6.0,
                                                     height: 6.0,
-                                                    bg: dot_color,
+                                                    bg: accent,
                                                     corner_radii: CornerRadii::uniform(3.0),
                                                     ..Default::default()
                                                 })

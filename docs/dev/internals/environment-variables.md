@@ -40,6 +40,7 @@ nested instance, use the same name for startup and socket discovery.
 | `TESSERA_HEADLESS_OUTPUT` | `WxH[@Hz[@scale]]` (e.g. `1920x1080@120@2.0`) | `1280x720@60@1.0` | Virtual output geometry, refresh rate, and scale factor when `TESSERA_BACKEND=headless`. |
 | `TESSERA_DRM_DEVICE` | Path (e.g. `/dev/dri/card0`) | Auto-selected primary GPU | Explicitly selects the DRM primary and render device on multi-GPU systems. |
 | `TESSERA_RENDER_DEVICE` | Path (e.g. `/dev/dri/renderD128`) | Auto-selected render node | Explicitly selects the Vulkan render device when separating render and scanout GPUs. |
+| `TESSERA_FORCE_FULL_REPAINT` | `1` | Unset | [Render diagnostic](../guides/verification/render-correctness.md) for full canvas repaint of acquired images. Keeps the original frame scheduling and plane policy. |
 | `TESSERA_PRESENTATION_MODE` | `auto`, `composite` | `auto` | Controls KMS direct scanout and overlay/underlay plane bypass (`composite` forces GPU composition). |
 
 ---
@@ -88,9 +89,6 @@ instance inside a live desktop session), these variables isolate volatile state:
 |----------|--------|---------|---------|
 | `RUST_LOG` | `error`, `warn`, `info`, `debug`, `trace` | `info` | Directs logging verbosity per module (e.g. `RUST_LOG="info,tessera_platform=debug"`). |
 | `TESSERA_LOG_FORMAT` | `text`, `json` | `text` | Switches logger output between human-readable text and structured JSON. |
-| `TESSERA_CAST_DUMP_AUDIO` | File path | Unset | Dumps raw captured audio from optional `tessera-castd` (`--features miracast`) to disk for Miracast audio debugging. |
-| `TESSERA_CAST_DUMP_TS` | File path | Unset | Dumps the muxed MPEG-TS stream from optional `tessera-castd` (`--features miracast`) to disk for Miracast transport debugging. |
-| `TESSERA_CAST_TEST_DUMP` | File path | Unset | Writes a test frame dump from the desktop capture source in optional `tessera-cast`. |
 
 ---
 

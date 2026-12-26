@@ -99,7 +99,7 @@ impl CompositorRuntime<'_> {
         // repaint; the compositor no longer maintains a parallel
         // per-image history.
         let image_index = frame.image_index() as usize;
-        let repaint = FrameDamage::for_canvas_repaint(frame.repaint_scope()?);
+        let repaint = canvas_repaint(frame.repaint_scope()?);
         let gpu_sample = self.gpu_timing.begin(
             &frame,
             "union",

@@ -12,7 +12,7 @@ mod navigation;
 #[cfg(test)]
 mod tests;
 
-use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, Style, TextBuf};
+use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
 use tessera_design::Design;
 use tessera_design::icons::Glyph;
 use tessera_desktop::settings::{Contrast, SettingsAction, SettingsSnapshot};

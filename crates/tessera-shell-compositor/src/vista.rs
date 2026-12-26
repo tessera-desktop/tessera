@@ -83,8 +83,6 @@ pub struct Vista {
     icons: IconSet,
     /// Workspace rail tile index under the cursor this frame.
     rail_hovered: Option<usize>,
-    /// Whether the hovered rail tile is a clickable switch target (unfocused).
-    rail_hovered_clickable: bool,
     /// Left button level last frame, so a click fires once on the press edge.
     prev_down: bool,
     /// Complete authority snapshot supplied by the compositor.
@@ -102,8 +100,6 @@ pub struct Vista {
     outputs: Vec<tessera_desktop::output::OutputInfo>,
     /// Currently viewed workspace in Vista (used by keyboard confirm in workspace pick mode).
     current_workspace: Option<tessera_desktop::workspace::WorkspaceId>,
-    /// Whether the pointer is currently over a clickable pick-bar pill.
-    pick_pill_hovered: bool,
     /// The design snapshot the vista paints from, from
     /// [`ChromeUpdate::Appearance`]. Seeded on registration by
     /// [`tessera_shell::Shell::add`] and refreshed when the desktop color scheme
@@ -141,7 +137,6 @@ impl Vista {
             selection_dirty: false,
             icons: IconSet::default(),
             rail_hovered: None,
-            rail_hovered_clickable: false,
             prev_down: false,
             interaction_domains:
                 tessera_authority::interaction_domain::InteractionDomainModel::new().snapshot(),
@@ -153,7 +148,6 @@ impl Vista {
             pick_mode: None,
             outputs: Vec::new(),
             current_workspace: None,
-            pick_pill_hovered: false,
             design: Design::dark(),
             pending_pick: None,
             pending_switch: None,
@@ -220,8 +214,9 @@ impl Vista {
     /// Reveal value while open or fading out (`None` when fully hidden).
     #[must_use]
     pub fn reveal(&self) -> Option<f32> {
-        let progress = self.progress();
-        (self.open || progress > 0.001).then_some(progress)
+        // [INV-ARCH-192] Spatial motion lands exactly at zero. Keep
+        // composition through the last sample, including interrupted swipes.
+        (self.open || self.visibility > 0.0).then(|| self.progress())
     }
 
     /// Shared cell positions and shadow strengths for the prepared Vista pass.
@@ -271,7 +266,6 @@ impl Vista {
 
     fn finish_pick(&mut self) {
         self.pick_mode = None;
-        self.pick_pill_hovered = false;
         self.selected = None;
         self.close();
     }
@@ -594,9 +588,8 @@ impl Chrome for Vista {
 
         let dt = input.dt().max(0.0);
         self.advance(dt);
-        let frame_t = self.progress();
         self.prev_down = down;
-        if self.visibility <= 0.001 && !self.open {
+        let Some(frame_t) = self.reveal() else {
             self.hovered = None;
             self.selected = None;
             self.nav_cells.clear();
@@ -605,10 +598,9 @@ impl Chrome for Vista {
             self.layout = Arc::default();
             self.selection_dirty = false;
             self.rail_hovered = None;
-            self.rail_hovered_clickable = false;
             self.reset_drag();
             return;
-        }
+        };
 
         // The rail appears whenever the focused output owns more than one
         // workspace — the same condition the thumbnail pass uses.
@@ -678,7 +670,6 @@ impl Chrome for Vista {
                 .iter()
                 .position(|pill| contains_ui_rect(pill.rect, cursor.0, cursor.1))
         });
-        self.pick_pill_hovered = pick_pill_hovered.is_some();
         if pressed
             && let Some(pill_idx) = pick_pill_hovered
             && let Some((_, _, _, _, pills)) = &pick_bar
@@ -690,7 +681,6 @@ impl Chrome for Vista {
         // Resolve overlaps in compositor stacking order during transitions.
         self.hovered = None;
         self.rail_hovered = None;
-        self.rail_hovered_clickable = false;
         self.interaction_domain_hovered = None;
         let chrome_opacity = ((frame_t - 0.65) / 0.35).clamp(0.0, 1.0);
         let allow_window_pick = pick_mode.is_none() || pick_mode == Some(VistaPickMode::Window);
@@ -728,7 +718,6 @@ impl Chrome for Vista {
             if self.open && contains_rect(*tile, cursor.0, cursor.1) {
                 self.rail_hovered = Some(i);
                 let is_current = Some(rail_tiles[i].id) == current_workspace;
-                self.rail_hovered_clickable = !is_current;
                 if pressed && self.drag_candidate.is_none() && !is_current {
                     self.pending_switch = Some(rail_tiles[i].id);
                     // Keep the vista open on the destination workspace.
@@ -1057,6 +1046,7 @@ impl Chrome for Vista {
                         width: w,
                         height: rect.h,
                         gap: LABEL_ICON_GAP,
+                        style: design.interaction.icon_style(),
                         padding: Insets::ZERO,
                         cross: Align::Center,
                         ..Default::default()
@@ -1185,32 +1175,36 @@ impl Chrome for Vista {
             }
             for (idx, pill) in pills.iter().enumerate() {
                 let hovered = pick_pill_hovered == Some(idx);
-                let mut pill_mat = tessera_design::materials::selection(&design, hovered);
-                pill_mat.corner_radii = CornerRadii::uniform(pill.rect.h * 0.5);
-                frame.place(
-                    &format!("tessera-vista-pick-pill-{idx}"),
-                    &chrome_place(pill.rect, pill_mat),
-                    |frame| {
-                        frame
-                            .row()
-                            .with_opts(&LayoutOpts {
-                                width: pill.rect.w,
-                                height: pill.rect.h,
-                                padding: Insets::xy(PICK_PILL_PAD_X, 0.0),
-                                cross: Align::Center,
-                                ..Default::default()
-                            })
-                            .show(|frame| {
-                                frame.label_with(
-                                    &pill.label,
-                                    &optics_ui::LabelOpts {
-                                        size: typography.label,
-                                        ..Default::default()
-                                    },
-                                );
-                            });
-                    },
-                );
+                let id = format!("tessera-vista-pick-pill-{idx}");
+                let pill_mat = LayoutOpts {
+                    bg: design.interaction.row.paint(
+                        frame,
+                        &id,
+                        tessera_design::PointerState::at(hovered, pressed || down),
+                    ),
+                    corner_radii: CornerRadii::uniform(pill.rect.h * 0.5),
+                    ..tessera_design::materials::transparent()
+                };
+                frame.place(&id, &chrome_place(pill.rect, pill_mat), |frame| {
+                    frame
+                        .row()
+                        .with_opts(&LayoutOpts {
+                            width: pill.rect.w,
+                            height: pill.rect.h,
+                            padding: Insets::xy(PICK_PILL_PAD_X, 0.0),
+                            cross: Align::Center,
+                            ..Default::default()
+                        })
+                        .show(|frame| {
+                            frame.label_with(
+                                &pill.label,
+                                &optics_ui::LabelOpts {
+                                    size: typography.label,
+                                    ..Default::default()
+                                },
+                            );
+                        });
+                });
             }
             frame.set_theme(orig_theme);
         }
@@ -1228,15 +1222,15 @@ impl Chrome for Vista {
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
     ) -> bool {
-        self.open || self.visibility > 0.01
+        self.reveal().is_some()
     }
 
     fn modal_active(&self) -> bool {
-        self.open || self.visibility > 0.01
+        self.reveal().is_some()
     }
 
     fn requires_composition(&self) -> bool {
-        self.open || self.visibility > 0.01
+        self.reveal().is_some()
     }
 
     /// The vista renders while modal — it *is* the modal component.
@@ -1254,11 +1248,6 @@ impl Chrome for Vista {
     ) -> Option<CursorShape> {
         Some(if self.dragging {
             CursorShape::Grabbing
-        } else if self.pick_pill_hovered
-            || self.rail_hovered_clickable
-            || (self.pick_mode.is_some() && (self.hovered.is_some() || self.rail_hovered.is_some()))
-        {
-            CursorShape::Pointer
         } else {
             CursorShape::Default
         })
@@ -1345,11 +1334,11 @@ impl Chrome for Vista {
     }
 
     fn uses_app_catalog(&self) -> bool {
-        self.open || self.progress() > 0.0
+        self.reveal().is_some()
     }
 
     fn invalidates_on_window_move(&self) -> bool {
-        self.open || self.progress() > 0.0
+        self.reveal().is_some()
     }
 
     fn anim_pending(&self) -> bool {
@@ -1479,6 +1468,23 @@ mod tests {
             window_title(&dialog, &windows, ""),
             "Editor › Find & Replace"
         );
+    }
+
+    #[test]
+    fn vista_composition_follows_the_prepared_reveal_through_the_last_fraction() {
+        let mut vista = Vista::new();
+        vista.toggle();
+        vista.swipe(Some(0.009));
+        vista.swipe(None);
+        vista.toggle();
+        assert!(!vista.is_active());
+        assert!(vista.reveal().is_some());
+        assert!(vista.requires_composition());
+        assert!(vista.modal_active());
+        vista.advance(1.0 / 60.0);
+        assert!(vista.reveal().is_none());
+        assert!(!vista.requires_composition());
+        assert!(!vista.modal_active());
     }
 
     #[test]
@@ -1649,6 +1655,19 @@ mod tests {
         assert_eq!(ov.take_pick(), None);
         assert!(!ov.open);
         assert_eq!(ov.selected, None);
+    }
+
+    #[test]
+    fn vista_uses_an_arrow_for_targets_and_a_closed_hand_for_dragging() {
+        let mut vista = Vista::new();
+        let ws = WorkspaceSnapshot { outputs: vec![] };
+        let shape = |v: &Vista| v.cursor_shape_at(10., 10., (800., 600.), &[], &ws);
+        vista.start_pick(VistaPickMode::Window);
+        vista.hovered = Some(0);
+        assert_eq!(shape(&vista), Some(CursorShape::Default));
+        vista.finish_pick();
+        vista.dragging = true;
+        assert_eq!(shape(&vista), Some(CursorShape::Grabbing));
     }
 
     #[test]

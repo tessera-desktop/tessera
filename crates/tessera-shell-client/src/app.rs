@@ -26,7 +26,7 @@ use wayland_client::{
 };
 use wayland_protocols::wp::{
     cursor_shape::v1::client::{
-        wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+        wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
         wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
     },
     fractional_scale::v1::client::{
@@ -87,8 +87,7 @@ pub(crate) struct App {
     pub(crate) input_serial: u32,
     pub(crate) cursor_shapes: Option<WpCursorShapeManagerV1>,
     pub(crate) cursor_device: Option<WpCursorShapeDeviceV1>,
-    pub(crate) pointer_serial: u32,
-    cursor_shape: Option<Shape>,
+    pub(crate) pointer_cursor: tessera_wl_client::PointerCursor,
     pub(crate) pointer: Pointer,
     pub(crate) keyboard: Keyboard,
     pub(crate) xkb: XkbKeyboard,
@@ -232,8 +231,7 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         ime: Default::default(),
         cursor_shapes: globals.bind(&qh, 1..=1, ()).ok(),
         cursor_device: None,
-        pointer_serial: 0,
-        cursor_shape: None,
+        pointer_cursor: Default::default(),
         pointer: Pointer::default(),
         keyboard: Keyboard::default(),
         xkb: XkbKeyboard::new(),
@@ -738,20 +736,12 @@ impl App {
         let shape = self
             .shell
             .cursor_shape_at(x, y, display)
-            .and_then(|shape| Shape::try_from(shape as u32).ok())
-            .unwrap_or(Shape::Default);
-        if self.cursor_shape == Some(shape) {
-            return;
-        }
-        if let Some(device) = &self.cursor_device {
-            device.set_shape(self.pointer_serial, shape);
-            self.cursor_shape = Some(shape);
-        }
-    }
-
-    /// The pointer entered the panel: the cursor must be set again.
-    pub(crate) fn forget_cursor(&mut self) {
-        self.cursor_shape = None;
+            .unwrap_or_default();
+        self.pointer_cursor.apply(
+            self.wl_pointer.as_ref(),
+            self.cursor_device.as_ref(),
+            shape.protocol_shape(),
+        );
     }
 }
 

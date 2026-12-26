@@ -1,6 +1,6 @@
 # Screen Capture and Streaming
 
-How pixels travel from a recording or casting application to compositor
+How pixels travel from a recording or screen sharing application to compositor
 frames, and why tessera deliberately does not expose the standard Wayland
 capture protocols. The frame path spans two repositories; this page is the
 compositor-side view. The portal backend's own reference is

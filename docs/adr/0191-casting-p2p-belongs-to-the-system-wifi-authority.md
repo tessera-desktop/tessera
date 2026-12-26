@@ -1,16 +1,16 @@
 ---
 id: ADR-0191
 title: "Casting P2P Belongs to the System Wi-Fi Authority; the Caster Is a Portal Client"
-status: accepted
+status: superseded
 date: 2026-10-29
 scope: runtime/wireless, protocol, docs
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0191. Casting P2P Belongs to the System Wi-Fi Authority; the Caster Is a Portal Client
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-10-29
 - Amended by: [ADR-0332](0332-wireless-service-ownership.md) — Kestrel and NetworkManager are the two production wireless providers.
 - Deciders: Tessera Maintainers

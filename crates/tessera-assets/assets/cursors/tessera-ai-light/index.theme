@@ -1,8 +1,7 @@
 [Icon Theme]
 Name=Tessera AI Light
-Comment=Original MIT-licensed ai cursor art.
+Comment=Centered operation feedback for the agent seat.
 Directories=cursors
-Inherits=tessera-user-light
 
 [cursors]
 Size=24

@@ -31,7 +31,7 @@ mod shell_queries;
 /// Upper bound on the rectangles [`Shell::chrome_damage_regions`] collects from a
 /// single optics-ui frame. Matches `OPTICS_UI_DAMAGE_RECTS_CAPACITY`; fixing it at
 /// compile time keeps the damage path allocation-free.
-pub const UI_DAMAGE_CAPACITY: usize = 64;
+pub const UI_DAMAGE_CAPACITY: usize = optics_ui::sys::OPTICS_UI_DAMAGE_RECTS_CAPACITY as usize;
 
 /// How long a failed chrome-scene build waits before the next attempt (ADR-0223).
 pub const BUILD_RETRY_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
@@ -178,7 +178,9 @@ impl Shell {
         Ok(Self::from_ui(ui))
     }
 
-    fn from_ui(ui: Ui) -> Self {
+    fn from_ui(mut ui: Ui) -> Self {
+        let design = tessera_design::Design::dark();
+        ui.set_theme(tessera_design::themes::application_base(&design));
         Self {
             ui,
             windows: Vec::new(),
@@ -198,7 +200,7 @@ impl Shell {
             components: Vec::new(),
             reduced_motion: false,
             scale: 1.0,
-            design: tessera_design::Design::dark(),
+            design,
             aperture_freeze: false,
             pending_scene: None,
             last_good_scene: None,
@@ -247,7 +249,7 @@ impl Shell {
 
     /// Mutate a registered component with access to the shared [`ChromeEvents`]
     /// sink and mark the shell dirty (for commands that may emit side-effect
-    /// intents such as stopping Bluetooth/Cast discovery on close).
+    /// intents such as requesting a Wi-Fi scan).
     pub fn with_component_events<T: Chrome + 'static, R>(
         &mut self,
         f: impl FnOnce(&mut T, &mut ChromeEvents) -> R,
@@ -273,6 +275,7 @@ impl Shell {
         let freeze = self.aperture_freeze;
         let exclusivity = max_exclusivity(components);
         self.ui.frame(input, |f| {
+            tessera_design::interaction::configure_cursors(f);
             for component in components.iter_mut() {
                 if participates_in_shell_pass(component.as_ref(), freeze, exclusivity) {
                     component.render(f, input, windows, workspaces, i18n, events);
@@ -341,26 +344,22 @@ impl Shell {
         if self.reduced_motion != reduced {
             self.reduced_motion = reduced;
             self.dirty = true;
-            self.ui.set_reduced_motion(reduced);
-            self.apply_caret_blink();
+            tessera_design::interaction::configure_motion(&mut self.ui, reduced);
             for component in &mut self.components {
                 component.update(ChromeUpdate::ReducedMotion(reduced));
             }
         }
     }
 
-    fn apply_caret_blink(&mut self) {
-        let period = if self.reduced_motion {
-            0.0
-        } else {
-            optics_ui::DEFAULT_CARET_BLINK_PERIOD_S
-        };
-        self.ui.set_caret_blink(period);
-    }
-
     /// Whether the reduced-motion policy is currently enabled.
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
+    }
+
+    /// Physical pixels per logical unit in the prepared display list.
+    #[must_use]
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
 
     /// Set the device-pixel (HiDPI) scale for the chrome.
@@ -688,6 +687,7 @@ impl Shell {
         let mut draw = |input: &Input, events: &mut ChromeEvents| {
             let ((), bodies) = tessera_design::materials::record_backdrop_bodies(|| {
                 ui.frame(input, |f| {
+                    tessera_design::interaction::configure_cursors(f);
                     for component in components.iter_mut() {
                         if participates_in_shell_pass(component.as_ref(), freeze, exclusivity) {
                             component.render(f, input, windows, workspaces, i18n, events);

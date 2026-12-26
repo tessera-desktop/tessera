@@ -5,6 +5,10 @@ chrome components on top of optics-ui.
 
 ## Responsibilities
 
+- Own cursor semantics, state feedback, focus and motion preferences in
+  [interaction](src/interaction.rs). See the
+  [interaction hierarchy](../../docs/dev/design/surfaces.md#interaction-hierarchy).
+
 - Define [motion profiles](src/motion.rs) and scoped opacity for chrome.
   See the [motion guide](../../docs/dev/design/foundations/motion.md) for
   the offline gallery and integration examples.

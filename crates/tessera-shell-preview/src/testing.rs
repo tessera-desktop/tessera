@@ -11,7 +11,9 @@ use tessera_shell::{Chrome, Input, Shell};
 /// Activate the pending scene of a headless [`Shell`] without drawing to a GPU
 /// canvas, mirroring the second half of [`Shell::submit`].
 pub fn present(shell: &mut Shell) {
-    let _ = shell.activate_scene();
+    shell
+        .activate_scene()
+        .unwrap_or_else(|err| panic!("activate prepared chrome scene failed: {err:?}"));
 }
 
 /// Construct a pointer-positioned [`Input`] snapshot for one headless frame.
@@ -51,6 +53,59 @@ pub fn assert_input_region_covers_capture(component: &dyn Chrome, display: (f32,
     }
 }
 
+/// [INV-ARCH-192] Replay the actual retained display list without a
+/// preparation tick. Rebuilding here could silently clear a stranded frame.
+pub fn assert_clear_scene(label: &str, shell: &mut Shell, display: (f32, f32)) {
+    assert!(
+        !shell.requires_composition(),
+        "{label} still owns composition"
+    );
+    assert!(
+        shell
+            .backdrop_bodies()
+            .iter()
+            .all(|body| body.opacity <= 0.0),
+        "{label} left an active backdrop"
+    );
+    let width = (display.0 * shell.scale()).ceil() as u32;
+    let height = (display.1 * shell.scale()).ceil() as u32;
+    let mut canvas = optics_gfx::Canvas::new_cpu(width, height, 1.0)
+        .unwrap_or_else(|err| panic!("{label} CPU canvas failed: {err:?}"));
+    let pass = canvas
+        .begin_session(
+            (),
+            optics_gfx::CanvasPassOptions {
+                clear: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|err| panic!("{label} begin transparent pass failed: {err:?}"));
+    // SAFETY: pass stays open and owns the live CPU canvas until end.
+    unsafe { shell.submit(pass.as_raw().cast()) }
+        .unwrap_or_else(|err| panic!("{label} replay retained UI scene failed: {err:?}"));
+    pass.end()
+        .unwrap_or_else(|err| panic!("{label} finish CPU pass failed: {err:?}"));
+    let pixels = canvas
+        .pixels()
+        .unwrap_or_else(|| panic!("{label} missing CPU canvas pixels"));
+    for (y, row) in pixels.chunks_exact(width as usize * 4).enumerate() {
+        if let Some(x) = row.chunks_exact(4).position(|p| p[3] != 0) {
+            panic!(
+                "[INV-ARCH-192] {label} relinquished composition with visible pixels at ({x}, {y})"
+            );
+        }
+    }
+}
+
+fn idle(shell: &Shell, display: (f32, f32)) -> bool {
+    !shell.is_dirty()
+        && !shell.anim_pending()
+        && !shell.damage_pending()
+        && !shell.requires_composition()
+        && shell.next_animation_deadline().is_none()
+        && shell.input_region(display).is_empty()
+}
+
 /// Advance a headless [`Shell`] until it converges to zero animations, zero
 /// pending damage, zero composition, zero scheduled wakeups, and an empty input
 /// region within `max_frames`.
@@ -62,6 +117,7 @@ pub fn assert_converges_to_idle(
     dt: f32,
     max_frames: usize,
 ) {
+    let mut owned = shell.requires_composition();
     for _ in 0..max_frames {
         let step_dt = if shell.anim_pending() || shell.damage_pending() {
             dt
@@ -75,21 +131,16 @@ pub fn assert_converges_to_idle(
         };
         shell.prepare_frame(&input_at(display, step_dt, cursor));
         present(shell);
-        if !shell.anim_pending()
-            && !shell.damage_pending()
-            && !shell.requires_composition()
-            && shell.next_animation_deadline().is_none()
-            && shell.input_region(display).is_empty()
-        {
-            return;
+        if idle(shell, display) {
+            break;
         }
+        if owned && !shell.requires_composition() {
+            assert_clear_scene(label, shell, display);
+        }
+        owned = shell.requires_composition();
     }
-    if !shell.anim_pending()
-        && !shell.damage_pending()
-        && !shell.requires_composition()
-        && shell.next_animation_deadline().is_none()
-        && shell.input_region(display).is_empty()
-    {
+    if idle(shell, display) {
+        assert_clear_scene(label, shell, display);
         return;
     }
     panic!(
@@ -102,4 +153,42 @@ pub fn assert_converges_to_idle(
         shell.next_animation_deadline(),
         shell.input_region(display),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tessera_shell::component::{ChromeEvents, Localizer};
+
+    struct Stranded;
+
+    impl Chrome for Stranded {
+        fn requires_composition(&self) -> bool {
+            false
+        }
+
+        fn render(
+            &mut self,
+            frame: &mut optics_ui::Frame,
+            _: &Input,
+            _: &[tessera_desktop::window::Window],
+            _: &WorkspaceSnapshot,
+            _: &Localizer,
+            _: &mut ChromeEvents,
+        ) {
+            frame.button("Still painted");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "relinquished composition with visible pixels")]
+    fn detects_stranded_pixels_after_activation_at_fractional_scale() {
+        let mut shell = Shell::headless().unwrap();
+        let display = (200.0, 120.0);
+        shell.set_scale(1.5);
+        shell.add(Box::new(Stranded));
+        shell.prepare_frame(&Input::new(display, 0.016));
+        present(&mut shell);
+        assert_clear_scene("Stranded", &mut shell, display);
+    }
 }

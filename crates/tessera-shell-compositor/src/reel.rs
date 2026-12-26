@@ -119,7 +119,10 @@ impl Reel {
     /// Whether the Super+Tab preview strip is currently open or fading out.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.open || self.visibility > 0.01
+        // The same assessment that drops the presentation must also
+        // change chrome mode. Otherwise the last full redraw still paints
+        // the scrim and the first clean desktop may only get local damage.
+        self.open || self.presentation.is_some()
     }
 
     /// Drain the window id clicked in Reel this frame, if any.
@@ -174,7 +177,7 @@ impl Reel {
     fn finish_reel(&mut self) {
         if self.open {
             self.open = false;
-            if self.visibility > 0.002 {
+            if self.visibility > 0.0 {
                 self.anim_active = true;
             } else {
                 self.reset_state();
@@ -203,7 +206,7 @@ impl Reel {
     ) -> Option<ReelPresentation> {
         let dt = input.dt().max(0.0);
         self.advance_visibility(dt);
-        if self.visibility <= 0.001 && !self.open {
+        if self.visibility == 0.0 && !self.open {
             self.reset_state();
             return None;
         }
@@ -421,11 +424,9 @@ impl Reel {
         };
 
         self.hover_dirty = self.hovered != previous_hovered;
-        self.anim_active = cards_moving || selection_moving || panel_moving;
-        self.anim_active |= self.hover_dirty;
-        if !self.anim_active {
-            self.anim_active = (self.visibility - if self.open { 1.0 } else { 0.0 }).abs() > 0.002;
-        }
+        // FADE.unit snaps to its exact endpoint. Preserve its pending
+        // state even when card geometry has already settled.
+        self.anim_active |= cards_moving || selection_moving || panel_moving || self.hover_dirty;
 
         let presentation = ReelPresentation {
             mode: self.mode,
@@ -449,7 +450,7 @@ impl Reel {
     /// this band keeps a settling card, a hover change, or an animated panel
     /// edge from becoming a full-output composite.
     fn damage_band(&self, display: (f32, f32)) -> Option<Vec<Rect>> {
-        if !self.open || self.visibility < 0.999 {
+        if !self.open || self.visibility < 1.0 {
             return None;
         }
         let panel = self.damage_panel.or_else(|| {
@@ -1059,6 +1060,52 @@ mod tests {
     }
 
     #[test]
+    fn reel_owns_composition_until_the_first_clean_frame() {
+        let display = tessera_primitives::Rect::new(0, 0, 1536, 960);
+        let (windows, order) = windows(3);
+        for hz in [60, 120, 144] {
+            for reduced in [false, true] {
+                for hold in [1, 8, hz] {
+                    let mut reel = Reel::new();
+                    reel.set_reduced_motion(reduced);
+                    let input = Input::new((1536.0, 960.0), 1.0 / hz as f32);
+                    reel.start();
+                    for _ in 0..hold {
+                        reel.prepare(&input, display, &windows, &order, Some(order[1]));
+                    }
+                    reel.finish();
+                    for tick in 0..hz {
+                        // Match the runtime: after release only the shell can
+                        // keep preview sources alive for the next assessment.
+                        let live = if reel.is_active() {
+                            windows.as_slice()
+                        } else {
+                            &[]
+                        };
+                        let scene = reel.prepare(&input, display, live, &[], None);
+                        assert_eq!(
+                            reel.is_active(),
+                            scene.is_some(),
+                            "hz={hz} reduced={reduced} hold={hold} tick={tick} alpha={}",
+                            reel.visibility
+                        );
+                        assert_eq!(reel.requires_composition(), scene.is_some());
+                        assert_eq!(reel.anim_pending(), scene.is_some());
+                        assert!(!reel.captures_keyboard());
+                        if scene.is_none() {
+                            assert_eq!(reel.visibility, 0.0);
+                            break;
+                        }
+                        assert!(!reduced);
+                        assert!(reel.damage_band((1536.0, 960.0)).is_none());
+                    }
+                    assert!(!reel.is_active(), "fade did not settle at {hz} Hz");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn card_animation_converges_without_overshoot() {
         let from = crate::layout::reel::Card {
             outer: tessera_primitives::Rect::new(0, 10, 100, 80),
@@ -1607,7 +1654,7 @@ mod tests {
             crate::preview::PreviewCardState::Selected,
             design.radii.control,
         );
-        assert_eq!(selected_wash.bg, design.selection.selected_tint);
+        assert_eq!(selected_wash.bg, design.interaction.current);
         assert_eq!(selected_wash.border_width, 0.0);
         assert_eq!(selected_wash.corner_radii.tl, design.radii.control);
         assert_eq!(card.outer.size.w, 220);

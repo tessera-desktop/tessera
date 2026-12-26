@@ -115,8 +115,6 @@ fn package_for_binary(name: &str) -> Option<&'static str> {
         "tessera-lock" => "tessera-lock",
         "tessera-settings" => "tessera-settings",
         "tessera-idle" => "tessera-idle",
-        "tessera-cast" | "tessera-castd" => "tessera-cast",
-        "tessera-cast-capture" => "tessera-cast-capture",
         _ => return None,
     })
 }

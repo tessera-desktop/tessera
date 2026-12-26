@@ -164,10 +164,8 @@ impl CompositorRuntime<'_> {
         );
         // The largest theme-sprite edge, for pointer-only partial repaints
         // (damage assessment).
-        let cursor_extent = self
-            .cursor_cache
-            .sprite_extent(cursor_shape, scale)
-            .unwrap_or(48.0); // Upload and place compositor-owned theme cursors on dedicated KMS
+        let cursor_extent = self.cursor_cache.sprite_extent(cursor_shape, scale);
+        // Upload and place compositor-owned theme cursors on dedicated KMS
         // planes before deciding whether a full-output client can scan out
         // directly. The cheap Arc clone ends the CursorCache borrow before
         // mutating the host; cursor buffers themselves are cached by exact
@@ -337,6 +335,7 @@ impl CompositorRuntime<'_> {
                 scale,
                 physical_size,
             },
+            reel.as_ref().map(|scene| scene.visibility),
             !client_cursor_on_hw_plane,
         );
         let mut damage = assessed_damage.output;

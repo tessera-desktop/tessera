@@ -67,6 +67,15 @@ pub enum EventKind {
     AppPromote,
     /// Visible DMA-BUF input. Window ID, modifier, scene slot, fourcc and root flag.
     DmabufInput,
+    /// a = assessment, b = Reel opacity in ppm, d = mapped input popups.
+    /// Flags: bit 0 active, 1 presentation, 2 full delta, 3 pending damage,
+    /// 4 diagnostic full repaint.
+    RenderScene,
+    /// a = assessment, b/c = damage/repaint pixels, d = target ordinal.
+    /// Flags: high 16 bits frame slot, low 16 bits acquired image.
+    RenderTarget,
+    /// a = assessment, d = FramePathCode including NoDamage and Retry.
+    RenderOutcome,
 }
 
 /// Fixed-size, allocation-free binary telemetry record.
@@ -91,6 +100,73 @@ pub struct FlightEvent {
 }
 
 impl FlightEvent {
+    pub const REEL_ACTIVE: u32 = 1;
+    pub const REEL_PRESENT: u32 = 1 << 1;
+    pub const FULL_DELTA: u32 = 1 << 2;
+    pub const CARRIED_DAMAGE: u32 = 1 << 3;
+    pub const FORCE_REPAINT: u32 = 1 << 4;
+
+    #[must_use]
+    pub fn render_scene(
+        mono_us: u64,
+        assessment: u64,
+        reel: Option<f32>,
+        popups: u32,
+        flags: u32,
+    ) -> Self {
+        Self {
+            mono_us,
+            facet: Facet::RENDER,
+            kind: EventKind::RenderScene,
+            a: assessment,
+            b: (reel.unwrap_or_default().clamp(0.0, 1.0) * 1_000_000.0).round() as u64,
+            c: 0,
+            d: popups,
+            flags: flags
+                | if reel.is_some() {
+                    Self::REEL_PRESENT
+                } else {
+                    0
+                },
+        }
+    }
+
+    #[must_use]
+    pub fn render_target(
+        mono_us: u64,
+        assessment: u64,
+        target: u32,
+        slot: u32,
+        image: u32,
+        damage: u64,
+        repaint: u64,
+    ) -> Self {
+        Self {
+            mono_us,
+            facet: Facet::RENDER,
+            kind: EventKind::RenderTarget,
+            a: assessment,
+            b: damage,
+            c: repaint,
+            d: target,
+            flags: (slot.min(0xffff) << 16) | image.min(0xffff),
+        }
+    }
+
+    #[must_use]
+    pub const fn render_outcome(mono_us: u64, assessment: u64, path: FramePathCode) -> Self {
+        Self {
+            mono_us,
+            facet: Facet::RENDER,
+            kind: EventKind::RenderOutcome,
+            a: assessment,
+            b: 0,
+            c: 0,
+            d: path as u32,
+            flags: 0,
+        }
+    }
+
     /// A snapshot ordinal is deliberately local to one scene. Surface resource
     /// pointers and process credentials must never cross the diagnostic API.
     #[must_use]

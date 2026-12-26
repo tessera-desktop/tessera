@@ -749,9 +749,9 @@ impl CompositorRuntime<'_> {
         }
     }
 
-    /// Publish the live capture/virtual-display/cast stream counts to the
-    /// shell's recording+cast indicators and IPC status subscribers when any
-    /// changed (ADR-0128, ADR-0188). Called after every mutation of the stream
+    /// Publish capture and virtual output counts to the shell privacy
+    /// indicator and IPC subscribers (ADR-0128, ADR-0186).
+    /// Called after every mutation of the stream
     /// set or the virtual-output set — control drains on the iteration path,
     /// geometry/blit endings on the presentation paths — so the indicators
     /// track the frame the change happened on instead of waiting for unrelated
@@ -764,16 +764,16 @@ impl CompositorRuntime<'_> {
             .iter()
             .filter(|output| output.kind.is_virtual())
             .count() as u32;
-        let cast = self.capture.streams.live_virtual_outputs();
+        let virtual_streams = self.capture.streams.live_virtual_outputs();
         if self.probes.system_status.capture_streams == capture
             && self.probes.system_status.virtual_displays == virtual_displays
-            && self.probes.system_status.cast_streams == cast
+            && self.probes.system_status.cast_streams == virtual_streams
         {
             return;
         }
         self.probes.system_status.capture_streams = capture;
         self.probes.system_status.virtual_displays = virtual_displays;
-        self.probes.system_status.cast_streams = cast;
+        self.probes.system_status.cast_streams = virtual_streams;
         publish_system_status_parts(
             &self.probes.system_status,
             &mut self.shell,

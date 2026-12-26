@@ -405,7 +405,9 @@ impl LockRenderSurface {
         let (clock, date) = clock_strings();
         let engaged = crate::PresentationMode::Engaged == state.presentation()
             || presentation.progress > 0.02;
+        tessera_design::interaction::configure_motion(&mut self.ui, assets.visual.reduced_motion);
         self.ui.frame(&input, |ui| {
+            tessera_design::interaction::configure_cursors(ui);
             painter.paint_clock(ui, &presentation, &clock, &date);
             if engaged {
                 painter.paint_identity(ui, &presentation);

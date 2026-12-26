@@ -37,7 +37,7 @@ and belongs to the notification model.
   moves to the row the sound server reports as default, and a Skylight moment
   names where playback went. The marker is the authority; Skylight only says it
   happened, so keep the two consistent and never move the marker optimistically.
-- Active privacy activity (screen capture, casting, microphone capture, desktop
+- Active privacy activity (screen capture, microphone capture, desktop
   control) is shown by the compositor-owned `PrivacyIndicator` centered on
   Skylight's mount ([ADR-0313](../../../adr/0313-privacy-indicator-outranks-every-presentation.md),
   [ADR-0327](../../../adr/0327-component-owned-motion-and-skylight-privacy-fusion.md)),

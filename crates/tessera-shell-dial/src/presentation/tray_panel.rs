@@ -208,8 +208,7 @@ impl Dial {
                                             // Preserve app-provided colours, including multicolour textures.
 
                                             let state = f.response();
-                                            let strength =
-                                                0.88 + 0.12 * state.hover_t - 0.24 * state.active_t;
+                                            let strength = Progress::from(state).image_opacity();
                                             let f =
                                                 &mut *tessera_design::materials::fade(f, strength);
                                             f.centered(cell_w, TRAY_CELL, |f| {

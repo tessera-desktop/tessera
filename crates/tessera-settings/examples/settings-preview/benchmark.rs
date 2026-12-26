@@ -47,8 +47,7 @@ pub(super) fn run(preset: Preset) -> Result<(), Box<dyn std::error::Error>> {
             if n >= WARMUP {
                 builds.push((built - start).as_nanos());
             }
-            // SAFETY: the frame has ended and the next build hasn't started.
-            let damaged = unsafe { optics_ui::sys::optics_ui_frame_needs_repaint(ui.as_raw()) };
+            let damaged = ui.stats().damage_rects > 0;
             if n == 0 || damaged || matches!(scenario, "resize" | "navigation") {
                 let snapshot = ui.snapshot()?;
                 ui.activate(&snapshot)?;

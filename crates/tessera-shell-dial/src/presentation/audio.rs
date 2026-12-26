@@ -429,6 +429,7 @@ fn render_audio_device_rows<T>(
                             height: DETAIL_ROW_H,
                             padding: DETAIL_ROW_PADDING,
                             corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                            style: hud.interaction.row_style(is_default),
                             bg: if is_default {
                                 hud.selection_surface
                             } else {
@@ -524,6 +525,7 @@ fn render_audio_profile_sections(
                                         height: DETAIL_ROW_H,
                                         padding: DETAIL_ROW_PADDING,
                                         corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                                        style: hud.interaction.row_style(is_active),
                                         bg: if is_active {
                                             hud.selection_surface
                                         } else {

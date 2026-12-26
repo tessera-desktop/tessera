@@ -180,7 +180,7 @@ impl TextField {
                     h: 1.0,
                     ..clause
                 },
-                design.colors.focus_ring,
+                design.interaction.focus,
             );
         }
         if focused {

@@ -116,7 +116,6 @@ impl Dial {
                 self.render_audio_detail_view(f, page == Page::Microphone, content_area, i18n, out);
             }
             Page::Profiles => self.render_profiles(f, content_area, i18n, out),
-            Page::Cast => self.render_cast_detail_view(f, content_area, i18n, out),
         }
     }
 
@@ -353,19 +352,6 @@ impl Dial {
         }
     }
 
-    /// Whether Dial shows the Cast tile (ADR-0188, ADR-0338).
-    ///
-    /// Shown only when the optional cast service is reachable or a cast/virtual
-    /// display stream is active; default builds without Miracast omit the tile.
-    pub(crate) fn show_cast_tile(status: &SystemStatus) -> bool {
-        status.cast.service == tessera_desktop::system::CastServiceState::Available
-            || status.cast.is_casting()
-            || status.cast_streams > 0
-            || status.virtual_displays > 0
-    }
-
-    /// The second row pairs Cast (when available or active) with three compact
-    /// switches. When Cast is absent, the three switches share the row evenly.
     fn render_toggle_grid(
         &mut self,
         f: &mut Frame,
@@ -377,23 +363,8 @@ impl Dial {
         let type_scale = self.design.typography;
         let status = self.status.clone();
         let half = ((width - TILE_GAP) * 0.5).max(1.0);
-        let show_cast = Self::show_cast_tile(&status);
-        let compact_cast = show_cast && half < 3.0 * 44.0 + 2.0 * TILE_GAP;
-        let span = if !show_cast {
-            4
-        } else if compact_cast {
-            3
-        } else {
-            2
-        };
-        let compact = if !show_cast {
-            (width - TILE_GAP * 2.0) / 3.0
-        } else if compact_cast {
-            (width - TILE_GAP * 3.0) / 4.0
-        } else {
-            (half - TILE_GAP * 2.0) / 3.0
-        }
-        .max(1.0);
+        // The three compact controls share the second row equally.
+        let compact = ((width - TILE_GAP * 2.0) / 3.0).max(1.0);
 
         let wifi_on = status.wifi_enabled.unwrap_or(false) || status.wifi_ssid.is_some();
         let wifi_sub = match status.wifi_ssid.as_deref() {
@@ -464,47 +435,7 @@ impl Dial {
                     next_page = Some(Page::Bluetooth);
                 }
 
-                if show_cast {
-                    let cast_on = status.cast_streams > 0
-                        || status.virtual_displays > 0
-                        || status.cast.is_casting();
-                    if compact_cast {
-                        f.col_span(span);
-                        let cast = render_compact_quick_toggle_tile(
-                            f,
-                            "dial-cast",
-                            i18n.text(Message::Cast),
-                            Glyph::Cast.id(),
-                            cast_on,
-                            (compact, TILE_H),
-                            hud,
-                        );
-                        if cast.clicked {
-                            next_page = Some(Page::Cast);
-                        }
-                        if cast.hovered {
-                            hovered = Some((Tip::Cast, cast.rect));
-                        }
-                    } else {
-                        let cast_sub = Self::cast_tile_subtitle(&status, i18n);
-                        f.col_span(6);
-                        let (toggle, expand) = render_expandable_quick_toggle_tile(
-                            f,
-                            "dial-cast",
-                            i18n.text(Message::Cast),
-                            &cast_sub,
-                            Glyph::Cast.id(),
-                            cast_on,
-                            (half, TILE_H),
-                            hud,
-                            type_scale,
-                        );
-                        if toggle || expand {
-                            next_page = Some(Page::Cast);
-                        }
-                    }
-                }
-                f.col_span(span);
+                f.col_span(4);
                 let profiles = render_compact_quick_toggle_tile(
                     f,
                     "dial-profiles",
@@ -521,7 +452,7 @@ impl Dial {
                     hovered = Some((Tip::Profiles, profiles.rect));
                 }
 
-                f.col_span(span);
+                f.col_span(4);
                 let dnd = render_compact_quick_toggle_tile(
                     f,
                     "dial-dnd",
@@ -539,7 +470,7 @@ impl Dial {
                     hovered = Some((Tip::Action(dnd_action), dnd.rect));
                 }
 
-                f.col_span(span);
+                f.col_span(4);
                 let dark = render_compact_quick_toggle_tile(
                     f,
                     "dial-dark-mode",

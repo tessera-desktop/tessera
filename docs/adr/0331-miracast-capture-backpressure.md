@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0331. Backpressure across compositor capture and Miracast delivery
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — Miracast-specific provisions are historical.
 - Date: 2026-12-19
 - Extends: [ADR-0330](0330-miracast-video-policy.md)
 - Amended by: [ADR-0333](0333-live-miracast-output-control.md) — capture cadence, frame grants and receiver-gated sampling
@@ -20,7 +21,7 @@ negative_knowledge: true
 Five synthetic motion streams stuttered on the RS 10 Ultra. All five could
 enqueue every picture within budget. In the last run, repeated Wi-Fi Direct
 Notice of Absence schedules tracked long increases in socket memory. The
-[runbook](../dev/guides/runbooks/miracast.md) records the measurement limits.
+[runbook](0353-archive-miracast.md#archive) records the measurement limits.
 Local capture can also accumulate stale work independently of the radio.
 
 The WFD 2.1 [rate control rules](https://raw.githubusercontent.com/wiki/albfan/miraclecast/files/Wi-Fi_Display_Technical_Specification_v2.1_0.pdf#page=58)

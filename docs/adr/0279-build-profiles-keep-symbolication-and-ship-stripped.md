@@ -97,22 +97,12 @@ unoptimized shape for that.
 `[profile.release]` keeps `strip = "symbols"` and requests no debuginfo. The
 artifact users install never carries evidence the maintainer profile owns.
 
-### 3. `cargo xtask check-profile` enforces the contract
+### 3. Verify the shipped binaries
 
-The new gate parses the workspace manifest and resolves every profile through
-its `inherits` chain, including per-package and build-script overrides. Cargo
-exposes no stable interface for effective profile settings, so the gate mirrors
-the documented merge rules and treats the root manifest as the source of truth.
-It fails closed on:
-
-1. a profile, package override, or build override that enables debuginfo while
-   its effective `strip` removes it;
-2. a `release` profile that carries debuginfo or does not strip;
-3. a diagnostic profile that is missing, does not inherit `release`, omits a
-   local `debug`/`strip` declaration, disables debuginfo, strips symbols,
-   enables LTO, uses a single codegen unit, or drops below `opt-level = 2`;
-4. a custom profile without `inherits`, a built-in profile that declares one,
-   an unresolvable parent, or an inheritance cycle.
+The release job runs `python3 -B scripts/dev.py verify-release`. This uses
+`readelf` to inspect every executable in the default session build for
+a retained `.symtab` and dynamic Optics dependencies. The earlier
+manifest-only profile checker has been retired.
 
 ### 4. Documentation states the shape once per audience
 
@@ -126,9 +116,9 @@ table and the rationale. No page promises symbols that the linker removes.
 
 This record mints no `INV-` tag. The contract is a build-time gate, not a
 system invariant with process-corruption blast radius, and the
-[admissibility rules](../dev/standards/invariants.md) reject tagging it. The enforcement
-mechanism is `cargo xtask check-profile`, which runs in CI's mechanical gate
-job.
+[admissibility rules](../dev/standards/invariants.md) reject tagging it. CI checks the
+shipping profile. Verify diagnostic symbolication separately when editing
+build profiles.
 
 ## Consequences
 
@@ -138,18 +128,14 @@ job.
   resolve to function names and source lines.
 - `release-fast` relinks stay short: no LTO, 16 codegen units.
 - The manifest, the documentation, and the produced binary now agree, so a
-  developer or an agent can trust the text it reads.
-- The gate catches the next inheritance trap of this shape, including inside
-  per-package overrides, before it ships as a false claim.
+  developer can verify the published profile.
 
 ### Negative / Trade-offs
 
 - `target/release-fast/` grows: symbols and line tables are retained. This is
   intentional evidence, not an oversight; `release` remains the small artifact.
-- The gate encodes project policy (which profiles are diagnostic, what shape
-  shipping takes). Adding a profile with a new intent requires registering it
-  in `xtask/src/tasks/check_profile.rs`, which is the point: intent becomes
-  reviewable.
+- Verifying the release artifact alone cannot detect lost line tables
+  in a diagnostic build.
 
 ## Rejected Alternatives & Negative Knowledge
 
@@ -193,13 +179,9 @@ variables (Rejected)
 
 ## Verification
 
-- `cargo run -p xtask -- check-profile` validates the manifest and fails
-  closed on every rule above; it runs in the `fmt-and-clippy` CI job.
-- `xtask/src/tasks/check_profile.rs` carries unit tests for each rejection
-  class: inherited strip, explicit `strip = "none"`, package overrides,
-  shipping shape, diagnostic shape, inheritance cycles, and unknown values.
-- The release CI job asserts that every shipped binary has no `.symtab`,
-  proving the shipping strip end to end rather than trusting the manifest.
+- After `cargo build --locked --release`, run `python3 -B scripts/dev.py verify-release`.
+  A missing executable, a failed ELF inspection, a dynamic Optics dependency or
+  a retained `.symtab` fails the check.
 - Manual confirmation of the diagnostic profile: `cargo build --profile
   release-fast -p tessera` followed by `file target/release-fast/tessera`
   reports `not stripped`, and a panic backtrace or `perf record -g` sample

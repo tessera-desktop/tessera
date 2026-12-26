@@ -174,32 +174,6 @@ pub fn tiered_level(
     tiered(f, id, tiers, active, indicator, hud, None, size)
 }
 
-/// Peak hover lift for an unselected compact level mark, interpolated smoothly
-/// along Optics' `hover_t` (which also covers keyboard focus).
-const LEVEL_HOVER_LIFT: f32 = 0.16;
-
-/// Peak press lift for an unselected compact level mark while held,
-/// interpolated along Optics' `active_t`.
-const LEVEL_PRESS_LIFT: f32 = 0.28;
-
-/// Compute the fill color of one compact level mark from its spring proximity
-/// (`selected` in `0.0..=1.0`) and Optics' smooth pointer/focus feedback.
-fn level_mark_color(
-    hud: DialColors,
-    selected: f32,
-    enabled: bool,
-    hover_t: f32,
-    active_t: f32,
-) -> Color {
-    let selected = selected.clamp(0.0, 1.0);
-    if !enabled {
-        return hud.control_track.lerp(hud.text, selected);
-    }
-    let lift = (LEVEL_HOVER_LIFT * hover_t.clamp(0.0, 1.0))
-        .max(LEVEL_PRESS_LIFT * active_t.clamp(0.0, 1.0));
-    hud.control_track.lerp(hud.text, selected.max(lift))
-}
-
 fn tiered(
     f: &mut Frame,
     id: &str,
@@ -296,11 +270,9 @@ fn tiered(
                         // hardware levels only the six-pixel mark responds, easing
                         // smoothly along Optics' `hover_t` / `active_t`.
                         let style = if label_size.is_none() {
-                            optics_ui::Style::new()
-                                .with_bg_hover(Color::TRANSPARENT)
-                                .with_bg_pressed(Color::TRANSPARENT)
+                            hud.interaction.icon_style()
                         } else {
-                            optics_ui::Style::default()
+                            hud.interaction.row_style(is_active)
                         };
                         f.set_theme(themes::hud(&hud).with_fg(fg));
                         let (response, _) = f
@@ -319,18 +291,15 @@ fn tiered(
                             .show(|f| {
                                 // Read the pressable's response before any child
                                 // replaces the last response.
-                                let state = f.response();
-                                let hover_t = if tier.enabled { state.hover_t } else { 0.0 };
-                                let active_t = if tier.enabled { state.active_t } else { 0.0 };
+                                let progress = if tier.enabled {
+                                    tessera_design::interaction::Progress::from(f.response())
+                                } else {
+                                    Default::default()
+                                };
                                 f.centered(seg_w, inner_h, |f| {
                                     if let Some(label_size) = label_size {
                                         let label_fg = if tier.enabled && !is_active {
-                                            let ink = hud.text_muted.lerp(hud.text, hover_t);
-                                            let alpha = (f32::from(ink.a())
-                                                * (1.0 - 0.18 * active_t))
-                                                .round()
-                                                as u8;
-                                            ink.with_alpha(alpha)
+                                            progress.ink(hud.text_muted, hud.text)
                                         } else {
                                             fg
                                         };
@@ -351,12 +320,10 @@ fn tiered(
                                                 width: (seg_w - 3.0).max(1.0),
                                                 height: 6.0,
                                                 corner_radii: optics_ui::CornerRadii::uniform(3.0),
-                                                bg: level_mark_color(
-                                                    hud,
+                                                bg: progress.level(
+                                                    hud.control_track,
+                                                    hud.text,
                                                     selected,
-                                                    tier.enabled,
-                                                    hover_t,
-                                                    active_t,
                                                 ),
                                                 ..Default::default()
                                             })
@@ -470,37 +437,6 @@ mod tests {
             );
         });
         assert_eq!(outcome, TieredOutcome::default());
-    }
-
-    #[test]
-    fn level_mark_color_interpolates_smoothly_for_hover_press_and_disabled() {
-        for hud in [DialColors::dark(), DialColors::light()] {
-            let rest = level_mark_color(hud, 0.0, true, 0.0, 0.0);
-            let mid_hover = level_mark_color(hud, 0.0, true, 0.5, 0.0);
-            let full_hover = level_mark_color(hud, 0.0, true, 1.0, 0.0);
-            let full_press = level_mark_color(hud, 0.0, true, 1.0, 1.0);
-            let active = level_mark_color(hud, 1.0, true, 1.0, 1.0);
-            let disabled = level_mark_color(hud, 0.0, false, 1.0, 1.0);
-
-            assert_eq!(rest, hud.control_track);
-            assert_eq!(
-                mid_hover,
-                hud.control_track.lerp(hud.text, LEVEL_HOVER_LIFT * 0.5)
-            );
-            assert_eq!(
-                full_hover,
-                hud.control_track.lerp(hud.text, LEVEL_HOVER_LIFT)
-            );
-            assert_eq!(
-                full_press,
-                hud.control_track.lerp(hud.text, LEVEL_PRESS_LIFT)
-            );
-            assert_ne!(rest, mid_hover);
-            assert_ne!(mid_hover, full_hover);
-            assert_ne!(full_hover, full_press);
-            assert_eq!(active, hud.text);
-            assert_eq!(disabled, hud.control_track);
-        }
     }
 
     #[test]

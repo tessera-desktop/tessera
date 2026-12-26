@@ -47,7 +47,7 @@ use wayland_client::{
 };
 use wayland_protocols::wp::{
     cursor_shape::v1::client::{
-        wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+        wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
         wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
     },
     fractional_scale::v1::client::{
@@ -110,9 +110,8 @@ struct App {
     pointer_on_surface: bool,
     pointer_pos: (f64, f64),
     cursor_device: Option<WpCursorShapeDeviceV1>,
-    last_pointer_serial: u32,
     input_serial: u32,
-    cursor_shape: Option<Shape>,
+    pointer_cursor: tessera_wl_client::PointerCursor,
     data_device_manager: Option<WlDataDeviceManager>,
     data_device: Option<WlDataDevice>,
     offers: HashMap<wayland_client::backend::ObjectId, OfferEntry>,
@@ -252,9 +251,8 @@ fn run_with_device(
         pointer_on_surface: false,
         pointer_pos: (0.0, 0.0),
         cursor_device: None,
-        last_pointer_serial: 0,
         input_serial: 0,
-        cursor_shape: None,
+        pointer_cursor: Default::default(),
         data_device_manager,
         data_device: None,
         offers: HashMap::new(),

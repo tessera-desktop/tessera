@@ -138,7 +138,7 @@ impl Dial {
                                 (true, true) => (
                                     hud.accent,
                                     hud.accent_foreground,
-                                    hud.accent_foreground.lerp(hud.accent, 0.16),
+                                    hud.hover_ink(hud.accent_foreground, hud.accent),
                                 ),
                                 (true, false) => (Color::TRANSPARENT, hud.text, hud.accent_text),
                             };

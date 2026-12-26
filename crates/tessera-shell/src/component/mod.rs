@@ -166,38 +166,7 @@ pub enum PinAction {
     Unpin(String),
 }
 
-/// Cursor shapes chrome can request from the host. Values deliberately mirror
-/// `wp_cursor_shape_device_v1.shape`, so the executable can pass them through
-/// without maintaining a second translation table.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[repr(u32)]
-pub enum CursorShape {
-    #[default]
-    Default = 1,
-    Pointer = 4,
-    Crosshair = 8,
-    Text = 9,
-    NotAllowed = 15,
-    Grab = 16,
-    Grabbing = 17,
-    ResizeEw = 26,
-    ResizeNs = 27,
-}
-
-impl CursorShape {
-    /// Map an optics-ui immediate-mode UI cursor hint to the corresponding Wayland cursor shape.
-    pub fn from_hint(hint: optics_ui::CursorHint) -> Option<Self> {
-        match hint {
-            optics_ui::CursorHint::Default => None,
-            optics_ui::CursorHint::Pointer => Some(Self::Pointer),
-            optics_ui::CursorHint::Text => Some(Self::Text),
-            optics_ui::CursorHint::ResizeNs => Some(Self::ResizeNs),
-            optics_ui::CursorHint::ResizeEw => Some(Self::ResizeEw),
-            optics_ui::CursorHint::Grab => Some(Self::Grab),
-            optics_ui::CursorHint::Grabbing => Some(Self::Grabbing),
-        }
-    }
-}
+pub use tessera_design::CursorShape;
 
 /// One ordered window-management action emitted by chrome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -600,7 +569,10 @@ pub trait Chrome: Any {
         None
     }
 
-    /// Whether this component would draw visible pixels in the next frame.
+    /// Whether this component needs composition. Keep this true through
+    /// the last visible scene, including a fade after keyboard release.
+    /// A component can also reserve clean retirement frames before it
+    /// relinquishes composition (ADR-0350, INV-ARCH-192).
     /// Deliberately has no default so every surface explicitly states its idle
     /// scanout contract.
     fn requires_composition(&self) -> bool;

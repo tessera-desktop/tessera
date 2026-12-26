@@ -242,23 +242,17 @@ process, build only its package, in the same profile as the running compositor:
 | `tessera-lock` | `tessera-lock` | `cargo build --locked --profile release-fast -p tessera-lock` |
 | `tessera-networkd` | `tessera-network-system` | `cargo build --locked --profile release-fast -p tessera-network-system` |
 | `tessera-bluetoothd` | `tessera-bluetooth-system` | `cargo build --locked --profile release-fast -p tessera-bluetooth-system` |
-| `tessera-castd` *(optional)* | `tessera-cast` | `cargo build --locked --profile release-fast -p tessera-cast` |
 | `tessera-settings` | `tessera-settings` | `cargo build --locked --profile release-fast -p tessera-settings` |
 | `tessera-mcp` | `tessera-mcp` | `cargo build --locked --profile release-fast -p tessera-mcp` |
 | `tessera-nora` | `tessera-nora` | `cargo build --locked --profile release-fast -p tessera-nora` |
 
-The default session set at once (excluding optional Miracast per
-[ADR-0338](../../adr/0338-optional-miracast-module.md)):
+Build the full session together.
 
 ```bash
 cargo build --locked --profile release-fast \
   -p tessera -p tessera-shell-client -p tessera-idle -p tessera-lock \
   -p tessera-network-system -p tessera-bluetooth-system -p tessera-settings -p tessera-mcp -p tessera-nora
 ```
-
-`tessera-cast` builds both the `tessera-cast` diagnostic CLI and
-`tessera-castd` when opting into Miracast (also enable `--features miracast` on
-`tessera` and `tessera-settings`).
 
 The compositor finds siblings by filename in its own directory, so the profile
 must match: `target/debug/tessera-idle` is invisible to a `release-fast`
@@ -300,9 +294,9 @@ cannot lock the real session:
 cargo run --locked -p tessera-lock --example lock-preview -- --password 0000
 ```
 
-### Network and cast daemons
+### Network daemon
 
-`tessera-networkd` and `tessera-castd` run without a compositor. Point them at a
+`tessera-networkd` runs without a compositor. Point it at a
 private socket directory, so a live session's daemons keep their default paths:
 
 ```bash
@@ -312,10 +306,6 @@ mkdir -p "$XDG_RUNTIME_DIR/tessera-dev/sockets"
 # without touching Kestrel or NetworkManager.
 cargo run --locked -p tessera-network-system --bin tessera-networkd -- \
   --backend mock --socket "$XDG_RUNTIME_DIR/tessera-dev/sockets/tessera-networkd.sock"
-
-# Test pattern instead of a ScreenCast portal capture.
-cargo run --locked -p tessera-cast --bin tessera-castd -- \
-  --source pattern --socket "$XDG_RUNTIME_DIR/tessera-dev/sockets/tessera-castd.sock"
 ```
 
 ### Settings

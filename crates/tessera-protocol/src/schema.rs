@@ -176,10 +176,11 @@ use crate::journal::{JournalEntry, JournalSnapshot};
 /// Version 51 (ADR-0340) adds the Unified Desktop Entry and Context Contract
 /// (`Request::ListEntries`, `Request::GetDesktopContext`, `Request::InvokeEntry`
 /// and their matching replies).
-pub const PROTOCOL_VERSION: u32 = 51;
+/// Version 52 (ADR-0353) retires wireless display actions, receiver state
+/// and preferences. Virtual output capture and its counters remain available.
+pub const PROTOCOL_VERSION: u32 = 52;
 pub const UNIFIED_ENTRY_VERSION: u32 = 51;
 pub const POWER_PROFILES_VERSION: u32 = 50;
-pub const CAST_VIDEO_SETTINGS_VERSION: u32 = 48;
 pub const WORKSPACE_STREAM_VERSION: u32 = 45;
 pub const SOUND_SETTINGS_VERSION: u32 = 44;
 pub const WORKSPACE_AUTHORITY_VERSION: u32 = 43;
@@ -915,10 +916,6 @@ pub fn system_action_capability(action: &SystemAction) -> ActorCapability {
         | SystemAction::DisconnectBluetooth { .. }
         | SystemAction::PairBluetooth { .. }
         | SystemAction::ForgetBluetooth { .. } => ActorCapability::ControlBluetooth,
-        SystemAction::ScanCast
-        | SystemAction::StopCastDiscovery
-        | SystemAction::ConnectCast { .. }
-        | SystemAction::DisconnectCast { .. } => ActorCapability::ControlCast,
         SystemAction::SetDoNotDisturb { .. } => ActorCapability::ControlDoNotDisturb,
         SystemAction::SetPowerProfile { .. } => ActorCapability::ControlPowerMode,
         SystemAction::Suspend | SystemAction::Reboot | SystemAction::PowerOff => {
@@ -951,7 +948,6 @@ pub fn check_settings_version(action: &SettingsAction, version: u32) -> Result<(
         SettingsAction::SetIdle { .. } => ("Power profile", POWER_PROFILES_VERSION),
         SettingsAction::SetHotZones { .. } => ("Hot zone", 39),
         SettingsAction::SetSounds { .. } => ("Sound", SOUND_SETTINGS_VERSION),
-        SettingsAction::SetCastVideo { .. } => ("Cast video", CAST_VIDEO_SETTINGS_VERSION),
         _ => return Ok(()),
     };
     if version < required {
@@ -966,8 +962,7 @@ pub fn check_settings_version(action: &SettingsAction, version: u32) -> Result<(
 pub fn settings_action_capability(action: &SettingsAction) -> ActorCapability {
     match action {
         SettingsAction::SetInput { .. } => ActorCapability::WriteSettingsInput,
-        SettingsAction::SetCastVideo { .. }
-        | SettingsAction::SetDisplay { .. }
+        SettingsAction::SetDisplay { .. }
         | SettingsAction::SetDisplayTopology { .. }
         | SettingsAction::ConfirmDisplay => ActorCapability::WriteSettingsDisplay,
         SettingsAction::SetDesktopPreferences { .. } => ActorCapability::WriteSettingsPreferences,

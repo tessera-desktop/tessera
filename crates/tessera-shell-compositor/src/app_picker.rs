@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use optics_ui::{Color, Frame, Input, LayoutOpts, Rect};
+use optics_ui::{Frame, Input, LayoutOpts, Rect};
 
 use crate::types::AppPickParams;
 use tessera_design::{Design, materials, themes};
@@ -352,6 +352,7 @@ impl Chrome for AppPicker {
         let display = input.display_size();
         let cursor = input.cursor();
         let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout =
             PickerLayout::for_display(display, self.modal_reserved, self.subject.is_some());
@@ -434,22 +435,22 @@ impl Chrome for AppPicker {
                 design.typography.body,
                 (rect.w - 48.0).max(0.0),
             );
-            // Selection is the panel's single optical focus (declared in
-            // `bodies`); the painted placement is only the
-            // shared neutral fallback wash, never a structural accent fill.
-            let mut material = if selected {
-                materials::selection(&design, true)
-            } else if hovered {
-                materials::selection(&design, false)
-            } else {
-                LayoutOpts {
-                    bg: Color::TRANSPARENT,
-                    ..materials::surface_layout()
-                }
+            let id = format!("tessera-app-picker-row-{row_index}");
+            let overlay = design.interaction.row_overlay(
+                frame,
+                &id,
+                selected,
+                tessera_design::PointerState::at(hovered, down),
+            );
+            let material = LayoutOpts {
+                bg: if selected {
+                    design.interaction.current
+                } else {
+                    overlay
+                },
+                corner_radii: optics_ui::CornerRadii::uniform(design.radii.menu_item),
+                ..materials::transparent()
             };
-            material.corner_radii = optics_ui::CornerRadii::uniform(design.radii.menu_item);
-            material.padding = optics_ui::Insets::ZERO;
-            let id = format!("tessera-app-picker-row-{pos}");
             frame.place(&id, &materials::chrome_place(rect, material), |frame| {
                 frame.row().with_opts(&stretch(rect)).show(|frame| {
                     frame.spacer(10.0);
@@ -504,8 +505,8 @@ impl Chrome for AppPicker {
             "tessera-app-picker-cancel",
             layout.cancel,
             "Cancel",
-            ActionButtonStyle::Subtle,
-            cancel_hovered,
+            ActionButtonStyle::Default,
+            tessera_design::PointerState::at(cancel_hovered, down),
             &design,
         );
         render_action_button(
@@ -514,7 +515,7 @@ impl Chrome for AppPicker {
             layout.accept,
             "Open",
             ActionButtonStyle::Accented,
-            accept_hovered,
+            tessera_design::PointerState::at(accept_hovered, down),
             &design,
         );
 

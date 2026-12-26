@@ -1,7 +1,6 @@
 //! Desktop state, preferences, and deterministic window-management rules.
 #![forbid(unsafe_code)]
 pub mod app;
-pub mod cast;
 pub mod dock;
 pub mod gesture;
 pub mod hot_zone;

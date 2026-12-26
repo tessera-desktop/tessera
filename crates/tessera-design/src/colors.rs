@@ -3,7 +3,7 @@
 //! This module is the only production source of literal product colors in
 //! `tessera-design`. Public roles use the grammar
 //! `[scope_]role[_variant][_state]`: `menu_text_disabled`,
-//! `application_surface_hover`, and `launcher_selection_surface`. The type
+//! `card_surface`, and `launcher_selection_surface`. The type
 //! supplies the scope when a palette is already component-specific, as with
 //! [`DialColors::surface_recessed`].
 //!
@@ -16,9 +16,9 @@ use optics_ui::Color;
 use tessera_desktop::settings::{ColorScheme, Contrast};
 use tessera_theme::{Rgb as AccentColor, Semantic};
 
-use crate::Design;
 use crate::settings::PageTint;
 use crate::tokens::DefaultPortraitColors;
+use crate::{Design, Interaction, interaction::Feedback};
 
 pub(crate) fn opaque(rgb: AccentColor) -> Color {
     Color::rgba(rgb.red, rgb.green, rgb.blue, 255)
@@ -70,8 +70,6 @@ pub struct ProductColors {
     pub menu_text_heading: Color,
     pub menu_text_disabled: Color,
     pub menu_border: Color,
-    pub menu_surface_hover: Color,
-    pub menu_surface_active: Color,
     /// Body of text-bearing transient surfaces (menus, tooltips). Every
     /// chrome body is declared here fully opaque; the active material
     /// ([`crate::Design::with_material`]) sets its alpha.
@@ -90,13 +88,8 @@ pub struct ProductColors {
     pub application_text: Color,
     pub application_accent: Color,
     pub accent_text: Color,
-    pub accent_hover: Color,
-    pub accent_pressed: Color,
-    pub focus_ring: Color,
     pub on_accent: Color,
     pub application_border: Color,
-    pub application_surface_hover: Color,
-    pub application_surface_active: Color,
     pub slider_track: Color,
     pub slider_fill: Color,
     pub slider_knob: Color,
@@ -122,6 +115,11 @@ pub struct ProductColors {
     pub critical: Color,
     /// Boundary of read-only windows in the overview.
     pub read_only_border: Color,
+    /// Operation feedback matches the built-in agent sprites independently of the app accent.
+    pub agent_cursor: Color,
+    pub agent_tag_surface: Color,
+    pub agent_tag_text: Color,
+    pub agent_tag_border: Color,
     /// Validation emphasis for successful checks and completed operations.
     pub validation: Color,
 }
@@ -144,12 +142,30 @@ impl ProductColors {
             }
         };
         Self {
+            agent_cursor: if light {
+                Color::rgba(93, 68, 212, 255)
+            } else {
+                Color::rgba(188, 176, 255, 255)
+            },
+            agent_tag_surface: if light {
+                Color::rgba(85, 66, 204, 255)
+            } else {
+                Color::rgba(183, 170, 255, 255)
+            },
+            agent_tag_text: if light {
+                Color::rgba(255, 255, 255, 255)
+            } else {
+                Color::rgba(33, 21, 85, 255)
+            },
+            agent_tag_border: if light {
+                Color::rgba(255, 255, 255, 255)
+            } else {
+                Color::rgba(32, 29, 49, 255)
+            },
             menu_text: text,
             menu_text_heading: opaque(s.secondary),
             menu_text_disabled: opaque(s.secondary),
             menu_border: border(36),
-            menu_surface_hover: ink.with_alpha(if light { 12 } else { 22 }),
-            menu_surface_active: opaque(s.accent.subtle),
             popover_surface: surface,
             popover_border: border(if light { 26 } else { 34 }),
             panel_surface: surface,
@@ -160,12 +176,7 @@ impl ProductColors {
             application_accent: accent,
             on_accent: opaque(s.accent.on_solid),
             accent_text: opaque(s.accent.foreground),
-            accent_hover: opaque(s.accent.hover),
-            accent_pressed: opaque(s.accent.pressed),
-            focus_ring: opaque(s.accent.focus),
             application_border: border(if light { 32 } else { 42 }),
-            application_surface_hover: ink.with_alpha(if light { 12 } else { 24 }),
-            application_surface_active: accent.with_alpha(if light { 44 } else { 56 }),
             slider_track: if high {
                 opaque(s.border)
             } else {
@@ -208,7 +219,7 @@ impl ProductColors {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct DialColors {
-    pub pressed_overlay: Color,
+    pub interaction: Interaction,
     pub scheme: ColorScheme,
     pub background: Color,
     pub surface: Color,
@@ -223,7 +234,6 @@ pub struct DialColors {
     pub accent: Color,
     pub accent_text: Color,
     pub selection_surface: Color,
-    pub accent_surface_hover: Color,
     pub accent_foreground: Color,
     pub control_track: Color,
     pub control_knob: Color,
@@ -242,7 +252,7 @@ impl DialColors {
         let c = design.colors;
         Self {
             scheme: design.scheme,
-            pressed_overlay: Color::rgba(0, 0, 0, 22),
+            interaction: design.interaction,
             background: c.application_surface,
             surface: opaque(s.surface),
             surface_recessed: opaque(s.control),
@@ -258,11 +268,6 @@ impl DialColors {
             accent_text: c.accent_text,
             accent_foreground: c.on_accent,
             selection_surface: opaque(s.accent.subtle),
-            accent_surface_hover: c.application_accent.with_alpha(if design.is_light() {
-                26
-            } else {
-                36
-            }),
             control_track: c.slider_track,
             control_knob: c.slider_knob,
         }
@@ -307,6 +312,7 @@ impl Default for DialColors {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct SettingsColors {
+    pub interaction: Interaction,
     pub light: bool,
     pub high_contrast: bool,
     /// Page background.
@@ -320,8 +326,6 @@ pub struct SettingsColors {
     pub divider: Color,
     /// Resting surface of a control that sits on a card.
     pub control: Color,
-    pub control_hover: Color,
-    pub control_pressed: Color,
     pub control_border: Color,
     /// Wells: text fields, segmented tracks.
     pub sunken: Color,
@@ -333,15 +337,10 @@ pub struct SettingsColors {
     pub text_tertiary: Color,
     pub accent: Color,
     pub accent_text: Color,
-    /// Selection wash in the rail.
-    pub nav_selected: Color,
-    pub nav_hover: Color,
-    pub nav_pressed: Color,
     /// The chosen segment of a segmented control.
     pub segment_thumb: Color,
     /// Off track of a switch.
     pub switch_track: Color,
-    pub switch_track_hover: Color,
     pub slider_track: Color,
     /// The slider skin draws its knob with no outline or shadow, so a white
     /// knob would vanish on a white card: the light scheme uses the accent.
@@ -384,8 +383,6 @@ impl SettingsColors {
             card_border: rule,
             divider: rule,
             control,
-            control_hover: opaque(s.hover),
-            control_pressed: opaque(s.pressed),
             control_border: edge,
             sunken: if light {
                 opaque(s.hover)
@@ -399,12 +396,9 @@ impl SettingsColors {
             text_tertiary: opaque(s.secondary),
             accent: c.application_accent,
             accent_text: c.accent_text,
-            nav_selected: opaque(s.accent.subtle),
-            nav_hover: opaque(s.hover),
-            nav_pressed: opaque(s.pressed),
+            interaction: design.interaction,
             segment_thumb: if light { surface } else { opaque(s.pressed) },
             switch_track: edge,
-            switch_track_hover: edge.lerp(c.application_text, 0.12),
             slider_track: c.slider_track,
             slider_knob: c.slider_knob,
             scrollbar_thumb: c.application_text.with_alpha(60),
@@ -526,12 +520,6 @@ pub struct DockColors {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SelectionColors {
-    pub surface_hover: Color,
-    pub surface_selected: Color,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AvatarColors {
     pub lock_ring: Color,
 }
@@ -544,7 +532,8 @@ pub(crate) struct FloatingForegroundColors {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AppearanceColors {
-    pub selection_colors: SelectionColors,
+    pub row: Feedback,
+    pub current: Color,
     pub avatars: AvatarColors,
     pub floating_foreground: FloatingForegroundColors,
     pub scene: SceneColors,
@@ -552,10 +541,12 @@ pub(crate) struct AppearanceColors {
 
 pub(crate) fn dark_appearance() -> AppearanceColors {
     AppearanceColors {
-        selection_colors: SelectionColors {
-            surface_hover: Color::rgba(255, 255, 255, 6),
-            surface_selected: Color::rgba(255, 255, 255, 3),
+        row: Feedback {
+            rest: Color::TRANSPARENT,
+            hover: Color::rgba(255, 255, 255, 4),
+            press: Color::rgba(255, 255, 255, 7),
         },
+        current: Color::rgba(255, 255, 255, 11),
         avatars: AvatarColors {
             lock_ring: Color::rgba(255, 255, 255, 62),
         },
@@ -574,10 +565,12 @@ pub(crate) fn dark_appearance() -> AppearanceColors {
 
 pub(crate) fn light_appearance() -> AppearanceColors {
     AppearanceColors {
-        selection_colors: SelectionColors {
-            surface_hover: Color::rgba(28, 32, 44, 7),
-            surface_selected: Color::rgba(28, 32, 44, 4),
+        row: Feedback {
+            rest: Color::TRANSPARENT,
+            hover: Color::rgba(28, 32, 44, 14),
+            press: Color::rgba(28, 32, 44, 24),
         },
+        current: Color::rgba(28, 32, 44, 36),
         avatars: AvatarColors {
             lock_ring: Color::rgba(28, 32, 44, 48),
         },
@@ -617,10 +610,7 @@ mod tests {
         let light = Design::light();
 
         assert_eq!(dark.colors.menu_text, Color::rgba(244, 246, 252, 255));
-        assert_eq!(
-            dark.colors.menu_surface_hover,
-            Color::rgba(255, 255, 255, 22)
-        );
+        assert_eq!(dark.interaction.row.hover, Color::rgba(255, 255, 255, 4));
         assert_eq!(light.colors.critical, opaque(light.semantic.danger));
         assert_eq!(light.colors.validation, opaque(light.semantic.success));
         assert_eq!(dark.scene.clear_color, Color::rgba(30, 30, 46, 255));
@@ -686,6 +676,48 @@ mod tests {
                         rgb(cc.text_muted).contrast_ratio(rgb(cc.surface_recessed)) >= min_text,
                         "{name} {scheme:?} {contrast:?} off-switch knob lacks contrast"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn row_feedback_keeps_text_and_keyboard_focus_legible_on_opaque_surfaces() {
+        use tessera_desktop::settings::DesktopPreferences;
+        let composite = |base, tint: Color| rgb(mix_opaque(base, tint, f32::from(tint.a()) / 255.));
+        for name in std::iter::once("default").chain(tessera_theme::PRESETS.iter().map(|p| p.0)) {
+            let theme = tessera_theme::builtin(name).unwrap();
+            for color_scheme in [ColorScheme::Dark, ColorScheme::Light] {
+                for contrast in [Contrast::Normal, Contrast::High] {
+                    let prefs = DesktopPreferences {
+                        color_scheme,
+                        contrast,
+                        ..Default::default()
+                    };
+                    let design = Design::from_theme(&prefs, Some(theme));
+                    let c = SettingsColors::for_design(&design);
+                    let (text, edge) = if c.high_contrast {
+                        (7., 4.5)
+                    } else {
+                        (4.5, 3.)
+                    };
+                    // Pivot shows a muted action label on the current result.
+                    let current = composite(c.card, design.interaction.current);
+                    let page = composite(c.rail, design.interaction.current);
+                    let pressed = composite(c.rail, design.interaction.row.press);
+                    for (fg, bg, min) in [
+                        (c.text, current, text),
+                        (c.text_secondary, current, text),
+                        (c.text, page, text),
+                        (c.text_secondary, pressed, text),
+                        (design.interaction.focus, page, edge),
+                    ] {
+                        let ratio = rgb(fg).contrast_ratio(bg);
+                        assert!(
+                            ratio >= min,
+                            "{name} {color_scheme:?} {contrast:?} {fg:?} on {bg:?}: {ratio} < {min}"
+                        );
+                    }
                 }
             }
         }
@@ -772,10 +804,8 @@ mod tests {
             let design = resolve(&prefs);
             let accent = opaque(override_color);
             assert_eq!(design.colors.application_accent, accent);
-            assert_eq!(
-                design.colors.application_surface_active,
-                accent.with_alpha(if design.is_light() { 44 } else { 56 })
-            );
+            assert_eq!(design.interaction.row, original.interaction.row);
+
             assert_eq!(design.dial_colors().surface, opaque(palette.surface));
             assert_eq!(
                 SettingsColors::for_design(&design).canvas,

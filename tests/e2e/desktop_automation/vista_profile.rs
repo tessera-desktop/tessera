@@ -83,7 +83,7 @@ fn map_clients(
 }
 
 #[test]
-#[ignore = "explicit profile, see docs/dev/guides/verification/vista-pacing.md"]
+#[ignore = "explicit profile, see docs/dev/guides/verification/overview-pacing.md"]
 fn vista_frame_profile() {
     let option = |key: &str, default: usize| {
         std::env::var(key)

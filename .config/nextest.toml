@@ -26,10 +26,6 @@ failure-output = "immediate-final"
 # kills it. Build the default-member siblings once, before any test starts.
 command = "cargo build --locked --bins"
 
-# Opt-in Miracast E2E tests build the optional casting binaries explicitly (ADR-0338).
-[scripts.setup.cast-binaries]
-command = "cargo build --locked -p tessera-cast -p tessera-cast-capture --bins"
-
 # The stdio bridge is also exercised without the native compositor stack.
 [scripts.setup.mcp-binary]
 command = "cargo build --locked -p tessera-mcp --bin tessera-mcp"
@@ -68,11 +64,6 @@ filter = 'package(tessera-tests) and test(/^(command_entry|desktop_automation|di
 platform = "cfg(unix)"
 setup = "workspace-binaries"
 
-[[profile.default.scripts]]
-filter = 'package(tessera-tests) and test(/^cast_networkmanager::/)'
-platform = "cfg(unix)"
-setup = "cast-binaries"
-
 [[profile.ci.scripts]]
 filter = 'package(tessera-tests) and test(/^(mcp_bridge::stdio_discovers|real_wayland_mcp::)/)'
 platform = "cfg(unix)"
@@ -82,11 +73,6 @@ setup = "mcp-binary"
 filter = 'package(tessera-tests) and test(/^(command_entry|desktop_automation|display_mirror|mcp_scopes|presentation|shell_client)::/)'
 platform = "cfg(unix)"
 setup = "workspace-binaries"
-
-[[profile.ci.scripts]]
-filter = 'package(tessera-tests) and test(/^cast_networkmanager::/)'
-platform = "cfg(unix)"
-setup = "cast-binaries"
 
 # CI can use software Vulkan for the full-resolution offscreen workload.
 [[profile.ci.overrides]]

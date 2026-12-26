@@ -1,3 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-hotspot-x="128" data-hotspot-y="128">
-<path d="M58 128a70 70 0 1 0 140 0a70 70 0 1 0 -140 0ZM78 128a50 50 0 1 0 100 0a50 50 0 1 0 -100 0Z" fill="#202630" stroke="#F5F7FA" stroke-width="8" fill-rule="evenodd"/><path d="M128 44L158 65L128 85Z" fill="#202630" stroke="#F5F7FA" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" data-hotspot-x="12" data-hotspot-y="12">
+<circle cx="5.7" cy="12" r="2.6" fill="#5D44D4" stroke="#FFFFFF" stroke-width="1.28"/>
+<circle cx="12" cy="12" r="2.6" fill="#5D44D4" stroke="#FFFFFF" stroke-width="1.28"/>
+<circle cx="18.3" cy="12" r="2.6" fill="#5D44D4" stroke="#FFFFFF" stroke-width="1.28"/>
 </svg>

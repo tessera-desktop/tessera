@@ -9,6 +9,8 @@
 pub mod colors;
 pub mod device;
 pub mod icons;
+pub mod interaction;
+pub use interaction::{CursorShape, Interaction, PointerState};
 pub mod materials;
 pub mod motion;
 pub mod settings;
@@ -19,6 +21,6 @@ pub mod tokens;
 pub use colors::{DialColors, DockColors, ProductColors, SceneColors};
 pub use settings::{PageTint, SettingsColors, SettingsMetrics};
 pub use tokens::{
-    AvatarRole, DefaultPortraitColors, Design, PreviewSelectionStyle, SelectionStyles, SurfaceRole,
-    SurfaceStyle, SurfaceStyles,
+    AvatarRole, DefaultPortraitColors, Design, PreviewSelectionStyle, SurfaceRole, SurfaceStyle,
+    SurfaceStyles,
 };

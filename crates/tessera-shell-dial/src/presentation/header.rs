@@ -368,14 +368,9 @@ impl Dial {
                                     .id_label("dial-session", label)
                                     .show(|f| {
                                         let state = f.response();
-                                        let ink = hud.text.lerp(hud.accent_text, state.hover_t);
-                                        let alpha = (f32::from(ink.a())
-                                            * (1.0 - 0.18 * state.active_t))
-                                            .round()
-                                            as u8;
-                                        f.set_theme(
-                                            themes::hud(&hud).with_fg(ink.with_alpha(alpha)),
-                                        );
+                                        let ink =
+                                            Progress::from(state).ink(hud.text, hud.accent_text);
+                                        f.set_theme(themes::hud(&hud).with_fg(ink));
                                         f.flex(1.0);
                                         f.spacer(0.0);
                                         f.icon(icon, 16.0);

@@ -43,9 +43,6 @@ iif = "iif"
 EIT = "EIT"
 # `iy` is the intersection-y coordinate in the frame damage decomposition.
 iy = "iy"
-# wpa_supplicant's station management entity; quoted verbatim in the Miracast
-# runbook next to other supplicant log keywords.
-SME = "SME"
 # Linux /proc/<pid>/status capability field (`CapInh`, `Cap(Inh|Prm|Eff|Amb)`).
 Inh = "Inh"
 # GPU shader level-of-detail parameter (`lod`).
@@ -55,7 +52,7 @@ lod = "lod"
 extend-exclude = [
     "Cargo.lock",
     "crates/tessera-assets/assets/cursors/**",
-    "crates/tessera-shell/assets/icons/**",
+    "crates/tessera-shell-catalog/assets/icons/**",
     "crates/tessera-wallpaper/assets/**",
     "tests/fixtures/wallpapers/**",
     ".git/**",

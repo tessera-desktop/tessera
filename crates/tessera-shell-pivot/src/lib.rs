@@ -366,22 +366,15 @@ impl Chrome for Pivot {
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
     ) -> Option<CursorShape> {
-        let panel = self.current_panel(display);
-        if !contains(panel, x, y) {
-            return Some(CursorShape::Default);
-        }
-        if y < panel.y + rendering::SEARCH_HEIGHT {
-            if !self.state.query().is_empty() && contains(rendering::clear_button_rect(panel), x, y)
-            {
-                Some(CursorShape::Pointer)
-            } else {
-                Some(CursorShape::Text)
-            }
-        } else if !self.state.items.is_empty() {
-            Some(CursorShape::Pointer)
+        let field = rendering::search_field_rect(
+            self.current_panel(display),
+            !self.state.query().is_empty(),
+        );
+        Some(if self.state.is_open() && contains(field, x, y) {
+            CursorShape::Text
         } else {
-            Some(CursorShape::Default)
-        }
+            CursorShape::Default
+        })
     }
 
     fn modal_active(&self) -> bool {
@@ -1076,7 +1069,6 @@ mod tests {
         let display = input.display_size();
         shell.prepare_frame(input);
         {
-            let raw_canvas = canvas.as_raw() as *mut std::ffi::c_void;
             let pass = canvas
                 .begin_session(
                     (),
@@ -1086,11 +1078,12 @@ mod tests {
                     },
                 )
                 .unwrap();
-            unsafe { shell.submit(raw_canvas) }.unwrap();
+            // SAFETY: this CPU pass stays open through submission.
+            unsafe { shell.submit(pass.as_raw().cast()) }.unwrap();
             pass.end().unwrap();
         }
-        let (_, _, stride, pixels) = canvas.read_pixels().unwrap();
-        let stride = stride as usize;
+        let pixels = canvas.pixels().unwrap();
+        let stride = display.0 as usize * 4;
         let panel_top = rendering::top(display) as usize;
         let search_bottom = (rendering::top(display) + rendering::SEARCH_HEIGHT) as usize;
         (
@@ -1167,6 +1160,36 @@ mod tests {
             before, after,
             "scrolling the list must never paint selection pill or row pixels into the search bar"
         );
+    }
+
+    #[test]
+    fn only_editable_search_content_uses_the_text_cursor() {
+        let mut pivot = Pivot::new();
+        pivot.update_app_catalog(&AppCatalog {
+            apps: vec![make_app("code.desktop", "Code", &[])],
+            ..Default::default()
+        });
+        pivot.open();
+        pivot.key_char(
+            &key('c' as u32, Some('c'), Mods::NONE),
+            &mut ChromeEvents::default(),
+        );
+        pivot.state.refresh();
+        assert!(!pivot.state.items.is_empty());
+        let display = (800., 600.);
+        let panel = pivot.current_panel(display);
+        let ws = WorkspaceSnapshot { outputs: vec![] };
+        let shape = |x, y| pivot.cursor_shape_at(x, y, display, &[], &ws);
+        let clear = rendering::clear_button_rect(panel);
+        let y = panel.y + rendering::SEARCH_HEIGHT / 2.;
+        assert_eq!(shape(panel.x + 60., y), Some(CursorShape::Text));
+        assert_eq!(shape(panel.x + 24., y), Some(CursorShape::Default));
+        assert_eq!(shape(clear.x + clear.w / 2., y), Some(CursorShape::Default));
+        assert_eq!(
+            shape(panel.x + 60., rendering::list_origin_y(panel) + 10.),
+            Some(CursorShape::Default)
+        );
+        assert_eq!(shape(0., 0.), Some(CursorShape::Default));
     }
 
     #[test]

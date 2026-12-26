@@ -12,28 +12,29 @@
 
 /// XDG cursor file names for a `wp_cursor_shape_device_v1` shape, in preference
 /// order: the protocol/CSS name first, then the legacy X11 aliases that real
-/// themes ship.
+/// themes ship. Generic arrow fallbacks belong to the theme resolver. Listing
+/// them as aliases would hide a parent's more specific operation cursor.
 ///
 /// The first name the theme actually provides wins, so a theme that only carries
 /// `left_ptr` still paints `default`.
 pub fn xdg_names(shape: u32) -> &'static [&'static str] {
     match shape {
         1 => &["default", "left_ptr", "arrow"],
-        2 => &["context-menu", "left_ptr"],
-        3 => &["help", "question_arrow", "left_ptr_help", "left_ptr"],
-        4 => &["pointer", "hand2", "pointing_hand", "left_ptr"],
+        2 => &["context-menu"],
+        3 => &["help", "question_arrow", "left_ptr_help"],
+        4 => &["pointer", "hand2", "pointing_hand"],
         5 => &["progress", "left_ptr_watch", "watch"],
-        6 => &["wait", "watch", "left_ptr"],
+        6 => &["wait", "watch"],
         7 => &["cell", "crosshair"],
         8 => &["crosshair", "cross"],
         9 => &["text", "xterm", "ibeam"],
         10 => &["vertical-text", "xterm"],
-        11 => &["alias", "dnd-link", "left_ptr"],
-        12 => &["copy", "dnd-copy", "left_ptr"],
+        11 => &["alias", "dnd-link"],
+        12 => &["copy", "dnd-copy"],
         13 => &["move", "dnd-move", "fleur", "all-scroll"],
         14 => &["no-drop", "not-allowed"],
         15 => &["not-allowed", "forbidden", "crossed_circle"],
-        16 => &["grab", "hand1", "openhand", "left_ptr"],
+        16 => &["grab", "hand1", "openhand"],
         17 => &["grabbing", "closedhand", "hand1"],
         18 => &["e-resize", "right_side", "sb_h_double_arrow"],
         19 => &["n-resize", "top_side", "sb_v_double_arrow"],
@@ -69,6 +70,13 @@ mod tests {
     fn every_protocol_shape_resolves_to_at_least_one_name() {
         for shape in 1..=36 {
             assert!(!xdg_names(shape).is_empty(), "shape {shape}");
+        }
+    }
+
+    #[test]
+    fn generic_arrows_are_only_aliases_for_the_default_shape() {
+        for shape in 2..=36 {
+            assert!(!xdg_names(shape).contains(&"left_ptr"), "shape {shape}");
         }
     }
 

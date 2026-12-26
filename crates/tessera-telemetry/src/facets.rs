@@ -13,8 +13,11 @@ impl Facet {
     /// Wayland client commits, staged DMA-BUF acquire-fence hold times, and callbacks.
     pub const APP_FRAME: u32 = 1 << 2;
 
+    /// Scene, target repaint and presentation outcome per damage assessment.
+    pub const RENDER: u32 = 1 << 3;
+
     /// Union of all defined facet bits.
-    pub const ALL: u32 = Self::PACING | Self::SCANOUT | Self::APP_FRAME;
+    pub const ALL: u32 = Self::PACING | Self::SCANOUT | Self::APP_FRAME | Self::RENDER;
 }
 
 /// Intent-first diagnostic profiles for human-friendly CLI invocations.
@@ -27,6 +30,8 @@ pub enum DiagnosticProfile {
     DirectScanout,
     /// Frame scheduler & vblank pacing diagnosis (`pacing | scanout`).
     Pacing,
+    /// Render correctness and per-image repaint history.
+    Render,
     /// All active telemetry facets (`all`).
     Full,
 }
@@ -38,6 +43,7 @@ impl DiagnosticProfile {
             "stutter" | "freeze" | "default" => Some(Self::Stutter),
             "direct-scanout" | "scanout" | "fullscreen" => Some(Self::DirectScanout),
             "pacing" | "vblank" => Some(Self::Pacing),
+            "render" => Some(Self::Render),
             "full" | "all" => Some(Self::Full),
             _ => None,
         }
@@ -50,6 +56,7 @@ impl DiagnosticProfile {
             Self::Stutter => "stutter",
             Self::DirectScanout => "direct-scanout",
             Self::Pacing => "pacing",
+            Self::Render => "render",
             Self::Full => "full",
         }
     }
@@ -62,6 +69,7 @@ impl DiagnosticProfile {
                 Facet::PACING | Facet::SCANOUT | Facet::APP_FRAME
             }
             Self::Pacing => Facet::PACING | Facet::SCANOUT,
+            Self::Render => Facet::RENDER | Facet::SCANOUT,
             Self::Full => Facet::ALL,
         }
     }
@@ -75,10 +83,11 @@ pub fn parse_facets_csv(raw: &str) -> Result<u32, String> {
             "pacing" => mask |= Facet::PACING,
             "scanout" => mask |= Facet::SCANOUT,
             "app_frame" | "app-frame" | "app" => mask |= Facet::APP_FRAME,
+            "render" => mask |= Facet::RENDER,
             "all" => mask |= Facet::ALL,
             other => {
                 return Err(format!(
-                    "unknown facet '{other}' (expected pacing, scanout, app_frame, or all)"
+                    "unknown facet '{other}' (expected pacing, scanout, app_frame, render, or all)"
                 ));
             }
         }
@@ -101,6 +110,9 @@ pub fn format_facets(mask: u32) -> String {
     }
     if mask & Facet::APP_FRAME != 0 {
         names.push("app_frame");
+    }
+    if mask & Facet::RENDER != 0 {
+        names.push("render");
     }
     if names.is_empty() {
         "none".into()

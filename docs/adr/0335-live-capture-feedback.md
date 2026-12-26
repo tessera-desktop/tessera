@@ -1,16 +1,16 @@
 ---
 id: ADR-0335
 title: "One live encoder contract and measured sender latency"
-status: accepted
+status: superseded
 date: 2026-12-20
 scope: [media/cast]
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0335. One live encoder contract and measured sender latency
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-12-20
 - Amends: [ADR-0333](0333-live-miracast-output-control.md)
 
@@ -66,6 +66,6 @@ The budget is a scheduling policy. Local enqueue, RTP timestamps and
 RTCP reception cannot establish actual display latency. Keep packet
 dependencies intact during pressure. No second encoded FIFO or inferred
 receiver presentation credits are needed. The hardware harness in the
-[runbook](../dev/guides/runbooks/miracast.md) alternates GBM and mapped input
+[runbook](0353-archive-miracast.md#archive) alternates GBM and mapped input
 and decodes each transition. Virtual-time policy tests cover missing,
 duplicate and wrapped reports, independent sessions and recovery.

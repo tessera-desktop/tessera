@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0334. In-place demand changes for capture streams
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — Miracast-specific provisions are historical.
 - Date: 2026-12-20
 - Amends: [ADR-0333](0333-live-miracast-output-control.md)
 

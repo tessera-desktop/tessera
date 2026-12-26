@@ -19,7 +19,7 @@ fi
 # profile environment (PATH, locale, proxies) reaches the systemd user
 # manager below.
 if [ -n "${SHELL:-}" ] &&
-    grep -qx "$SHELL" /etc/shells &&
+    grep -Fqx -- "$SHELL" /etc/shells &&
     ! (echo "$SHELL" | grep -q "false") &&
     ! (echo "$SHELL" | grep -q "nologin"); then
     if [ "${1:-}" != '-l' ]; then
@@ -41,8 +41,8 @@ if hash systemctl >/dev/null 2>&1; then
         exit 1
     fi
 
-    # Reset failed state of all user units.
-    systemctl --user reset-failed
+    # Retry the compositor without clearing unrelated unit failures.
+    systemctl --user reset-failed tessera.service
 
     # Import the login manager environment. systemd >= 256 deprecates
     # `import-environment` without an explicit variable list, so enumerate the
@@ -68,13 +68,16 @@ if hash systemctl >/dev/null 2>&1; then
     fi
 
     # Start tessera and wait for it to terminate.
-    systemctl --user --wait start tessera.service
+    status=0
+    systemctl --user --wait start tessera.service || status=$?
 
     # Force stop of graphical-session.target.
     systemctl --user start --job-mode=replace-irreversibly tessera-shutdown.target
 
     # Unset environment that we've set.
     systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+    exit "$status"
 else
-    echo "No systemd detected, please start tessera directly."
+    echo "No systemd detected, please start tessera directly." >&2
+    exit 1
 fi

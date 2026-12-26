@@ -1,39 +1,28 @@
-[Verification Index](index.md) > [Manual Verification Playbook](manual-verification.md) > Network and Casting Hardware Acceptance
+[Verification Index](index.md) > [Manual Verification Playbook](manual-verification.md) > Network Hardware Acceptance
 
 ---
 
-# Network and Casting Hardware Acceptance
+# Network Hardware Acceptance
 
 This is the Layer 4 acceptance gate for the station-network service
 (`tessera-networkd`,
-[ADR-0242](../../../adr/0242-networkmanager-owns-station-networking-behind-a-neutral-service.md))
-and the Miracast caster. It complements the automated fake-daemon suites:
-those prove protocol and policy, this gate proves the host's real
-Kestrel/NetworkManager and radio. Sink quirks and diagnostics live in the
-[Miracast Operational Runbook](../runbooks/miracast.md).
+[ADR-0242](../../../adr/0242-networkmanager-owns-station-networking-behind-a-neutral-service.md)). It complements the automated fake-daemon suites with checks on a
+real radio and a running Kestrel or NetworkManager service.
 
 ## 1. Automated live checks
 
-These are [live tests](../../standards/testing.md#5-live-tests): `#[ignore]`d
-because they require a live service. They never connect, disconnect, or form a
-P2P group.
+Run the [live test](../../standards/testing.md#5-live-tests) for the active
+provider. The Kestrel test reads a snapshot. The NetworkManager test also
+subscribes over the daemon socket and requests a Wi-Fi scan. Neither test
+edits saved profiles.
 
 ```bash
-cargo build --locked -p tessera-network-system --bins
-cargo nextest run -p tessera-network-system --run-ignored only \
-  -E 'test(live_)' --no-capture
-
-# Optional Miracast P2P live checks (ADR-0338; requires VA-API/FFmpeg dev headers):
-cargo build --locked -p tessera-cast --bins
-cargo nextest run -p tessera-tests --features miracast --run-ignored only \
-  -E 'test(live_)' --no-capture
-./target/debug/tessera-cast probe
+cargo nextest run --locked -p tessera-network-system --run-ignored only \
+  -E 'test(live_kestrel_backend_reads_real_snapshot)'
+# On a NetworkManager host
+cargo nextest run --locked -p tessera-network-system --run-ignored only \
+  -E 'test(live_networkmanager_service_publishes_a_real_snapshot)'
 ```
-
-`tessera-network-system`'s live test opens the real NetworkManager backend,
-subscribes over the service socket, asserts an available snapshot with a
-Wi-Fi radio, and sends a real `ScanWifi`. The `tessera-tests` live test opens
-the selected P2P authority and runs `StartFind`/`Peers`/`StopFind`.
 
 The real-hardware test caught a `Settings.ListConnections` object-path bug that
 the fake API had masked; keep this gate in the release checklist.
@@ -67,25 +56,8 @@ cargo nextest run -p tessera-network-system --run-ignored only \
 - [ ] Unplug/replug a USB Wi-Fi adapter; verify the service adopts the new
       device path without a session restart.
 
-## 3. Casting group formation (real sink)
+## 3. Release rule
 
-- [ ] On a Kestrel host, use `probe` and `discover`, form a
-      group with the reference TV, complete RTSP M1–M6/SETUP/PLAY, and tear
-      down cleanly.
-- [ ] On NetworkManager + wpa_supplicant: `probe` reports `wifi-p2p device
-      ready`, `discover` lists the TV, `cast` forms the volatile profile and
-      streams.
-- [ ] During an active group, send `SIGINT` and `SIGTERM` to the CLI and to
-      `tessera-castd`; verify `DeactivateConnection` and no residual
-      `"Tessera cast"` profile/group.
-- [ ] Record the TV model, firmware, and host state with the result; record
-      any new sink quirk in the
-      [Miracast Operational Runbook](../runbooks/miracast.md).
-
-## 4. Release rule
-
-A release that changes `tessera-network*`, the cast radio, or the WPA/WFD
-mapping is not production-ready until sections 1 and 2 pass on the target
-distribution, and section 3 passes when Miracast is advertised. Record the
-date, host, distribution, Kestrel/NetworkManager versions, and TV model in the
+For changes to `tessera-network*`, complete sections 1 and 2 on the target
+distribution. Record the date, host, distribution and provider version in the
 [Support Matrix](support-matrix.md).

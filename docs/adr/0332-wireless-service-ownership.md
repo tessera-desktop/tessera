@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0332. Kestrel and NetworkManager own wireless operations
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — Miracast-specific provisions are historical.
 - Date: 2026-12-19
 - Amends: [ADR-0162](0162-wireless-network-subsystem-and-iwd-bridge.md), [ADR-0190](0190-wireless-backends-are-selected-and-capability-declared.md), [ADR-0191](0191-casting-p2p-belongs-to-the-system-wifi-authority.md), [ADR-0192](0192-first-party-miracast-caster.md), [ADR-0242](0242-networkmanager-owns-station-networking-behind-a-neutral-service.md)
 

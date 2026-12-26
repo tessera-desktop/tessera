@@ -3,7 +3,7 @@
 //! Discover system `librsvg-2.0` + `cairo` and generate embedded cursor tables.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -19,31 +19,10 @@ fn main() {
     generate_embedded_cursors();
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    println!("cargo:rerun-if-changed={}", dir.display());
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_files(root, &path, out);
-        } else if path.is_file() {
-            println!("cargo:rerun-if-changed={}", path.display());
-            if let Ok(rel) = path.strip_prefix(root) {
-                let rel_str = rel.to_string_lossy().replace('\\', "/");
-                out.push((rel_str, path));
-            }
-        }
-    }
-}
-
 fn generate_embedded_cursors() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let cursors_root = manifest_dir.join("assets/cursors");
-    if cursors_root.is_dir() {
-        println!("cargo:rerun-if-changed={}", cursors_root.display());
-    }
+    println!("cargo:rerun-if-changed={}", cursors_root.display());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
 
     let themes = [
@@ -51,29 +30,40 @@ fn generate_embedded_cursors() {
         ("USER_DARK", "tessera-user-dark"),
         ("AI_LIGHT", "tessera-ai-light"),
         ("AI_DARK", "tessera-ai-dark"),
-        ("AI_ACTIONS", "agent-actions"),
     ];
 
     let mut code = String::new();
     for (const_name, dir_name) in themes {
         let theme_root = cursors_root.join(dir_name);
-        let mut files = Vec::new();
-        collect_files(&theme_root, &theme_root, &mut files);
-        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut files = vec![String::from("index.theme")];
+        let sprites = theme_root.join("cursors");
+        for entry in
+            std::fs::read_dir(&sprites).unwrap_or_else(|e| panic!("{}: {e}", sprites.display()))
+        {
+            let entry = entry.expect("read cursor entry");
+            let name = entry.file_name().into_string().expect("UTF-8 cursor name");
+            assert!(
+                name.ends_with(".svg"),
+                "expected SVG in {dir_name}/cursors, found {name}"
+            );
+            files.push(format!("cursors/{name}"));
+        }
+        files.sort_unstable();
+        assert!(
+            files.iter().any(|name| name == "cursors/default.svg"),
+            "missing default cursor in {dir_name}"
+        );
 
-        let _ = writeln!(
+        writeln!(
             code,
             "pub static {const_name}: EmbeddedDir = EmbeddedDir(&["
-        );
-        for (rel, abs) in files {
-            let abs_canonical = abs.canonicalize().unwrap_or(abs);
-            let _ = writeln!(
-                code,
-                "    ({rel:?}, include_bytes!({:?})),",
-                abs_canonical.to_string_lossy()
-            );
+        )
+        .unwrap();
+        for rel in files {
+            let path = theme_root.join(&rel);
+            writeln!(code, "    ({rel:?}, include_bytes!({path:?})),").unwrap();
         }
-        let _ = writeln!(code, "]);");
+        writeln!(code, "]);").unwrap();
     }
 
     std::fs::write(out_dir.join("embedded_cursors.rs"), code).expect("write embedded_cursors.rs");

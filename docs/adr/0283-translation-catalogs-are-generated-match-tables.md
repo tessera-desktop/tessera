@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0283. Translation Catalogs Are Generated Match Tables, Not a Derived Runtime Catalog
 
 - Status: Accepted
+- Note (2026-12-26): Omit the archived `tessera-cast` package from historical build commands. See [ADR-0353](0353-archive-miracast.md).
 - Date: 2026-12-05
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0164](0164-universal-domain-pruning-and-primitives-canonization.md), [ADR-0206](0206-pure-compositor-dependency-hygiene-and-build-parallelism.md)

@@ -126,7 +126,23 @@ fn selector_captures_input_with_a_visible_live_cursor() {
     assert!(s.captures_pointer(0.0, 0.0, (100.0, 100.0), &[], &workspaces));
     assert_eq!(
         s.cursor_shape_at(0.0, 0.0, (100.0, 100.0), &[], &workspaces),
-        Some(CursorShape::Default)
+        Some(CursorShape::Crosshair)
+    );
+    s.update_pointer(Point { x: 5., y: 5. }, true, false);
+    s.update_pointer(Point { x: 60., y: 60. }, false, true);
+    assert_eq!(
+        s.cursor_shape_at(60., 60., (100., 100.), &[], &workspaces),
+        Some(CursorShape::Crosshair)
+    );
+    s.reset();
+    assert_eq!(
+        s.cursor_shape_at(60., 60., (100., 100.), &[], &workspaces),
+        None
+    );
+    s.start_pick(PickerMode::Pixel);
+    assert_eq!(
+        s.cursor_shape_at(60., 60., (100., 100.), &[], &workspaces),
+        Some(CursorShape::Crosshair)
     );
 }
 

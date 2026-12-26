@@ -12,59 +12,6 @@ fn minimal_valid_config_loads() {
 }
 
 #[test]
-fn cast_defaults_and_validation() {
-    let defaults = Config::parse("schema_version = 2\n").unwrap();
-    assert_eq!(defaults.cast, CastConfig::default());
-    assert_eq!(defaults.cast.video_formats, DEFAULT_CAST_VIDEO_FORMATS);
-    assert_eq!(defaults.cast.opening, CastOpening::Source);
-    assert!(!defaults.cast.audio, "audio capture is opt-in");
-    assert_eq!(defaults.cast.audio_source, CastAudioSource::System);
-    assert_eq!(defaults.cast.audio_bitrate_kbps, 128);
-    assert_eq!(defaults.cast.control_port, 7236);
-
-    let configured = Config::parse(
-        "schema_version = 2\n\
-         [cast]\n\
-         video_formats = \"00 00 02 10\"\n\
-         source = \"pattern\"\n\
-         opening = \"source\"\n\
-         audio = true\n\
-         audio_source = \"microphone\"\n\
-         audio_bitrate_kbps = 192\n\
-         fps = 60\n\
-         control_port = 7236\n\
-         rtp_port = 19000\n\
-         settle_seconds = 2\n\
-         session_timeout_seconds = 30\n",
-    )
-    .unwrap();
-    assert_eq!(configured.cast.source, CastSource::Pattern);
-    assert_eq!(configured.cast.opening, CastOpening::Source);
-    assert!(configured.cast.audio);
-    assert_eq!(configured.cast.audio_source, CastAudioSource::Microphone);
-    assert_eq!(configured.cast.audio_bitrate_kbps, 192);
-    assert_eq!(configured.cast.fps, 60);
-    assert_eq!(configured.cast.video_formats, "00 00 02 10");
-
-    for body in [
-        "fps = 0",
-        "fps = 121",
-        "audio_bitrate_kbps = 31",
-        "audio_bitrate_kbps = 513",
-        "control_port = 80",
-        "rtp_port = 0",
-        "settle_seconds = 61",
-        "session_timeout_seconds = 0",
-        "video_formats = \"00\\n01\"",
-    ] {
-        assert!(
-            Config::parse(&format!("schema_version = 2\n[cast]\n{body}\n")).is_err(),
-            "invalid cast policy was accepted: {body}"
-        );
-    }
-}
-
-#[test]
 fn network_backend_defaults_to_auto_and_accepts_explicit_choices() {
     use tessera_network::BackendChoice;
 
@@ -2660,46 +2607,20 @@ fn sound_edit_round_trips_every_gate_and_invalid_gain_never_commits() {
 }
 
 #[test]
-fn cast_video_edit_is_atomic_scoped_and_round_trips_device_keys() {
-    use tessera_desktop::cast::{CastPreferences, Priority, Timing, VideoPolicy};
-    let path = temp_config_path("cast-video");
-    let mut preferences = CastPreferences::default();
-    let id = "00:11:22:33:44:55";
-    preferences.devices.insert(
-        id.into(),
-        VideoPolicy {
-            priority: Priority::Motion,
-            timing: Some(Timing {
-                width: 1280,
-                height: 720,
-                fps: 60,
-            }),
-            peak_mbps: Some(5),
-        },
-    );
-    let store = ConfigStore::new(&path);
-    for input in ["", "[cast]\naudio = true\n", "cast = { audio = true }\n"] {
-        std::fs::write(&path, format!("schema_version = 2\n# preserved\n{input}")).unwrap();
-        store
-            .apply(ConfigEdit::SetCastVideo {
-                preferences: preferences.clone(),
+fn archived_cast_tables_survive_unrelated_edits_without_enabling_casting() {
+    let path = temp_config_path("archived-cast");
+    for legacy in [
+        "cast = { audio = true }",
+        "[cast]\nfps = 60\n[cast.video]\n# old receiver policy\npeak_mbps = 5",
+    ] {
+        std::fs::write(&path, format!("schema_version = 2\n{legacy}\n")).unwrap();
+        ConfigStore::new(&path)
+            .apply(ConfigEdit::SetSounds {
+                settings: Default::default(),
             })
             .unwrap();
-        let config = load(&path).unwrap().unwrap();
-        assert_eq!(config.cast.video, preferences);
-        assert_eq!(config.cast.audio, !input.is_empty());
-        let before = std::fs::read_to_string(&path).unwrap();
-        assert!(before.contains("# preserved"));
-        let mut invalid = preferences.clone();
-        invalid.default.peak_mbps = Some(0);
-        assert!(
-            store
-                .apply(ConfigEdit::SetCastVideo {
-                    preferences: invalid
-                })
-                .is_err()
-        );
-        assert_eq!(before, std::fs::read_to_string(&path).unwrap());
+        assert!(std::fs::read_to_string(&path).unwrap().contains(legacy));
     }
+    assert!(Config::parse("schema_version = 2\n[casts]\n").is_err());
     std::fs::remove_file(path).unwrap();
 }

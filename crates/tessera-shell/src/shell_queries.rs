@@ -1,5 +1,25 @@
 use super::*;
 
+/// Round outwards so a fractional clip change covers both edge pixels.
+pub(super) fn push_damage(regions: &mut Vec<tessera_primitives::Rect>, rect: optics_ui::Rect) {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let x0 = rect.x.floor();
+    let y0 = rect.y.floor();
+    let x1 = (rect.x + rect.w).ceil();
+    let y1 = (rect.y + rect.h).ceil();
+    let rect = tessera_primitives::Rect::new(
+        x0 as i32,
+        y0 as i32,
+        (x1 - x0).max(0.0) as i32,
+        (y1 - y0).max(0.0) as i32,
+    );
+    if !rect.is_empty() {
+        regions.push(rect);
+    }
+}
+
 impl Shell {
     /// Whether any registered component currently captures keyboard input.
     pub fn captures_keyboard(&self) -> bool {
@@ -70,19 +90,7 @@ impl Shell {
             for rect in
                 component.pointer_damage_regions(x, y, display, &self.windows, &self.workspaces)?
             {
-                let x0 = rect.x.floor();
-                let y0 = rect.y.floor();
-                let x1 = (rect.x + rect.w).ceil();
-                let y1 = (rect.y + rect.h).ceil();
-                let rect = tessera_primitives::Rect::new(
-                    x0 as i32,
-                    y0 as i32,
-                    (x1 - x0).max(0.0) as i32,
-                    (y1 - y0).max(0.0) as i32,
-                );
-                if !rect.is_empty() {
-                    regions.push(rect);
-                }
+                push_damage(&mut regions, rect);
             }
         }
         Some(regions)
@@ -104,17 +112,13 @@ impl Shell {
             .map(|component| {
                 component
                     .cursor_shape_at(x, y, display, &self.windows, &self.workspaces)
-                    .or_else(|| {
-                        self.cursor_hint()
-                            .filter(|shape| *shape != CursorShape::Pointer)
-                    })
-                    .unwrap_or(CursorShape::Default)
+                    .unwrap_or_else(|| self.cursor_hint())
             })
     }
 
-    /// Semantic cursor shape requested by the UI framework on the last frame, if any.
-    pub fn cursor_hint(&self) -> Option<CursorShape> {
-        CursorShape::from_hint(self.ui.cursor_hint())
+    /// Semantic cursor shape requested by the last UI frame.
+    pub fn cursor_hint(&self) -> CursorShape {
+        self.ui.cursor_hint().into()
     }
 
     /// Replace the host application catalog and push it to every registered
@@ -242,34 +246,14 @@ impl Shell {
             .filter(|component| include(component.as_ref()))
         {
             for rect in footprint(component.as_ref())? {
-                let x0 = rect.x.floor();
-                let y0 = rect.y.floor();
-                let x1 = (rect.x + rect.w).ceil();
-                let y1 = (rect.y + rect.h).ceil();
-                let rect = tessera_primitives::Rect::new(
-                    x0 as i32,
-                    y0 as i32,
-                    (x1 - x0).max(0.0) as i32,
-                    (y1 - y0).max(0.0) as i32,
-                );
-                if !rect.is_empty() {
-                    regions.push(rect);
-                }
+                push_damage(&mut regions, rect);
             }
         }
         if self.pending_scene.is_some() {
             let mut buffer = [optics_ui::Rect::default(); UI_DAMAGE_CAPACITY];
             let count = self.ui.damage_rects(&mut buffer);
             for damage in buffer.iter().take(count) {
-                let rect = tessera_primitives::Rect::new(
-                    damage.x as i32,
-                    damage.y as i32,
-                    damage.w as i32,
-                    damage.h as i32,
-                );
-                if !rect.is_empty() {
-                    regions.push(rect);
-                }
+                push_damage(&mut regions, *damage);
             }
         }
         Some(regions)

@@ -42,8 +42,9 @@ loupe frames a reading, so it keeps a rounded body.
 | `card_surface` | white, alpha 14 | Card and tile fill on panels and the Dock |
 | `shadow_ink` | black, alpha 255 | Analytic elevation shadow beneath a floating body |
 | `radii.panel_lg` | 18 px | Shared outer radius for Dock, Dial, Pivot, preview, and Reel panels |
-| `selection.hover_tint` | white, alpha 6 | Immediate pointer feedback inside a body |
-| `selection.selected_tint` | white, alpha 3 | Selected-content wash inside the parent body |
+| `interaction.row.tint(PointerState::Hover)` | white, alpha 4 | Immediate pointer feedback inside a body |
+| `interaction.row.tint(PointerState::Press)` | white, alpha 7 | Acknowledgement on press |
+| `interaction.current` | white, alpha 11 | Current item inside the parent body |
 | `preview.inactive_content_brightness` | 0.74 | Opaque brightness for nonfocused preview siblings |
 | `preview.focused` | scale 1.0, lift 0 px | Stationary focus inside an anchored preview panel |
 | `preview.staged` | scale 1.06, lift 7 px | Restrained foreground staging in Reel |
@@ -111,14 +112,49 @@ The current role-to-component mapping:
 
 ## Interaction hierarchy
 
-Choices use one shared progression across components:
+A [default arrow](foundations/cursors.md#pointer-behavior) stays still in
+shape while feedback appears at the target. Keep the hit box, label position
+and geometry stable. Use one neutral fill per row and leave the current row
+identifiable when the pointer moves elsewhere.
 
-| State | Treatment |
-|-------|-----------|
-| Rest | No indicator; content and the parent body carry the hierarchy |
-| Hover | Neutral alpha-6 foreground wash, no outline and no new body |
-| Selected | Neutral alpha-3 wash on the parent body; nonfocused preview content stays opaque at 74% brightness |
-| Semantic accent | Reserved for meaning such as a primary action, status, warning, or application identity; never used only to mark the current structural choice |
+| State | Dark alpha | Light alpha | Meaning |
+|-------|------------|-------------|---------|
+| Rest | 0 | 0 | The row shows its parent surface |
+| Hover | 4 | 14 | The pointer can act here |
+| Press | 7 | 24 | The control received input |
+| Current | 11 | 36 | Pivot's Enter target, the active menu item or the current Settings page |
+| Keyboard focus | Separate indicator | Separate indicator | A ring, caret or active row marks the next keyboard target |
+
+These are 8-bit alpha values for white in dark mode and dark ink in light
+mode. Linear-light blending makes a small white overlay particularly visible
+on dark surfaces. [ADR-0351](../../adr/0351-shared-interaction-policy.md)
+assigns feedback to `Design.interaction`. Each component supplies the
+target and its semantic state.
+
+| Target | How to apply the policy |
+|--------|-------------------------|
+| Optics row | Use `row_style(current)` on the pressable and paint `interaction.current` once when selected. The adapter compensates for the Optics hover multiplier. |
+| Hand-drawn row | Use `row_overlay(frame, id, current, state)` with a stable scoped ID. Paint the current indicator separately. |
+| Solid action | Use `SettingsColors::button_style` or the shared modal button renderer. Both draw the same neutral or primary tones. |
+| Inline action | Use `icon_style()` and read `interaction::Progress::from(f.response())` before building children. Change the foreground inside the original hit area. |
+| Text input | Use `field_style()` for Optics fields and `interaction.focus` for a manual focus indicator. |
+| Standalone switch | Use `SettingsColors::switch_style()`. The native knob and track show the state. Suppress the rectangular row wash outside the pill. |
+
+- When the pointer crosses the current row, keep its existing fill. In Pivot
+  the return hint follows keyboard navigation. In Settings the current page
+  keeps its heavier label while another row can receive a keyboard ring.
+- A menu follows the pointer when it moves the active command, so the active
+  row gets the current fill. Only one command in that menu is the Enter target.
+- Solid buttons use the theme's opaque control tones. Inline actions may
+  change only the glyph. Reserve accent for primary actions, meaningful
+  on/off states and keyboard indicators. Disabled controls stay still.
+- Check both schemes with the pointer on a different row from the current
+  one, then on the same row. Check keyboard traversal, high contrast and
+  reduced motion. Verify translucent surfaces over varied backdrops.
+
+Run `cargo run --locked -p xtask -- check-boundaries` for source checks and
+`cargo test --locked -p tessera-tests --test interaction` for rendered rows.
+The latter compares the local resting surface with the pixels after input.
 
 The Dock live-preview panel and Reel use this exact contract,
 including the shared control and panel radii. Client pixels, subsurfaces, and

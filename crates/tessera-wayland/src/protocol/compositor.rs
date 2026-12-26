@@ -890,6 +890,7 @@ pub(crate) unsafe extern "C" fn surface_commit(
         // later commit.
         if !(*rec).xdg_surface.is_null() && !(*rec).xdg_configured {
             if !(*rec).xdg_toplevel.is_null() {
+                extensions::send_decoration_mode(rec);
                 if (*rec).window.state.maximized || (*rec).window.state.fullscreen {
                     reconfigure_with_state(rec);
                 } else {
@@ -897,15 +898,11 @@ pub(crate) unsafe extern "C" fn surface_commit(
                     if let Some(size) = initial_size {
                         (*rec).window.size = size;
                     }
-                    let mut states = ffi::wl_array::empty();
-                    ffi::wl_resource_post_event(
-                        (*rec).xdg_toplevel,
-                        ffi::XDG_TOPLEVEL_CONFIGURE,
-                        initial_size.map(|size| size.w).unwrap_or(0),
-                        initial_size.map(|size| size.h).unwrap_or(0),
-                        &mut states as *mut ffi::wl_array,
+                    reconfigure_with_size(
+                        rec,
+                        initial_size.map_or(0, |size| size.w),
+                        initial_size.map_or(0, |size| size.h),
                     );
-                    send_xdg_surface_configure(rec);
                 }
             } else {
                 send_xdg_surface_configure(rec);

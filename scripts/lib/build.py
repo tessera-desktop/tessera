@@ -12,8 +12,6 @@ import tempfile
 from . import optics
 
 # Cargo package names and their installed session executables.
-# Optional Miracast binaries (`tessera-cast`, `tessera-cast-capture`) are
-# excluded from default session builds (ADR-0338).
 PACKAGES = {
     "tessera": "tessera",
     "tessera-idle": "tessera-idle",
@@ -134,14 +132,19 @@ def session_dir(profile, no_build):
     return binaries
 
 
-def verify_binaries(binaries, local):
+def verify_binaries(binaries, local, *, require_stripped=False):
     libraries = set()
     pending = [binaries / name for name in BINARIES]
+    flags = ["-d", "--wide"]
+    if require_stripped:
+        flags.append("-S")
     while pending:
         binary = pending.pop()
         if not binary.is_file() or (binary.parent == binaries and not os.access(binary, os.X_OK)):
             raise ValueError(f"missing {binary}, run the launcher with --build-only first")
-        section = optics.run("readelf", "-d", "--wide", binary, capture=True)
+        section = optics.run("readelf", *flags, binary, capture=True)
+        if require_stripped and re.search(r"\s\.symtab\s", section):
+            raise ValueError(f"{binary} retains a symbol table, expected a stripped release")
         needed = re.findall(r"\(NEEDED\).*?\[((?:.*/)?liboptics_[a-z0-9_]+\.so[^\]]*)\]", section)
         components = {Path(lib).name.removeprefix("liboptics_").split(".")[0] for lib in needed}
         if (not local and needed) or (local and binary.name in OPTICS_CLIENTS

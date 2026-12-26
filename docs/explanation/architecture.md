@@ -57,7 +57,7 @@ Each component owns its placement-aware open, morph, and close motion by reading
 `HotZonePolicy` ([ADR-0327](../adr/0327-component-owned-motion-and-skylight-privacy-fusion.md));
 `PrivacyIndicator` remains compositor-owned in `ChromeLayer::Privacy`
 ([ADR-0313](../adr/0313-privacy-indicator-outranks-every-presentation.md)) and acts as
-Skylight's centered resting capsule while screen capture, casting, microphone
+Skylight's centered resting capsule while screen capture, microphone
 capture, or desktop control is live. Components declare an explicit [`ChromeLayer`]
 stacking band (`WindowGuard < AmbientFeedback < Decoration < Ink < Modal <
 Exclusive < Privacy`, [ADR-0314](../adr/0314-aux-plane-roles-and-explicit-chrome-layering.md))

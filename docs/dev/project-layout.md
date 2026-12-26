@@ -18,13 +18,11 @@ crates/
   tessera-audit           bounded in-memory Actor audit event ring buffer (ADR-0260)
   tessera-authority       actor identity, credentials, grants, ceilings, capabilities, and observation leases
   tessera-avatar          profile contract, static portraits and live reload
-  tessera-cast            optional out-of-process Miracast caster and cast capability probe (ADR-0192, ADR-0338)
-  tessera-cast-capture    optional zero-copy PipeWire DMA-BUF to VA-API H.264 capture helper binary (ADR-0338)
   tessera-composite       GPU composition, damage tracking, scanout, streams, and capture encoding
   tessera-config          declarative configuration schema, loader, and live reload
   tessera-control         domain-oriented session control and command dispatch library for tessera
   tessera-dbus            minimal native D-Bus wire client and server runtime
-  tessera-design          product surface tokens, sound cues, and material factories
+  tessera-design          surface tokens, interaction feedback, cursor hints, sound cues and materials
   tessera-desktop         pure desktop state, windows, workspaces, layouts, and deterministic rules
   tessera-env             shared process environment, structured log seam, and runtime hygiene
   tessera-i18n            locale negotiation and generated translated message tables (ADR-0283)
@@ -60,16 +58,16 @@ crates/
   tessera-wallpaper       desktop image and video wallpaper runtime
   tessera-wayland         Wayland protocol handlers and client state machines
   tessera-wayland-protocols generated Wayland C ABI interface tables
-  tessera-wl-client       shared Wayland client event-loop and XKB keyboard helpers
+  tessera-wl-client       shared Wayland event loop, cursor, scroll and XKB keyboard helpers
   tessera-test-support    shared test-only infrastructure (dev-dependency only)
-tests/                    root external suites: common/, integration/, e2e/, fixtures/
+tests/                    integration, e2e, interaction pixels, presentation probes and shared fixtures
 data/                     installable system integration files (ADR-0311)
 xtask/                    repository architecture gates and i18n codegen (`cargo run -p xtask --`)
 Makefile                  standard GNU/DESTDIR packaging installer (ADR-0311)
 ```
 
 Embedded binary assets live inside the crate that owns them
-(`crates/tessera-assets/assets/cursors/`, `crates/tessera-cast/assets/pattern_720p.h264`,
+(`crates/tessera-assets/assets/cursors/`,
 `crates/tessera-shell-catalog/assets/icons/`, `crates/tessera-wallpaper/assets/`);
 test media lives under `tests/fixtures/` (ADR-0311).
 
@@ -98,8 +96,8 @@ None of those packages may depend on sockets, Wayland, GPU bindings, or UI.
 The `tessera` binary is the composition root. It owns display engine resources
 (host, device, presentation surface, canvas, renderer, and Wayland server) with
 strict drop order, executes desktop use cases, applies configuration, and
-supervises child adapters. Shell components in `tessera-shell` emit typed events;
-they do not mutate the server or write configuration directly.
+supervises child adapters. Shell components emit typed events through `tessera-shell` and
+do not mutate the server or write configuration directly.
 
 Wire protocol types live in `tessera-protocol` with zero socket, filesystem,
 or GPU dependencies. Unix framing, socket paths, and client/server

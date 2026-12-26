@@ -1,8 +1,6 @@
 //! The built-in module set, in stable sidebar order.
 
 use crate::module::ModuleRegistry;
-#[cfg(feature = "miracast")]
-use crate::modules::CastModule;
 use crate::modules::{
     AccessibilityModule, AppearanceModule, DisplayModule, DockModule, HotZonesModule, InputModule,
     PowerModule, PrivacyModule, SoundModule, UsersModule, WallpaperModule,
@@ -28,8 +26,6 @@ pub(crate) fn with_local_data(
 ) -> ModuleRegistry {
     let mut modules = ModuleRegistry::default();
     modules.register(DisplayModule::new());
-    #[cfg(feature = "miracast")]
-    modules.register(CastModule::default());
     modules.register(InputModule::new());
     modules.register(PowerModule::new());
     modules.register(AppearanceModule::new());
@@ -56,8 +52,6 @@ mod tests {
         let modules = builtin_modules();
         let expected = vec![
             "display",
-            #[cfg(feature = "miracast")]
-            "cast",
             "input",
             "power",
             "appearance",
@@ -86,8 +80,7 @@ mod tests {
         let modules = builtin_modules();
         let ids: HashSet<_> = modules.metadata().map(|module| module.id).collect();
         assert_eq!(ids.len(), modules.len());
-        let expected_len = if cfg!(feature = "miracast") { 13 } else { 12 };
-        assert_eq!(modules.len(), expected_len);
+        assert_eq!(modules.len(), 12);
     }
 
     #[test]

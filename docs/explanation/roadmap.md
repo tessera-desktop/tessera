@@ -258,9 +258,7 @@ composition that is uploaded into targets, not scanned as a swapchain
 mirrors as one atomic group while disjoint groups pace independently; feedback
 refresh is per output (ADR-0249). Two-output KMS hardware verification remains.
 The settings pages share one module contract in the standalone Settings
-application; every shipped domain is implemented, and the optional Miracast
-`cast` page is compiled in only with `--features miracast`
-([ADR-0338](../adr/0338-optional-miracast-module.md)).
+application. Every shipped domain is implemented.
 
 **Verification.** Two outputs at different scales render correctly and the
 compositor's own chrome stays pixel-perfect. A touchpad three-finger swipe

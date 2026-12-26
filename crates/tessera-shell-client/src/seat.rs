@@ -43,6 +43,7 @@ impl Dispatch<WlSeat, ()> for App {
                 device.destroy();
             }
             pointer.release();
+            app.pointer_cursor.leave();
             app.pointer.left();
         }
         let has_keyboard = capabilities.contains(Capability::Keyboard);
@@ -58,12 +59,15 @@ impl Dispatch<WlSeat, ()> for App {
 impl Dispatch<WlPointer, ()> for App {
     fn event(
         app: &mut Self,
-        _: &WlPointer,
+        pointer: &WlPointer,
         event: wl_pointer::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if app.wl_pointer.as_ref() != Some(pointer) {
+            return;
+        }
         match event {
             wl_pointer::Event::Enter {
                 serial,
@@ -71,11 +75,13 @@ impl Dispatch<WlPointer, ()> for App {
                 surface_y,
                 ..
             } => {
-                app.pointer_serial = serial;
-                app.forget_cursor();
+                app.pointer_cursor.enter(serial);
                 app.pointer.moved((surface_x, surface_y));
             }
-            wl_pointer::Event::Leave { .. } => app.pointer.left(),
+            wl_pointer::Event::Leave { .. } => {
+                app.pointer_cursor.leave();
+                app.pointer.left();
+            }
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,
@@ -87,7 +93,6 @@ impl Dispatch<WlPointer, ()> for App {
                 state: WEnum::Value(state),
                 ..
             } => {
-                app.pointer_serial = serial;
                 app.input_serial = serial;
                 app.pointer.button(button, state == ButtonState::Pressed);
             }

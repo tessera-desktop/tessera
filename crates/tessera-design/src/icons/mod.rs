@@ -31,7 +31,6 @@ pub enum Glyph {
     Bell,
     BellOff,
     Bluetooth,
-    Cast,
     Crop,
     Edit,
     Eye,
@@ -91,13 +90,12 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every glyph, in registration order.
-    pub const ALL: [Glyph; 51] = [
+    pub const ALL: [Glyph; 50] = [
         Glyph::AlertTriangle,
         Glyph::BatteryCharging,
         Glyph::Bell,
         Glyph::BellOff,
         Glyph::Bluetooth,
-        Glyph::Cast,
         Glyph::Crop,
         Glyph::Edit,
         Glyph::Eye,
@@ -169,7 +167,6 @@ impl Glyph {
             Glyph::Bell => glyphs::BELL,
             Glyph::BellOff => glyphs::BELL_OFF,
             Glyph::Bluetooth => glyphs::BLUETOOTH,
-            Glyph::Cast => glyphs::CAST,
             Glyph::Crop => glyphs::CROP,
             Glyph::Edit => glyphs::EDIT,
             Glyph::Eye => glyphs::EYE,

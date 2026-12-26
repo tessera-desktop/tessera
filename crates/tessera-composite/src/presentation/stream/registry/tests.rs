@@ -710,7 +710,7 @@ fn live_virtual_outputs_counts_only_live_virtual_streams() {
     assert_eq!(streams.live_virtual_outputs(), 0);
 
     // A virtual-output stream counts; freezing it stops counting
-    // (ADR-0188).
+    // (ADR-0186).
     let cast = streams
         .start(
             3,

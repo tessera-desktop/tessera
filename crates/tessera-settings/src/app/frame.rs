@@ -207,12 +207,11 @@ impl App {
                 self.frames
                     .finish(outcome.animating || portrait_change || wallpaper_busy);
                 trace.report(self.host.selected().as_str());
-                let shape = match surface.device_cursor(&input) {
-                    Some(true) => Shape::Grabbing,
-                    Some(false) => Shape::Grab,
-                    None => seat::cursor_shape(outcome.cursor),
-                };
-                self.set_cursor(shape);
+                self.pointer_cursor.apply(
+                    self.pointer.as_ref(),
+                    self.cursor_device.as_ref(),
+                    outcome.cursor.protocol_shape(),
+                );
                 if let Some(fd) = self.ready_fd.take() {
                     signal_ready_fd(fd);
                 }

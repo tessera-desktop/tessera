@@ -2,7 +2,7 @@
 //! owned by the service, including scans initiated outside this sheet.
 use super::*;
 use optics_ui::{IconId, IconPath, VectorIcon};
-use tessera_desktop::system::{BluetoothLinkState, CastDiscovery, WifiLinkState};
+use tessera_desktop::system::{BluetoothLinkState, WifiLinkState};
 
 const FRAMES: usize = 48;
 const PERIOD: f32 = 1.2;
@@ -35,7 +35,6 @@ impl Dial {
         match self.page {
             Page::Wifi => self.status.wifi_state == WifiLinkState::Scanning,
             Page::Bluetooth => self.status.bluetooth_state == BluetoothLinkState::Scanning,
-            Page::Cast => self.status.cast.discovery == CastDiscovery::Scanning,
             _ => false,
         }
     }
@@ -182,10 +181,6 @@ mod tests {
         panel.page = Page::Bluetooth;
         assert!(!panel.scan_animating());
         panel.status.bluetooth_state = BluetoothLinkState::Scanning;
-        assert!(panel.scan_animating());
-        panel.page = Page::Cast;
-        assert!(!panel.scan_animating());
-        panel.status.cast.discovery = CastDiscovery::Scanning;
         assert!(panel.scan_animating());
         panel.open = false;
         assert!(!panel.scan_animating());

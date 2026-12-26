@@ -74,7 +74,7 @@ unsafe extern "C" fn xdg_decoration_get_toplevel(
             rec as *mut c_void,
             Some(xdg_toplevel_decoration_resource_destroy),
         );
-        configure_decoration(resource, rec);
+        reconfigure_decoration(rec);
     }
 }
 
@@ -92,18 +92,29 @@ fn protocol_mode(policy: tessera_desktop::window::DecorationPolicy) -> u32 {
     }
 }
 
-pub(crate) unsafe fn configure_decoration(resource: *mut ffi::wl_resource, rec: *mut SurfaceRec) {
+/// Emit the decoration part of a configure sequence. The caller terminates
+/// the batch with xdg_surface.configure, including on a remap.
+pub(crate) unsafe fn send_decoration_mode(rec: *mut SurfaceRec) {
     unsafe {
-        if resource.is_null() || rec.is_null() || (*rec).state.is_null() {
+        if (*rec).xdg_decoration.is_null() || (*rec).state.is_null() {
             return;
         }
-        let policy = (*(*rec).state).decoration_policy;
         ffi::wl_resource_post_event(
-            resource,
+            (*rec).xdg_decoration,
             ffi::ZXDG_TOPLEVEL_DECORATION_V1_CONFIGURE,
-            protocol_mode(policy),
+            protocol_mode((*(*rec).state).decoration_policy),
         );
-        crate::reconfigure_with_state(rec);
+    }
+}
+
+/// Before the first bufferless commit the role is still being constructed.
+/// Let that commit publish the latest policy once, with the initial size.
+pub(crate) unsafe fn reconfigure_decoration(rec: *mut SurfaceRec) {
+    unsafe {
+        if (*rec).xdg_configured && !(*rec).xdg_decoration.is_null() {
+            send_decoration_mode(rec);
+            crate::reconfigure_with_state(rec);
+        }
     }
 }
 
@@ -127,7 +138,7 @@ unsafe extern "C" fn xdg_toplevel_decoration_set_mode(
         if !rec.is_null() {
             // set_mode is a preference, not an instruction. The compositor's
             // explicit desktop policy selects the effective mode.
-            configure_decoration(resource, rec);
+            reconfigure_decoration(rec);
         }
     }
 }
@@ -139,7 +150,7 @@ unsafe extern "C" fn xdg_toplevel_decoration_unset_mode(
     unsafe {
         let rec = ffi::wl_resource_get_user_data(resource) as *mut SurfaceRec;
         if !rec.is_null() {
-            configure_decoration(resource, rec);
+            reconfigure_decoration(rec);
         }
     }
 }

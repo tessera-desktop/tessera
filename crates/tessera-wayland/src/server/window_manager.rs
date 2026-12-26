@@ -410,11 +410,7 @@ impl Server {
         }
         self.state.decoration_policy = policy;
         for rec in self.state.live_surfaces() {
-            unsafe {
-                if !(*rec).xdg_decoration.is_null() {
-                    extensions::configure_decoration((*rec).xdg_decoration, rec);
-                }
-            }
+            unsafe { extensions::reconfigure_decoration(rec) };
         }
         unsafe { ffi::wl_display_flush_clients(self.state.display) };
     }

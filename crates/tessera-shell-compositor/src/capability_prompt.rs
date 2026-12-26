@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use optics_ui::{Color, Frame, Input, LayoutOpts, Rect};
+use optics_ui::{Frame, Input, LayoutOpts, Rect};
 
 use crate::types::{CapabilityFamily, CapabilityPickParams, CapabilityPickResult};
 use tessera_design::{Design, materials, themes};
@@ -435,6 +435,7 @@ impl Chrome for CapabilityPrompt {
         let display = input.display_size();
         let cursor = input.cursor();
         let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
 
@@ -486,7 +487,7 @@ impl Chrome for CapabilityPrompt {
                 &materials::chrome_place(
                     rect,
                     LayoutOpts {
-                        bg: design.colors.application_surface_hover,
+                        bg: design.colors.card_surface,
                         border: design.colors.application_border,
                         border_width: design.strokes.hairline,
                         corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
@@ -544,19 +545,25 @@ impl Chrome for CapabilityPrompt {
                     )
                 }
             };
+            let id = match row {
+                DisplayRow::Family(index) => format!("tessera-capability-family-{index}"),
+                DisplayRow::Member(family, member) => {
+                    format!("tessera-capability-member-{family}-{member}")
+                }
+            };
+            let bg = design.interaction.row.paint(
+                frame,
+                &id,
+                tessera_design::PointerState::at(hovered, down),
+            );
             frame.place(
-                &format!("tessera-capability-prompt-row-{pos}"),
+                &id,
                 &materials::chrome_place(
                     rect,
-                    if hovered {
-                        materials::selection(&design, false)
-                    } else {
-                        LayoutOpts {
-                            bg: Color::TRANSPARENT,
-                            corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
-                            padding: optics_ui::Insets::ZERO,
-                            ..materials::surface_layout()
-                        }
+                    LayoutOpts {
+                        bg,
+                        corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
+                        ..materials::transparent()
                     },
                 ),
                 |_| {},
@@ -700,8 +707,8 @@ impl Chrome for CapabilityPrompt {
             "tessera-capability-prompt-deny",
             layout.deny,
             "Deny",
-            ActionButtonStyle::Subtle,
-            deny_hovered,
+            ActionButtonStyle::Default,
+            tessera_design::PointerState::at(deny_hovered, down),
             &design,
         );
         render_action_button(
@@ -710,7 +717,7 @@ impl Chrome for CapabilityPrompt {
             layout.allow,
             "Allow",
             ActionButtonStyle::Accented,
-            allow_hovered,
+            tessera_design::PointerState::at(allow_hovered, down),
             &design,
         );
 

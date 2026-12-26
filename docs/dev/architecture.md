@@ -40,8 +40,6 @@ layer boundaries are prohibited.
 │    `tessera-mcp`, `tessera-nora`, `tessera-idle`,               │
 │    `tessera-network-system`, `tessera-bluetooth-system`,        │
 │    `tessera-config`, `tessera-design`, `tessera-env`            │
-│  - Optional Miracast (ADR-0338): `tessera-cast`,                │
-│    `tessera-cast-capture`                                       │
 ├─────────────────────────────────────────────────────────────────┤
 │  Layer 2: Domain Contracts & Wire                               │
 │  - Desktop, network & Bluetooth state: `tessera-desktop`,       │
@@ -74,6 +72,14 @@ a broken theme keeps the previous palette while valid preference changes
 still apply. The [Settings snapshot](../reference/ipc.md) carries both
 variants to clients. Only the identifier is editable. `tessera-design`
 maps the [semantic colors](design/foundations/color.md) to Optics surfaces.
+Its [interaction policy](../adr/0351-shared-interaction-policy.md) translates
+semantic control states into widget styles, manual painting and cursor hints.
+Components own hit testing and visual lifetime. The host routes input and
+schedules frames. A component that releases input while fading keeps
+composition until its last visible sample ([ADR-0350](../adr/0350-chrome-retirement-and-render-correctness.md)).
+The compositor resolves the human theme and the observer overlay chooses
+the agent glyph independently. Both read embedded vectors through
+`tessera-assets` ([ADR-0352](../adr/0352-role-specific-cursor-themes.md)).
 
 ---
 
@@ -185,7 +191,7 @@ on the server, platform, compositing engine or composition root
    module with one owner remains a module.
 3. **Explicit Dependency Invariants**: Hard boundary rules (application
    isolation, `tessera` never depending on `tessera-dbus`, `tessera-i18n`
-   staying dependency-free, `tessera-cast` remaining optional) are enforced
+   staying dependency-free, archived packages staying outside the workspace) are enforced
    mechanically by `cargo run -p xtask -- check-boundaries`.
 4. **Moving Code Preserves Behavior**: Refactors must preserve tests and
    behavior, and must not leave compatibility facade packages for removed names.

@@ -38,8 +38,9 @@ ordinary window, without focusing it or delivering content input.
 Identify the mirror by its subdued guard and Interaction Domain status label. Hover over
 it to see the `not-allowed` cursor. The guard remains visible between Agent
 operations and while the Interaction Domain is paused; the Agent's short-lived
-operation feedback (a semi-transparent mask, an arrow cursor, and an
-operation label) appears separately above it.
+feedback appears above it. Look for a translucent mask and an operation
+label. An open focus frame with a small **AI** tag marks the default
+agent target. The tag briefly names actions such as clicks and scrolling.
 
 Drag the mirror to **Physical desktop** in Overview to return control.
 

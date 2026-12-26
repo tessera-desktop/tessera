@@ -67,21 +67,31 @@ pub(crate) fn centered_transient_position(
         x: parent.origin.x + (parent.size.w - child.w) / 2,
         y: parent.origin.y + (parent.size.h - child.h) / 2,
     };
+    clamped_origin(centered, child, output)
+}
+
+/// Keep the requested footprint visible. If it exceeds the work area, anchor
+/// the window at its top-left so the title remains reachable.
+pub(crate) fn clamped_origin(
+    pos: tessera_primitives::Point,
+    footprint: tessera_primitives::Size,
+    output: tessera_primitives::Rect,
+) -> tessera_primitives::Point {
     let max_x = output
         .origin
         .x
         .saturating_add(output.size.w)
-        .saturating_sub(child.w)
+        .saturating_sub(footprint.w)
         .max(output.origin.x);
     let max_y = output
         .origin
         .y
         .saturating_add(output.size.h)
-        .saturating_sub(child.h)
+        .saturating_sub(footprint.h)
         .max(output.origin.y);
     tessera_primitives::Point {
-        x: centered.x.clamp(output.origin.x, max_x),
-        y: centered.y.clamp(output.origin.y, max_y),
+        x: pos.x.clamp(output.origin.x, max_x),
+        y: pos.y.clamp(output.origin.y, max_y),
     }
 }
 
@@ -111,31 +121,22 @@ pub(crate) const PLACEMENT_NUDGE_MAX_STEPS: i32 = 8;
 pub(crate) fn nudged_origin_if_colliding(
     base: tessera_primitives::Point,
     occupied: &[tessera_primitives::Point],
+    footprint: tessera_primitives::Size,
     output: tessera_primitives::Rect,
 ) -> Option<tessera_primitives::Point> {
     if !occupied.contains(&base) {
         return None;
     }
-    // Clamp bounds keep the title bar reachable: the same 100 px inset the
-    // remembered-position path uses.
-    let max_x = output
-        .origin
-        .x
-        .saturating_add(output.size.w)
-        .saturating_sub(100)
-        .max(output.origin.x);
-    let max_y = output
-        .origin
-        .y
-        .saturating_add(output.size.h)
-        .saturating_sub(100)
-        .max(output.origin.y);
     let mut candidate = base;
     for _ in 0..PLACEMENT_NUDGE_MAX_STEPS {
-        candidate = tessera_primitives::Point {
-            x: candidate.x.saturating_add(PLACEMENT_NUDGE_STEP).min(max_x),
-            y: candidate.y.saturating_add(PLACEMENT_NUDGE_STEP).min(max_y),
-        };
+        candidate = clamped_origin(
+            tessera_primitives::Point {
+                x: candidate.x.saturating_add(PLACEMENT_NUDGE_STEP),
+                y: candidate.y.saturating_add(PLACEMENT_NUDGE_STEP),
+            },
+            footprint,
+            output,
+        );
         if !occupied.contains(&candidate) {
             return Some(candidate);
         }

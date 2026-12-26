@@ -164,10 +164,16 @@ impl Cards<'_> {
                             .with_opts(&LayoutOpts {
                                 width: 28.0,
                                 height: 32.0,
+                                style: hud.interaction.icon_style(),
                                 ..Default::default()
                             })
                             .id_label(&format!("{id}-dismiss"), label)
-                            .show(|f| f.centered(28.0, 32.0, |f| f.icon(Glyph::X.id(), 15.0)))
+                            .show(|f| {
+                                let ink = tessera_design::interaction::Progress::from(f.response())
+                                    .ink(hud.text_muted, hud.text);
+                                f.set_theme(muted.with_fg(ink));
+                                f.centered(28.0, 32.0, |f| f.icon(Glyph::X.id(), 15.0));
+                            })
                             .0
                             .clicked;
                     }

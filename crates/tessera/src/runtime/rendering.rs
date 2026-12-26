@@ -1130,7 +1130,7 @@ pub(super) fn draw_reel_cards(
     scale: f32,
     presentation: &tessera_shell_compositor::ReelPresentation,
 ) {
-    if windows.is_empty() || presentation.visibility <= 0.001 {
+    if windows.is_empty() || presentation.visibility == 0.0 {
         return;
     }
     canvas.save();

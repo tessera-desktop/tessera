@@ -18,7 +18,7 @@
 //! to [`InkMode::Destroyed`].
 
 use optics_ui::{
-    Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect as UiRect, Style, TextSpan,
+    Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect as UiRect, TextSpan,
 };
 use tessera_design::{Design, materials};
 use tessera_desktop::window::Window;
@@ -678,10 +678,7 @@ impl Ink {
                         for (idx, rgba) in PALETTE.iter().enumerate() {
                             let selected = self.color_index == idx;
                             let swatch_col = Color::rgba(rgba[0], rgba[1], rgba[2], rgba[3]);
-                            let swatch_style = Style::new()
-                                .with_bg(swatch_col)
-                                .with_bg_hover(swatch_col)
-                                .with_bg_pressed(swatch_col)
+                            let swatch_style = tessera_design::interaction::swatch(swatch_col)
                                 .with_border(if selected {
                                     self.design.colors.application_text.with_alpha(245)
                                 } else {

@@ -51,7 +51,7 @@ targets. IPC and Wayland schemas retain the internal term `output`.
 | Command | Result |
 |---------|--------|
 | `tessera display` | List displays. |
-| `tessera display list` | List modes, scales, transforms, logical sizes, advertised connector modes, and the output role. Internal panels and `VIRTUAL-*` extend displays carry a `[internal]` / `[virtual]` marker ([ADR-0188](../adr/0188-out-of-process-casting-and-discovery-service.md)); an automatically resolved extend output carries `[auto]`, and a mirrored output carries `[mirror of <connector>]`, with `, auto` when the role came from `[display] topology` rather than an explicit entry ([ADR-0243](../adr/0243-output-roles-and-mirroring.md)). |
+| `tessera display list` | List modes, scales, transforms, logical sizes, advertised connector modes, and the output role. Internal panels and `VIRTUAL-*` extend displays carry a `[internal]` / `[virtual]` marker ([ADR-0186](../adr/0186-session-scoped-virtual-extend-outputs-and-offscreen-output-streaming.md)); an automatically resolved extend output carries `[auto]`, and a mirrored output carries `[mirror of <connector>]`, with `, auto` when the role came from `[display] topology` rather than an explicit entry ([ADR-0243](../adr/0243-output-roles-and-mirroring.md)). |
 | `tessera display topology <auto\|extend\|mirror>` | Persist the session default topology for connectors without an explicit role. |
 | `tessera display role <connector> <automatic\|extend\|mirror> [--source <connector>]` | Pin or clear one connector's role. `mirror` requires `--source` naming a connected extended display. |
 | `tessera display confirm` | Keep the most recent tentative display edit before its 15-second revert timer expires. |
@@ -150,7 +150,7 @@ Control acknowledgments mean the action was queued. Run
 | `tessera doctor` | Run an instant live health check against the compositor session (frame timing percentiles, stalls, untracked retry storms, recent multi-vblank gaps, and frame-thread realtime scheduling; ADR-0329). |
 | `tessera doctor --previous [--evidence PATH]` | Read the last completed tessera.service invocation in this boot's 24-hour window. Works without a socket. Use `--json` for termination, confidence, observations, gaps and available samples (ADR-0337). |
 | `tessera doctor --record` | From a TTY, sample the current service once per second until process exit or Ctrl+C. Keep up to 300 private samples. Requires a running systemd user service. |
-| `tessera diagnose [stutter\|direct-scanout\|pacing\|full] [--duration <1..=60>] [--facets <CSV>] [--out <PATH>]` | Arm the compositor's zero-overhead-when-off native Flight Recorder with a bounded fail-closed lease (default 10 s), capture live multi-facet binary events without restarting the session, run native Rust root-cause analyzers, and optionally write the full JSON diagnostic bundle to `--out` (ADR-0329). |
+| `tessera diagnose [stutter\|direct-scanout\|pacing\|render\|full] [--duration <1..=60>] [--facets <CSV>] [--out <PATH>]` | Arm the compositor's zero-overhead-when-off native Flight Recorder with a bounded fail-closed lease (default 10 s), capture live multi-facet binary events without restarting the session, run native Rust root-cause analyzers, and optionally write the full JSON diagnostic bundle to `--out` (ADR-0329). Use `render` to correlate Super+Tab and input popup activity with per-image repaint and submission. |
 
 ## Interaction Domain Commands
 

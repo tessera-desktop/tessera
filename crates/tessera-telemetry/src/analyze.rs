@@ -4,7 +4,7 @@
 //! Turns raw binary events into immediate, actionable root-cause findings
 //! without fragile regex log parsing.
 
-use crate::event::{EventKind, FramePathCode};
+use crate::event::{EventKind, FlightEvent, FramePathCode};
 use crate::facets::{DiagnosticProfile, format_facets};
 use crate::recorder::FlightSnapshot;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,19 @@ pub struct Finding {
     pub detail: String,
 }
 
+/// Per-assessment observations. Multiple output images may be acquired in
+/// one assessment, and a retry after acquisition is not a displayed frame.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderSummary {
+    pub assessments: u64,
+    pub reel_presentations: u64,
+    pub reel_exits: u64,
+    pub popup_scenes: u64,
+    pub forced_repaint_assessments: u64,
+    pub images: std::collections::BTreeMap<String, u64>,
+    pub outcomes: std::collections::BTreeMap<String, u64>,
+}
+
 /// Aggregated diagnosis report produced from a [`FlightSnapshot`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosisReport {
@@ -66,6 +79,8 @@ pub struct DiagnosisReport {
     pub max_retry_streak: u32,
     pub zero_timeout_wakes: u64,
     pub max_acquire_hold_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render: Option<RenderSummary>,
     pub findings: Vec<Finding>,
 }
 
@@ -115,6 +130,23 @@ impl DiagnosisReport {
             self.zero_timeout_wakes,
             self.max_acquire_hold_ms
         );
+        if let Some(r) = &self.render {
+            let _ = writeln!(
+                out,
+                "  render: {} assessments, {} Reel presentations, {} exits, {} popup scenes, {} assessments with forced repaint enabled",
+                r.assessments,
+                r.reel_presentations,
+                r.reel_exits,
+                r.popup_scenes,
+                r.forced_repaint_assessments
+            );
+            for (key, n) in &r.images {
+                let _ = writeln!(out, "  {key} acquisitions={n}");
+            }
+            for (path, n) in &r.outcomes {
+                let _ = writeln!(out, "  {path} assessments: {n}");
+            }
+        }
         if self.findings.is_empty() {
             let _ = writeln!(
                 out,
@@ -162,8 +194,44 @@ pub fn diagnose_snapshot(profile: DiagnosticProfile, snapshot: &FlightSnapshot) 
     let mut max_acquire_hold_ns = 0u64;
     let mut high_acquire_holds = 0u64;
 
+    let mut render = RenderSummary::default();
+    let mut last_reel = None;
+    let mut first_bad_reel = None;
     for ev in &snapshot.events {
         match ev.kind {
+            EventKind::RenderScene => {
+                let active = ev.flags & FlightEvent::REEL_ACTIVE != 0;
+                let present = ev.flags & FlightEvent::REEL_PRESENT != 0;
+                render.assessments += 1;
+                render.reel_presentations += u64::from(present);
+                render.popup_scenes += u64::from(ev.d != 0);
+                render.forced_repaint_assessments +=
+                    u64::from(ev.flags & FlightEvent::FORCE_REPAINT != 0);
+                // Never infer a handoff across a missing assessment or lease boundary.
+                let exited = last_reel == Some(ev.a.wrapping_sub(1)) && !active;
+                render.reel_exits += u64::from(exited);
+                if active != present {
+                    first_bad_reel.get_or_insert_with(|| format!(
+                        "Assessment {} reported active={active}, presentation={present}, opacity={} ppm.", ev.a, ev.b
+                    ));
+                } else if exited && ev.flags & FlightEvent::FULL_DELTA == 0 {
+                    first_bad_reel.get_or_insert_with(|| {
+                        format!(
+                            "Assessment {} dropped the scrim without a full desktop delta.",
+                            ev.a
+                        )
+                    });
+                }
+                last_reel = active.then_some(ev.a);
+            }
+            EventKind::RenderTarget => {
+                let key = format!("target={} image={}", ev.d, ev.flags & 0xffff);
+                *render.images.entry(key).or_default() += 1;
+            }
+            EventKind::RenderOutcome => {
+                let key = FramePathCode::from_u32(ev.d).as_str();
+                *render.outcomes.entry(key.into()).or_default() += 1;
+            }
             EventKind::WaitWake => {
                 if ev.a == 0 {
                     zero_timeout_wakes = zero_timeout_wakes.saturating_add(1);
@@ -346,6 +414,27 @@ pub fn diagnose_snapshot(profile: DiagnosticProfile, snapshot: &FlightSnapshot) 
         });
     }
 
+    let requested =
+        snapshot.facets & crate::Facet::RENDER != 0 || profile == DiagnosticProfile::Render;
+    if requested && (render.assessments == 0 || snapshot.dropped_events != 0) {
+        findings.push(Finding {
+            code: "render.incomplete".into(),
+            severity: Severity::Warning,
+            title: "Incomplete render trace".into(),
+            detail: format!(
+                "{} assessments, {} dropped events. Check compositor support and repeat the interaction during a shorter lease.",
+                render.assessments, snapshot.dropped_events
+            ),
+        });
+    }
+    if let Some(detail) = first_bad_reel {
+        findings.push(Finding {
+            code: "render.reel_handoff".into(),
+            severity: Severity::Critical,
+            title: "Inconsistent Reel handoff".into(),
+            detail,
+        });
+    }
     let overall = findings
         .iter()
         .map(|f| f.severity)
@@ -373,6 +462,7 @@ pub fn diagnose_snapshot(profile: DiagnosticProfile, snapshot: &FlightSnapshot) 
         max_retry_streak,
         zero_timeout_wakes,
         max_acquire_hold_ms,
+        render: requested.then_some(render),
         findings,
     }
 }
@@ -422,6 +512,73 @@ mod tests {
             report
                 .format_human()
                 .contains("window=23 slot=1 child NV12 modifier=0x0")
+        );
+    }
+
+    #[test]
+    fn render_assessments_distinguish_presentation_retries_and_missing_observations() {
+        let profile = DiagnosticProfile::Render;
+        assert_eq!(
+            crate::parse_facets_csv(&crate::format_facets(profile.facets())).unwrap(),
+            profile.facets()
+        );
+        let mut trace = FlightSnapshot {
+            lease_id: 1,
+            facets: profile.facets(),
+            started_mono_us: 0,
+            snapshot_mono_us: 10,
+            active: false,
+            triggered: false,
+            triggered_mono_us: None,
+            dropped_events: 0,
+            events: vec![],
+        };
+        assert_eq!(
+            diagnose_snapshot(profile, &trace).overall,
+            Severity::Warning
+        );
+        let fading = FlightEvent::render_scene(1, 21, Some(0.009), 0, FlightEvent::REEL_ACTIVE);
+        let target = FlightEvent::render_target(2, 21, 4, 1, 2, 100, 180);
+        assert_eq!(target.flags >> 16, 1);
+        assert_eq!(target.flags & 0xffff, 2);
+        assert_eq!(fading.b, 9000);
+        trace.events = vec![
+            fading,
+            target,
+            FlightEvent::render_outcome(3, 21, FramePathCode::Retry),
+            FlightEvent::render_scene(
+                4,
+                22,
+                None,
+                1,
+                FlightEvent::FULL_DELTA | FlightEvent::CARRIED_DAMAGE,
+            ),
+            FlightEvent::render_outcome(5, 22, FramePathCode::Composited),
+        ];
+        let report = diagnose_snapshot(profile, &trace);
+        assert_eq!(report.overall, Severity::Ok);
+        let render = report.render.unwrap();
+        assert_eq!(render.assessments, 2);
+        assert_eq!(render.images["target=4 image=2"], 1);
+        assert_eq!(render.outcomes["retry"], 1);
+        assert_eq!(render.popup_scenes, 1);
+        assert_eq!(render.reel_presentations, 1);
+        assert_eq!(render.reel_exits, 1);
+        trace.events = vec![fading, FlightEvent::render_scene(2, 22, None, 0, 0)];
+        assert_eq!(
+            diagnose_snapshot(profile, &trace).overall,
+            Severity::Critical
+        );
+        trace.events = vec![fading, FlightEvent::render_scene(3, 23, None, 0, 0)];
+        trace.dropped_events = 1;
+        assert_eq!(
+            diagnose_snapshot(profile, &trace).overall,
+            Severity::Warning
+        );
+        trace.events = vec![FlightEvent::render_scene(4, 24, Some(0.009), 0, 0)];
+        assert_eq!(
+            diagnose_snapshot(profile, &trace).overall,
+            Severity::Critical
         );
     }
 

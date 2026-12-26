@@ -209,6 +209,7 @@ impl Chrome for BatteryAlert {
         let display = input.display_size();
         let cursor = input.cursor();
         let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = AlertLayout::for_display(display, self.modal_reserved);
 
@@ -366,7 +367,7 @@ impl Chrome for BatteryAlert {
             layout.ok,
             "OK",
             ActionButtonStyle::Accented,
-            contains(layout.ok, cursor.0, cursor.1),
+            tessera_design::PointerState::at(contains(layout.ok, cursor.0, cursor.1), down),
             &design,
         );
 

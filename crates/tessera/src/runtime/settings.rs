@@ -83,7 +83,7 @@ impl CompositorRuntime<'_> {
             .unwrap_or_default();
         let previous = std::mem::replace(&mut self.config, snapshot);
         let impact = classify_config_reload(previous.as_ref(), self.config.as_ref());
-        apply_config_snapshot(
+        let cursor_changed = apply_config_snapshot(
             self.config.as_ref(),
             &mut self.keymap,
             &mut self.gesture_map,
@@ -91,6 +91,12 @@ impl CompositorRuntime<'_> {
             &mut self.shell,
             &mut self.cursor_cache,
         );
+        if cursor_changed {
+            // A colour-only change has identical geometry. Invalidate the
+            // sprite identity for KMS, retaining the old position and extent
+            // so software cursor damage covers the previous footprint too.
+            self.damage.last_presented_cursor = None;
+        }
         if impact.display_changed {
             self.damage.mark_output_policy_dirty();
             self.damage.mark_chrome_dirty();
@@ -346,9 +352,6 @@ impl CompositorRuntime<'_> {
             SettingsAction::SetSounds { settings } => ConfigEdit::SetSounds {
                 settings: *settings,
             },
-            SettingsAction::SetCastVideo { preferences } => ConfigEdit::SetCastVideo {
-                preferences: preferences.clone(),
-            },
             SettingsAction::SetIdle { settings } => ConfigEdit::SetIdle {
                 settings: settings.clone(),
             },
@@ -572,8 +575,6 @@ pub(super) fn publish_settings_parts(
 ) {
     let snapshot = tessera_protocol::SettingsSnapshot {
         color_theme: config.and_then(|c| c.appearance.resolved_theme),
-        cast: config.map(|c| c.cast.video.clone()).unwrap_or_default(),
-        receivers: status.cast.receivers.clone(),
         sounds: config.map(|c| c.sounds).unwrap_or_default(),
         hot_zones: hot_zone_settings(config, shell),
         revision,

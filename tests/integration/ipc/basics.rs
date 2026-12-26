@@ -475,16 +475,6 @@ fn sound_mutation_requires_protocol_44() {
 }
 
 #[test]
-fn cast_video_mutation_requires_protocol_48() {
-    check_settings_gate(
-        48,
-        SettingsAction::SetCastVideo {
-            preferences: Default::default(),
-        },
-    );
-}
-
-#[test]
 fn profile_mutation_and_journal_require_protocol_50() {
     check_settings_gate(
         50,

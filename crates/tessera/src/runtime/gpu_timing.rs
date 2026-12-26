@@ -6,7 +6,7 @@ use optics_gfx::sys as gfx;
 use std::{
     ffi::CStr,
     num::NonZeroU64,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 use tessera_composite::presentation::FramePixels;
 
@@ -104,6 +104,8 @@ struct Sample {
 /// metadata with the surface also discards it when a target is replaced.
 #[derive(Default)]
 pub(super) struct GpuTiming {
+    // Opaque ordinal follows the target lifetime, never an address or connector name.
+    trace_target: u32,
     record_start_mono_us: u64,
     pending: [Option<Sample>; SLOTS],
 }
@@ -128,6 +130,21 @@ impl GpuTiming {
             target: output_px,
         });
 
+        if tessera_telemetry::is_enabled(tessera_telemetry::Facet::RENDER) {
+            static NEXT_TARGET: AtomicU32 = AtomicU32::new(1);
+            if self.trace_target == 0 {
+                self.trace_target = NEXT_TARGET.fetch_add(1, Ordering::Relaxed);
+            }
+            tessera_telemetry::record(tessera_telemetry::FlightEvent::render_target(
+                tessera_wayland::monotonic_ns() / 1000,
+                assessment,
+                self.trace_target,
+                frame.index(),
+                frame.image_index(),
+                damage_px,
+                repaint_px,
+            ));
+        }
         let gpu_trace = log::log_enabled!(target: LOG_TARGET, log::Level::Trace);
         if !gpu_trace
             && !log::log_enabled!(target: CPU_TARGET, log::Level::Trace)

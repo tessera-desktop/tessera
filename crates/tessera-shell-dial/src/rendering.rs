@@ -39,12 +39,6 @@ pub(super) fn microphone_icon(status: &SystemStatus) -> IconId {
     }
 }
 
-pub(super) fn inline_style() -> optics_ui::Style {
-    optics_ui::Style::new()
-        .with_bg_hover(Color::TRANSPARENT)
-        .with_bg_pressed(Color::TRANSPARENT)
-}
-
 /// Keep the full hit box and Optics keyboard ring without painting a hover
 /// plate behind inline icon controls. Read the pressable's response before any
 /// child (even a spacer) replaces the last response.
@@ -61,9 +55,8 @@ pub(super) fn inline_action(
     layout.style = inline_style();
     let (response, ()) = f.row().with_opts(&layout).id_label(id, label).show(|f| {
         let state = f.response();
-        let fg = rest.lerp(hover, state.hover_t);
-        let alpha = (f32::from(fg.a()) * (1.0 - 0.28 * state.active_t)).round() as u8;
-        f.set_theme(base.with_fg(fg.with_alpha(alpha)));
+        let fg = Progress::from(state).ink(rest, hover);
+        f.set_theme(base.with_fg(fg));
         draw(f);
         f.set_theme(base);
     });
@@ -77,13 +70,6 @@ fn level_button(width: f32) -> LayoutOpts {
         corner_radii: optics_ui::CornerRadii::uniform(width.min(LEVEL_ICON) * 0.5),
         ..Default::default()
     }
-}
-
-/// Quick-toggle tiles keep their tonal surface still on hover (avoiding a loud
-/// fill wash over dark surfaces) while inheriting pressed feedback and keyboard
-/// focus rings from `dial_feedback`.
-pub(super) fn tile_still_style() -> optics_ui::Style {
-    optics_ui::Style::new().with_bg_hover(Color::TRANSPARENT)
 }
 
 /// Icon-only preference buttons keep their tonal surface still on hover and
@@ -105,7 +91,7 @@ pub(super) fn render_compact_quick_toggle_tile(
         hud.text_muted
     };
     let hover_fg = if active {
-        hud.accent_text.lerp(hud.text, 0.35)
+        hud.hover_ink(hud.accent_text, hud.surface)
     } else {
         hud.text
     };
@@ -128,9 +114,8 @@ pub(super) fn render_compact_quick_toggle_tile(
         .id_label(id, title)
         .show(|f| {
             let state = f.response();
-            let fg = rest_fg.lerp(hover_fg, state.hover_t);
-            let alpha = (f32::from(fg.a()) * (1.0 - 0.18 * state.active_t)).round() as u8;
-            f.set_theme(themes::hud(&hud).with_fg(fg.with_alpha(alpha)));
+            let fg = Progress::from(state).ink(rest_fg, hover_fg);
+            f.set_theme(themes::hud(&hud).with_fg(fg));
             f.centered(size.0, size.1, |f| f.icon(icon, 22.0));
         });
     f.set_theme(original);
@@ -179,11 +164,13 @@ pub(super) fn render_expandable_quick_toggle_tile(
             let state = f.response();
             let rest_icon = icon_fg;
             let hover_icon = if active {
-                hud.accent_text.lerp(hud.text, 0.35)
+                hud.hover_ink(hud.accent_text, hud.surface)
             } else {
                 hud.text
             };
-            f.set_theme(themes::hud(&hud).with_fg(rest_icon.lerp(hover_icon, state.hover_t)));
+            f.set_theme(
+                themes::hud(&hud).with_fg(Progress::from(state).ink(rest_icon, hover_icon)),
+            );
             f.icon(icon, 22.0);
             let label_w = (size.0 - 20.0 - 22.0 - 8.0 - 28.0 - 8.0).max(1.0);
             let title = ellipsize(f, title, type_scale.body, label_w);
@@ -381,7 +368,7 @@ pub(super) fn render_horizontal_fader(
             let hover = if color == hud.text {
                 hud.accent_text
             } else {
-                color.lerp(hud.text, 0.35)
+                hud.hover_ink(color, hud.surface)
             };
             let response = inline_action(
                 f,

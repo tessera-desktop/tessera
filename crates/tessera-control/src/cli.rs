@@ -402,7 +402,7 @@ fn parse_command(args: &[String]) -> Result<Command, ParseError> {
 }
 
 fn parse_diagnose(args: &[String]) -> Result<Command, ParseError> {
-    const HELP: &str = "Usage: tessera diagnose [stutter|direct-scanout|pacing|full] [--duration <1..=60>] [--facets <CSV>] [--out <PATH>]";
+    const HELP: &str = "Usage: tessera diagnose [stutter|direct-scanout|pacing|render|full] [--duration <1..=60>] [--facets <CSV>] [--out <PATH>]";
     check_help(args, HELP)?;
     let mut profile = tessera_telemetry::DiagnosticProfile::Stutter;
     let mut profile_set = false;
@@ -449,7 +449,7 @@ fn parse_diagnose(args: &[String]) -> Result<Command, ParseError> {
                     ParseError::new(
                         ParseErrorKind::InvalidValue,
                         format!(
-                            "unknown diagnostic profile '{arg}' (expected stutter, direct-scanout, pacing, or full)"
+                            "unknown diagnostic profile '{arg}' (expected stutter, direct-scanout, pacing, render, or full)"
                         ),
                     )
                 })?;

@@ -734,7 +734,7 @@ impl Chrome for Aperture {
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
     ) -> Option<CursorShape> {
-        self.active.then_some(CursorShape::Default)
+        self.active.then_some(CursorShape::Crosshair)
     }
 
     fn update(&mut self, update: ChromeUpdate<'_>) {

@@ -1,16 +1,16 @@
 ---
 id: ADR-0192
 title: "A First-Party Miracast Caster as an Out-of-Process Crate"
-status: accepted
+status: superseded
 date: 2026-10-31
 scope: casting, runtime/wireless
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0192. A First-Party Miracast Caster as an Out-of-Process Crate
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-10-31
 - Amended by: [ADR-0332](0332-wireless-service-ownership.md) — Kestrel and NetworkManager are the two production wireless providers.
 - Amended by: [ADR-0338](0338-optional-miracast-module.md) — Miracast is an opt-in compile-time module (`miracast` feature) excluded from default builds and installs.
@@ -50,8 +50,8 @@ negative_knowledge: true
 > **opt-in** path: PipeWire sink-monitor/microphone capture → AAC-LC 48 kHz
 > stereo → the same MPEG2-TS/RTP flow, with the sink's AAC echoed in M5. It is
 > not a default; `[cast] audio = false`. HDCP and UIBC remain non-goals. See
-> [Miracast Source](../explanation/miracast-source.md#75-audio) and the
-> [operational runbook](../dev/guides/runbooks/miracast.md).
+> [Miracast Source](0353-archive-miracast.md#archive) and the
+> [operational runbook](0353-archive-miracast.md#archive).
 
 ## Context and Problem Statement
 

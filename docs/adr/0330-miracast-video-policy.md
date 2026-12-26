@@ -1,16 +1,16 @@
 ---
 id: ADR-0330
 title: "Receiver-aware Miracast video policy"
-status: accepted
+status: superseded
 date: 2026-12-19
 scope: [desktop/settings, core/ipc, media/cast]
-superseded_by: null
+superseded_by: ADR-0353
 negative_knowledge: true
 ---
 
 # 0330. Receiver-aware Miracast video policy
 
-- Status: Accepted
+- Status: Superseded by [ADR-0353](0353-archive-miracast.md)
 - Date: 2026-12-19
 - Extended by: [ADR-0331](0331-miracast-capture-backpressure.md)
 - Amended by: [ADR-0333](0333-live-miracast-output-control.md) — live automatic budgets and confirmed history

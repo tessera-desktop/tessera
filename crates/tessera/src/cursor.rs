@@ -15,10 +15,9 @@
 //!   pre-rendered sprites gets its own art, unchanged. This keeps conventional
 //!   themes working without making bitmaps the contract.
 //!
-//! A full original vector cursor theme is embedded in the binary
-//! (`crates/tessera-assets/assets/cursors/tessera-user-light`, original MIT SVG art maintained
-//! in-tree) so a crisp standalone cursor always exists with zero external
-//! files.
+//! The default human theme is embedded in light and dark fills. Its automatic
+//! name follows the shell foreground without filesystem lookup. AI cursors
+//! belong exclusively to the Agent feedback layer.
 //!
 //! Hotspot convention: the bundled art stamps each cursor's hotspot on the
 //! `<svg>` root as `data-hotspot-x` / `data-hotspot-y`, in the SVG's own
@@ -29,7 +28,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use tessera_assets::cursors::{self, EmbeddedDir};
+use tessera_assets::cursors;
+use tessera_desktop::settings::{ColorScheme, DEFAULT_CURSOR_THEME, DesktopPreferences};
 use tessera_primitives::cursor_shape::xdg_names;
 
 /// The largest sprite any cursor theme may produce.
@@ -39,6 +39,12 @@ use tessera_primitives::cursor_shape::xdg_names;
 /// would silently fall back to the software path on every frame. Clamping here
 /// keeps the failure at load time and out of the frame loop.
 const MAX_CURSOR_SPRITE: u32 = 256;
+
+/// Key the upload by the exact pixel extent the rasterizer receives. Two
+/// fractional output scales in the same quarter-step can need different art.
+fn sprite_pixels(size: u32, scale: f32) -> u32 {
+    ((size as f32 * scale.max(0.25)).round() as u32).clamp(1, MAX_CURSOR_SPRITE)
+}
 
 /// One rasterized cursor image: premultiplied BGRA8 pixels with its hotspot.
 struct RasterCursor {
@@ -146,114 +152,82 @@ enum Source {
     Dir(PathBuf),
     Bundled,
     BundledDark,
-    BundledAiLight,
-    BundledAiDark,
 }
 
 impl Source {
-    fn files(&self) -> &'static EmbeddedDir {
-        match self {
-            Source::Bundled => &cursors::USER_LIGHT,
-            Source::BundledDark => &cursors::USER_DARK,
-            Source::BundledAiLight => &cursors::AI_LIGHT,
-            Source::BundledAiDark => &cursors::AI_DARK,
-            // A directory has no embedded table; callers reach it through
-            // `read` below.
-            Source::Dir(_) => &cursors::USER_LIGHT,
+    fn automatic(scheme: ColorScheme) -> Self {
+        if scheme.or_dark() == ColorScheme::Light {
+            Self::BundledDark
+        } else {
+            Self::Bundled
         }
     }
 
-    /// Read `<name>.<ext>` from this source.
-    fn read(&self, name: &str, ext: &str) -> Option<Cow<'_, [u8]>> {
-        match self {
-            Source::Dir(dir) => std::fs::read(dir.join(format!("{name}.{ext}")))
-                .ok()
-                .map(Cow::Owned),
-            _ => self
-                .files()
-                .get_file(format!("cursors/{name}.{ext}"))
-                .map(Cow::Borrowed),
-        }
-    }
-
-    /// The compiled SVG document for `name`, if this source provides one.
-    ///
-    /// `.svgz` is tried after `.svg`, because it is the same document under gzip
-    /// and a theme may ship either. Decompression goes through the shared asset
-    /// helper so a bundled asset and a filesystem theme obey one rule.
-    ///
-    /// Parsing happens once per source/name lookup; the caller (`load_shape`)
-    /// walks the chain and takes the first hit, so a theme that only carries
-    /// `<name>.png` costs two failed file reads and no parse.
-    fn document(&self, name: &str) -> Option<tessera_assets::VectorDocument> {
-        for extension in tessera_assets::VECTOR_EXTENSIONS {
-            let Some(bytes) = self.read(name, extension) else {
-                continue;
-            };
-            let Ok(text) = tessera_assets::decompress_if_gzip(bytes.into_owned()) else {
-                continue; /* a corrupt .svgz must not hide a valid .svg */
-            };
-            if let Ok(document) = tessera_assets::VectorDocument::parse(&text) {
-                return Some(document);
+    fn load(&self, name: &str, out: u32) -> Option<RasterCursor> {
+        let document = match self {
+            Self::Bundled => cursors::USER_LIGHT.cursor(name)?,
+            Self::BundledDark => cursors::USER_DARK.cursor(name)?,
+            Self::Dir(dir) => {
+                let document = tessera_assets::VECTOR_EXTENSIONS.iter().find_map(|ext| {
+                    tessera_assets::VectorDocument::from_file(&dir.join(format!("{name}.{ext}")))
+                        .ok()
+                });
+                if let Ok(png) = std::fs::read(dir.join(format!("{name}.png")))
+                    && let Some(raster) = decode_png_cursor(&png, document.as_ref(), out)
+                {
+                    return Some(raster);
+                }
+                document?
             }
-        }
-        None
+        };
+        compile_svg_cursor(&document, out)
     }
 }
 
 /// A resolved cursor theme: the search chain of candidate sources.
-pub struct CursorTheme {
+struct CursorTheme {
     chain: Vec<Source>,
     size: u32,
 }
 
 impl CursorTheme {
-    /// Resolve a theme by name and preferred size. The search chain follows
-    /// `index.theme` inheritance, breadth-first (cycles cut), and always ends with
-    /// the bundled tessera-user-light theme so a cursor exists even when nothing
-    /// is installed.
-    pub fn resolve(name: &str, size: u32) -> CursorTheme {
-        let roots = search_roots();
+    /// Only explicitly named external themes consult XDG search roots.
+    /// An inherited built-in theme is complete, so it ends the search.
+    fn resolve(name: &str, size: u32, scheme: ColorScheme) -> CursorTheme {
         let mut chain = Vec::new();
-        let mut queue = vec![name.to_string()];
+        let mut queue = std::collections::VecDeque::from([name.to_owned()]);
         let mut seen = std::collections::HashSet::new();
-        while let Some(theme) = queue.pop() {
+        let roots = std::cell::LazyCell::new(search_roots);
+        while let Some(theme) = queue.pop_front() {
             if !seen.insert(theme.clone()) {
                 continue;
             }
             match theme.as_str() {
+                DEFAULT_CURSOR_THEME => break,
                 "tessera-user-light" | "Tessera" => {
                     chain.push(Source::Bundled);
-                    continue;
+                    break;
                 }
                 "tessera-user-dark" => {
                     chain.push(Source::BundledDark);
-                    continue;
+                    break;
                 }
-                "tessera-ai-light" => {
-                    chain.push(Source::BundledAiLight);
-                    continue;
-                }
-                "tessera-ai-dark" => {
-                    chain.push(Source::BundledAiDark);
-                    continue;
-                }
+                // Reserved even in an external theme's inheritance chain.
+                "tessera-ai-light" | "tessera-ai-dark" => continue,
                 _ => {}
             }
-            for root in &roots {
+            for root in roots.iter() {
                 let dir = root.join(&theme);
                 if dir.is_dir() {
-                    for inherited in theme_inherits(&dir) {
-                        if !seen.contains(&inherited) {
-                            queue.push(inherited);
-                        }
-                    }
+                    queue.extend(theme_inherits(&dir));
                     chain.push(Source::Dir(dir.join("cursors")));
                     break;
                 }
             }
         }
-        chain.push(Source::Bundled);
+        if !matches!(chain.last(), Some(Source::Bundled | Source::BundledDark)) {
+            chain.push(Source::automatic(scheme));
+        }
         CursorTheme {
             chain,
             size: size.max(1),
@@ -266,11 +240,7 @@ impl CursorTheme {
         self.chain.iter().any(|s| matches!(s, Source::Dir(_)))
     }
 
-    /// How many filesystem sources can actually paint something.
-    ///
-    /// Two reasons a resolved theme directory contributes nothing: it ships only
-    /// Xcursor binaries (unsupported by design), or it ships SVG the compiler
-    /// rejected. Both are worth a log line, and both are distinguishable here.
+    /// Count directories with supported file extensions without decoding every shape.
     fn filesystem_sources(&self) -> (usize, usize) {
         let mut usable = 0;
         let mut total = 0;
@@ -296,31 +266,20 @@ impl CursorTheme {
         (usable, total)
     }
 
-    /// Load the best cursor for a `wp_cursor_shape` value at `scale`, trying each
-    /// candidate name down the inheritance chain.
+    /// Try each theme's canonical name and aliases before its parent. Otherwise
+    /// the complete built-in fallback would preempt every external alias.
     ///
     /// Per candidate name and source, a pre-baked `.png` wins when present (the
     /// theme declared its own pixels), otherwise the `.svg` is compiled. The
     /// hotspot always comes from the SVG metadata when there is one, so a theme
     /// that ships both keeps a single source of truth for its hotspot.
     fn load_shape(&self, shape: u32, scale: f32) -> Option<RasterCursor> {
-        let out = ((self.size as f32 * scale.max(0.25)).round() as u32).max(1);
-        for name in xdg_names(shape) {
-            for source in &self.chain {
-                let document = source.document(name);
-                if let Some(png) = source.read(name, "png")
-                    && let Some(raster) = decode_png_cursor(&png, document.as_ref(), out)
-                {
-                    return Some(raster);
-                }
-                if let Some(document) = document.as_ref()
-                    && let Some(raster) = compile_svg_cursor(document, out)
-                {
-                    return Some(raster);
-                }
-            }
-        }
-        None
+        let out = sprite_pixels(self.size, scale);
+        self.chain.iter().find_map(|source| {
+            xdg_names(shape)
+                .iter()
+                .find_map(|name| source.load(name, out))
+        })
     }
 }
 
@@ -339,42 +298,44 @@ pub struct LoadedCursor {
     pub yhot: f32,
 }
 
-/// Upload and cache theme cursors per (shape, scale). Keys are cheap; themes are
+/// Upload and cache theme cursors per (shape, pixel size). Keys are cheap; themes are
 /// reloaded only when the runtime's effective preference changes.
 pub struct CursorCache {
-    theme: Option<(String, u32, CursorTheme)>,
+    theme: Option<CursorTheme>,
     cursors: HashMap<(u32, u32), Option<LoadedCursor>>,
     preference_theme: String,
     preference_size: u32,
+    scheme: ColorScheme,
 }
 
 impl Default for CursorCache {
     fn default() -> Self {
-        Self {
-            theme: None,
-            cursors: HashMap::new(),
-            preference_theme: "default".into(),
-            preference_size: 24,
-        }
+        Self::new(&DesktopPreferences::default())
     }
 }
 
 impl CursorCache {
-    /// Install the runtime's already-resolved cursor preferences. Environment
-    /// overrides are resolved once in the compositor settings pipeline, so this
-    /// rendering cache has no independent source of truth.
-    pub fn set_preferences(&mut self, theme: String, size: u32) {
-        if self.preference_theme != theme || self.preference_size != size {
-            self.preference_theme = theme;
-            self.preference_size = size;
-            self.theme = None;
-            self.cursors.clear();
+    pub fn new(preferences: &DesktopPreferences) -> Self {
+        Self {
+            theme: None,
+            cursors: HashMap::new(),
+            preference_theme: preferences.cursor_theme.clone(),
+            preference_size: preferences.cursor_size,
+            scheme: preferences.color_scheme.or_dark(),
         }
     }
 
-    /// The effective pair supplied by the compositor preference resolver.
-    fn effective(&self) -> (String, u32) {
-        (self.preference_theme.clone(), self.preference_size)
+    /// The runtime already applied environment overrides. Do not persist a
+    /// concrete polarity in place of the user's automatic preference.
+    pub fn set_preferences(&mut self, preferences: &DesktopPreferences) -> bool {
+        if self.preference_theme == preferences.cursor_theme
+            && self.preference_size == preferences.cursor_size
+            && self.scheme == preferences.color_scheme.or_dark()
+        {
+            return false;
+        }
+        *self = Self::new(preferences);
+        true
     }
 
     /// Half-extent bound of the largest cursor sprite the active shape can show
@@ -383,23 +344,21 @@ impl CursorCache {
     /// when present (no GPU work) and falls back to a generous multiple of the
     /// preference size otherwise, since the true sprite is only known after `get`
     /// has rasterized it at least once.
-    pub fn sprite_extent(&self, shape: u32, scale: f32) -> Option<f32> {
-        let key = (shape, (scale * 4.0).round() as u32);
+    pub fn sprite_extent(&self, shape: u32, scale: f32) -> f32 {
+        let key = (shape, sprite_pixels(self.preference_size, scale));
         if let Some(Some(loaded)) = self.cursors.get(&key) {
             // The hotspot can sit anywhere in the sprite, so the position plus
             // this half-extent always contains the drawn pixels.
-            return Some(
-                loaded
-                    .width
-                    .max(loaded.height)
-                    .max(loaded.xhot.max(loaded.yhot) * 2.0)
-                    / 2.0
-                    + 2.0,
-            );
+            let reach = loaded
+                .xhot
+                .max(loaded.yhot)
+                .max(loaded.width - loaded.xhot)
+                .max(loaded.height - loaded.yhot);
+            return reach / scale.max(0.25) + 2.0;
         }
         // Unrasterized yet (first frames, a hidden cursor): the preference size
         // scaled up with a wide safety factor covers theme variation.
-        Some(self.preference_size as f32 * scale.clamp(1.0, 3.0) * 2.0)
+        self.preference_size as f32 * scale.clamp(1.0, 3.0) * 2.0
     }
 
     /// The cursor for a `wp_cursor_shape` value at `scale`. The bundled Tessera
@@ -411,40 +370,35 @@ impl CursorCache {
         shape: u32,
         scale: f32,
     ) -> Option<&LoadedCursor> {
-        let (name, size) = self.effective();
-        if !matches!(&self.theme, Some((n, s, _)) if *n == name && *s == size) {
-            let theme = CursorTheme::resolve(&name, size);
+        let theme = self.theme.get_or_insert_with(|| {
+            let name = self.preference_theme.as_str();
+            let size = self.preference_size;
+            let theme = CursorTheme::resolve(name, size, self.scheme);
             if matches!(
-                name.as_str(),
-                "tessera-user-light" | "tessera-user-dark" | "Tessera"
+                name,
+                DEFAULT_CURSOR_THEME | "tessera-user-light" | "tessera-user-dark" | "Tessera"
             ) {
                 log::info!("cursor: using bundled {name:?} at {size} logical px");
             } else if theme.has_filesystem() {
                 let (usable, total) = theme.filesystem_sources();
                 if usable < total {
                     log::warn!(
-                        "cursor: {}/{total} directory of theme {name:?} contains no svg or png \
-                         cursors (Xcursor binaries are unsupported); those shapes fall back to \
-                         the bundled tessera-user-light theme",
+                        "cursor: {}/{total} directories of theme {name:?} contain no SVG or PNG cursors \
+                         (Xcursor binaries are unsupported); missing shapes use the bundled human theme",
                         total - usable,
                     );
                 } else {
-                    log::info!(
-                        "cursor: using SVG theme {name:?} at {size} logical px; missing shapes \
-                         fall back to the bundled tessera-user-light theme"
-                    );
+                    log::info!("cursor: using SVG theme {name:?} at {size} logical px");
                 }
             } else {
                 log::info!(
-                    "cursor: theme {name:?} not installed; using bundled tessera-user-light theme \
-                     at {size} logical px"
+                    "cursor: theme {name:?} unavailable for human input; \
+                     using bundled human theme at {size} logical px"
                 );
             }
-            self.theme = Some((name, size, theme));
-            self.cursors.clear();
-        }
-        let key = (shape, (scale * 4.0).round() as u32);
-        let (_, _, theme) = self.theme.as_ref()?;
+            theme
+        });
+        let key = (shape, sprite_pixels(self.preference_size, scale));
         self.cursors
             .entry(key)
             .or_insert_with(|| {
@@ -660,26 +614,117 @@ pub(crate) fn prepare_client_hardware_cursor<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_shape_has_at_least_one_candidate_name() {
-        for shape in [1, 4, 9, 13, 18, 23, 26, 32] {
-            assert!(!xdg_names(shape).is_empty(), "shape {shape}");
-        }
-        assert_eq!(xdg_names(1)[0], "default");
-        assert_eq!(xdg_names(9)[0], "text");
-        assert_eq!(xdg_names(36)[0], "all-resize");
-    }
+    use tessera_primitives::cursor_shape::DEFAULT_SHAPE;
 
     #[test]
     fn resolution_always_appends_the_bundled_fallback() {
         // No filesystem theme by this name exists on the test host, yet the chain
         // must still resolve a cursor via the bundled theme.
-        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 24);
+        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 24, ColorScheme::Dark);
         assert!(
             theme.chain.iter().any(|s| matches!(s, Source::Bundled)),
             "bundled fallback is always present"
         );
+    }
+
+    #[test]
+    fn automatic_cursor_and_missing_or_agent_themes_follow_the_human_foreground() {
+        for name in [
+            DEFAULT_CURSOR_THEME,
+            "tessera-nonexistent-theme-xyz",
+            "tessera-ai-light",
+            "tessera-ai-dark",
+        ] {
+            for scheme in [ColorScheme::System, ColorScheme::Dark, ColorScheme::Light] {
+                let theme = CursorTheme::resolve(name, 24, scheme);
+                let expected = match scheme {
+                    ColorScheme::Light => &cursors::USER_DARK,
+                    _ => &cursors::USER_LIGHT,
+                };
+                assert!(!theme.has_filesystem());
+                let loaded = theme.load_shape(DEFAULT_SHAPE, 1.0).unwrap();
+                let expected_svg = expected.get_file("cursors/default.svg").unwrap();
+                let document = tessera_assets::VectorDocument::parse(expected_svg).unwrap();
+                let raster = compile_svg_cursor(&document, 24).unwrap();
+                assert_eq!(loaded.pixels, raster.pixels, "{name} {scheme:?}");
+                assert_eq!((loaded.xhot, loaded.yhot), (6, 3));
+            }
+        }
+    }
+
+    #[test]
+    fn cache_invalidates_on_polarity_size_and_theme_changes_only() {
+        let mut cache = CursorCache::default();
+        let mut preferences = DesktopPreferences {
+            color_scheme: ColorScheme::Dark,
+            ..DesktopPreferences::default()
+        };
+        cache.cursors.insert((1, 24), None);
+        assert!(!cache.set_preferences(&preferences));
+        assert!(!cache.cursors.is_empty());
+        preferences.color_scheme = ColorScheme::Light;
+        assert!(cache.set_preferences(&preferences));
+        assert!(cache.cursors.is_empty());
+        assert_eq!(preferences.cursor_theme, DEFAULT_CURSOR_THEME);
+        preferences.cursor_size = 32;
+        assert!(cache.set_preferences(&preferences));
+        preferences.cursor_theme = "default".into();
+        assert!(cache.set_preferences(&preferences));
+        assert_eq!(cache.preference_theme, "default");
+        assert!(!cache.set_preferences(&preferences));
+    }
+
+    #[test]
+    fn uploaded_cursor_follows_scheme_and_exact_output_scale() {
+        let Ok(device) = optics_gfx::Device::new(true, &[], &[], 0) else {
+            eprintln!("skipping cursor upload test because Vulkan is unavailable");
+            return;
+        };
+        let mut preferences = DesktopPreferences {
+            color_scheme: ColorScheme::Dark,
+            ..DesktopPreferences::default()
+        };
+        let mut cache = CursorCache::new(&preferences);
+        let before = cache.get(&device, DEFAULT_SHAPE, 1.0).unwrap();
+        let hotspot = (before.xhot, before.yhot);
+        let pixels = before.pixels.clone();
+        preferences.color_scheme = ColorScheme::Light;
+        assert!(cache.set_preferences(&preferences));
+        let after = cache.get(&device, DEFAULT_SHAPE, 1.0).unwrap();
+        assert_ne!(pixels, after.pixels);
+        assert_eq!(hotspot, (after.xhot, after.yhot));
+        // These outputs would share an entry if keyed by quarter-scale steps.
+        for (scale, width) in [(1.20, 29.0), (1.30, 31.0)] {
+            let image = cache.get(&device, DEFAULT_SHAPE, scale).unwrap();
+            assert_eq!(image.width, width);
+            let reach = (image.height - image.yhot) / scale;
+            assert!(cache.sprite_extent(DEFAULT_SHAPE, scale) >= reach);
+        }
+    }
+
+    #[test]
+    fn external_alias_precedes_bundled_default_but_never_replaces_the_hand() {
+        let tmp = std::env::temp_dir().join(format!("tessera-cursor-alias-{}", std::process::id()));
+        let dir = tmp.join("cursors");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            tmp.join("index.theme"),
+            "[Icon Theme]\nInherits=tessera-ai-light,tessera-user-dark\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("left_ptr.svg"),
+            br#"<svg viewBox="0 0 8 8"><rect width="8" height="8"/></svg>"#,
+        )
+        .unwrap();
+        let theme = CursorTheme::resolve(tmp.to_str().unwrap(), 24, ColorScheme::Dark);
+        let arrow = theme.load_shape(DEFAULT_SHAPE, 1.0).unwrap();
+        let hand = theme.load_shape(4, 1.0).unwrap();
+        std::fs::remove_dir_all(tmp).unwrap();
+        assert_eq!(theme.chain.len(), 2);
+        assert!(matches!(theme.chain.last(), Some(Source::BundledDark)));
+        assert_eq!(arrow.pixels[3], 255);
+        assert_eq!(hand.pixels[3], 0);
     }
 
     #[test]
@@ -712,8 +757,8 @@ mod tests {
 
     #[test]
     fn bundled_polarities_cover_shapes_without_moving_hotspots() {
-        let light = CursorTheme::resolve("tessera-user-light", 24);
-        let dark = CursorTheme::resolve("tessera-user-dark", 24);
+        let light = CursorTheme::resolve("tessera-user-light", 24, ColorScheme::Dark);
+        let dark = CursorTheme::resolve("tessera-user-dark", 24, ColorScheme::Dark);
         assert!(matches!(light.chain.first(), Some(Source::Bundled)));
         assert!(matches!(dark.chain.first(), Some(Source::BundledDark)));
         for shape in 1..=36 {
@@ -733,45 +778,15 @@ mod tests {
                 );
             }
         }
-        let legacy = CursorTheme::resolve("Tessera", 24)
+        let legacy = CursorTheme::resolve("Tessera", 24, ColorScheme::Dark)
             .load_shape(1, 1.0)
             .unwrap();
         assert_eq!(legacy.pixels, light.load_shape(1, 1.0).unwrap().pixels);
     }
 
     #[test]
-    fn ai_bundled_polarities_cover_shapes() {
-        let ai_light = CursorTheme::resolve("tessera-ai-light", 24);
-        let ai_dark = CursorTheme::resolve("tessera-ai-dark", 24);
-        assert!(matches!(
-            ai_light.chain.first(),
-            Some(Source::BundledAiLight)
-        ));
-        assert!(matches!(ai_dark.chain.first(), Some(Source::BundledAiDark)));
-        for shape in 1..=36 {
-            let a = ai_light.load_shape(shape, 1.0).expect("ai light shape");
-            let b = ai_dark.load_shape(shape, 1.0).expect("ai dark shape");
-            assert_eq!((a.xhot, a.yhot), (b.xhot, b.yhot));
-            assert_eq!((a.width, a.height), (b.width, b.height));
-            assert_ne!(a.pixels, b.pixels, "polarity must change pixels");
-            assert!(a.pixels.chunks_exact(4).any(|pixel| pixel[3] > 0));
-        }
-
-        // The user and Agent default cursors must be visually distinguishable:
-        // the whole point of the dedicated AI theme.
-        let user = CursorTheme::resolve("tessera-user-light", 24)
-            .load_shape(1, 1.0)
-            .unwrap();
-        let ai = ai_light.load_shape(1, 1.0).unwrap();
-        assert_ne!(
-            user.pixels, ai.pixels,
-            "AI cursor must have distinct geometry from user cursor"
-        );
-    }
-
-    #[test]
     fn bundled_theme_compiles_the_default_cursor() {
-        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 24);
+        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 24, ColorScheme::Dark);
         let img = theme
             .load_shape(1, 1.0)
             .expect("bundled default (left_ptr) cursor compiles");
@@ -787,18 +802,22 @@ mod tests {
 
     #[test]
     fn hotspot_scales_with_render_size() {
-        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 32);
+        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 32, ColorScheme::Dark);
         let img = theme.load_shape(1, 1.0).expect("bundled left_ptr");
-        // left_ptr hotspot (64, 28) in 256-space -> 8, 4 at 32px.
-        assert_eq!(img.xhot, 8, "x hot scales: 64 * 32 / 256 = 8");
-        assert_eq!(img.yhot, 4, "y hot scales: 28 * 32 / 256 = 3.5 -> 4");
+        // Human default hotspot (6, 2.625) in 24-space -> (8, 4) at 32 px.
+        assert_eq!((img.xhot, img.yhot), (8, 4));
+        for (scale, pixels) in [(1.4, 45), (1.5, 48), (1.6, 51)] {
+            let sprite = theme.load_shape(DEFAULT_SHAPE, scale).unwrap();
+            assert_eq!(sprite_pixels(32, scale), pixels);
+            assert_eq!(sprite.width, pixels);
+        }
     }
 
     #[test]
     fn sprite_size_is_clamped_to_the_scanout_ceiling() {
-        // The source art is 256px; requesting far more must not allocate a giant
+        // Requesting far more than the native size must not allocate a giant
         // sprite, it is clamped to the hardware cursor ceiling.
-        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 4096);
+        let theme = CursorTheme::resolve("tessera-nonexistent-theme-xyz", 4096, ColorScheme::Dark);
         let img = theme.load_shape(9, 4.0).expect("bundled text cursor");
         assert_eq!(img.width, MAX_CURSOR_SPRITE);
         assert!(img.width <= MAX_CURSOR_SPRITE);

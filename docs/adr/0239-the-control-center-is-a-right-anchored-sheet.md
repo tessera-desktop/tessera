@@ -11,6 +11,7 @@ negative_knowledge: true
 # ADR-0239: The Control Center is a right-anchored sheet, not a full-output canvas
 
 - Status: Accepted
+- Amended by: [ADR-0353](0353-archive-miracast.md) — Dial no longer has a receiver tile or page.
 - [ADR-0308](0308-adaptive-hot-zones-and-notification-placement.md) updates sheet placement and motion.
 - Date: 2026-11-16
 - Deciders: Tessera Maintainers

@@ -7,16 +7,15 @@ How to build and run tessera for development.
 | Requirement | Notes |
 |-------------|-------|
 | Rust toolchain | `rustc` and `cargo`, edition 2024 (1.89+) |
-| Optics `0.0.124` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
+| Optics `0.0.125` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
 | Git, Python 3.11+ and `readelf` | Session launchers verify the resolved source and the resulting ELF dependencies |
 | Meson, Ninja, pkg-config and a C23 compiler | To build the Optics libraries |
 | Slang compiler | `slangc` 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) compiles Optics and Tessera's native shaders |
 | SPIR-V validator | `spirv-val` from SPIRV-Tools; the shader toolchain validates every artifact at build time |
 | Vulkan 1.3 runtime and loader | gfx is Vulkan-first |
-| Wayland client and protocols | `wayland-client`, `wayland-protocols`, and `wayland-scanner` for the nested backend |
+| Wayland client and protocols | `wayland-client`, `wayland-cursor`, `wayland-protocols`, and `wayland-scanner` for the nested backend |
 | libxkbcommon | Server compiles the default keymap at startup for `wl_keyboard` |
-| PipeWire 0.3.50+ (`libpipewire-0.3-dev`) | Required by `tessera-audio` for short-form native playback and by `tessera-cast-capture` |
-| VA-API / DRM / FFmpeg dev headers (`libva-dev`, `libdrm-dev`, `libavcodec-dev`, `libavutil-dev`, `libswscale-dev`) | Optional — required only when building the opt-in Miracast `tessera-cast-capture` crate ([ADR-0338](../../adr/0338-optional-miracast-module.md)) |
+| PipeWire 0.3.50+ (`libpipewire-0.3-dev`) | Required by `tessera-audio` for short-form native playback |
 | A running Wayland session | `$WAYLAND_DISPLAY` must be set to run the nested backend |
 | bubblewrap + systemd user manager | Required for real Interaction Domain application sandbox tests |
 
@@ -38,7 +37,7 @@ checkout without one forcing its setup on the other:
 
 | Concern | Canonical workflow | Local workflow |
 |---------|--------------------|----------------|
-| Rust bindings | Locked Optics `0.0.124` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
+| Rust bindings | Locked Optics `0.0.125` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
 | Native linkage | Static `liboptics_*.a` archives by default (override with `OPTICS_DYNAMIC=1`) | Shared `liboptics_*.so` from `../optics/build` via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
 | `.cargo/config.toml` | Absent | A copy of `.cargo/optics-local.toml` |
 | `Cargo.lock` | Canonical and committed | Worktree-local and excluded from commits |
@@ -146,12 +145,12 @@ for daily commits, rebases, release promotion, and merging `local` into
 ### Canonical workflow (contributor)
 
 For everyone contributing to Tessera only. You do **not** need a sibling
-`optics` checkout. Build the matching Optics `0.0.124` once so its native
+`optics` checkout. Build the matching Optics `0.0.125` once so its native
 libraries, headers, and `.pc` files land in the system paths, then drive Tessera
 with ordinary `cargo` commands against the locked bindings.
 
 Follow the [native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
-when the pinned Optics commit changes. All three modules must report `0.0.124`.
+when the pinned Optics commit changes. All three modules must report `0.0.125`.
 
 **Daily development** needs no further Optics work — just Cargo:
 
@@ -198,9 +197,9 @@ Persistent settings are edited in the Settings application:
 `cargo run -p tessera-settings -- display` against a running session. A debug
 compositor recognizes the sibling development binary; see
 [Nested Backend](nested-backend.md) when the two builds live in different
-directories. Distribution installation,
-which owns systemd units, D-Bus services, and portal metadata, is documented
-separately in [Build and Run](../../how-to/build-and-run.md#install-manifest).
+directories. The [install manifest](../../how-to/build-and-run.md#install-manifest)
+lists the systemd units, session wrapper, PAM configuration and Settings
+metadata. The [portal backend](../../how-to/portals.md) ships separately.
 
 The compositor creates a `VkSurfaceKHR` on gfx's Vulkan instance and presents
 the shell. Local-workflow binaries and test harnesses re-emit the uninstalled
@@ -257,9 +256,16 @@ corpus, not a performance guarantee for real desktops or other CPUs.
 
 ## Tests
 
+From the repository root, run the default packages and the launcher and
+packaging tests. The latter use GNU Make and coreutils in temporary directories.
+
 ```bash
-cargo nextest run --locked
+./scripts/with-optics.sh cargo nextest run --locked
+python3 -B -m unittest discover -s scripts/tests -t scripts
 ```
+
+The [review gates](workflow.md#gate-a-mechanical-gates) also cover the full
+workspace and headless rendering.
 
 See [local test commands](../standards/testing.md#local-test-commands) and the
 [kernel-level sandbox tests](../standards/testing.md#kernel-level-sandbox-tests).
@@ -276,7 +282,7 @@ workflow or the installed libraries in the canonical workflow.
 | DRM runner rejects root | Log in as the normal seat user; do not bypass logind or seatd with `sudo` |
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | In the local workflow, build the sibling tree; in the canonical workflow, install the matching Optics release |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH`; the shader stack no longer uses `glslangValidator` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.124` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.125` validates every shader artifact |
 | `vkCreateSwapchainKHR: function pointer was NULL` | `VK_KHR_swapchain` not enabled; the backend requests it, so check the gfx device extensions |
 | `error while loading shared libraries: liboptics_gfx*.so` / `liboptics_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
 | `Interaction Domain cgroup isolation is unavailable` | Run Tessera in the packaged systemd user service; a shared terminal scope cannot satisfy controller delegation |

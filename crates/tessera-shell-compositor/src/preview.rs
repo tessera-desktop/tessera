@@ -170,7 +170,7 @@ mod tests {
         let cards = [card(7, 20)];
         let selected = card_material(&design, PreviewCardState::Selected, cards[0].corner_radius);
         assert_eq!(selected.corner_radii.tl, design.radii.control);
-        assert_eq!(selected.bg, design.selection.selected_tint);
+        assert_eq!(selected.bg, design.interaction.current);
         assert_eq!(cards[0].geometry.label.size.h, 20);
     }
 
@@ -195,8 +195,14 @@ mod tests {
         let hovered = card_material(&design, PreviewCardState::Hovered, 9.0);
         let selected = card_material(&design, PreviewCardState::Selected, 9.0);
         assert_eq!(rest.bg, Color::TRANSPARENT);
-        assert_eq!(hovered.bg, design.selection.hover_tint);
-        assert_eq!(selected.bg, design.selection.selected_tint);
+        assert_eq!(
+            hovered.bg,
+            design
+                .interaction
+                .row
+                .tint(tessera_design::PointerState::Hover)
+        );
+        assert_eq!(selected.bg, design.interaction.current);
         assert_eq!(hovered.border_width, 0.0);
         assert_eq!(selected.border_width, 0.0);
         assert_eq!(selected.corner_radii.tl, 9.0);

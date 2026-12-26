@@ -175,8 +175,7 @@ pub(super) fn effective_desktop_preferences(
 }
 
 /// Whether the legacy source override makes the persistent `[wallpaper]`
-/// section inactive for this process. The optional model override is
-/// field-specific and can still be layered over a configured 2D source.
+/// section inactive for this process.
 pub(super) fn wallpaper_source_overridden() -> bool {
     nonempty_env("TESSERA_WALLPAPER").is_some()
 }
@@ -354,7 +353,7 @@ pub(super) fn load_config(
     )
 }
 
-/// Install a validated snapshot and rebuild the keymap and gesture map.
+/// Install a validated snapshot. Returns whether the human cursor changed.
 pub(super) fn apply_config_snapshot(
     config: Option<&tessera_config::Config>,
     keymap: &mut tessera_desktop::keybind::Keymap,
@@ -362,7 +361,7 @@ pub(super) fn apply_config_snapshot(
     server: &mut tessera_wayland::Server,
     shell: &mut tessera_shell::Shell,
     cursor_cache: &mut cursor::CursorCache,
-) {
+) -> bool {
     *keymap = build_keymap(config);
     *gesture_map = build_gesture_map(config);
     let preferences = effective_desktop_preferences(config);
@@ -394,7 +393,7 @@ pub(super) fn apply_config_snapshot(
         config,
         server.shell_dock(),
     ));
-    cursor_cache.set_preferences(preferences.cursor_theme, preferences.cursor_size);
+    cursor_cache.set_preferences(&preferences)
 }
 
 pub(super) fn validate_display_settings(

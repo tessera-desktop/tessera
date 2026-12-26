@@ -82,10 +82,9 @@ their manifests would duplicate the app's dependencies.
   product logic (`secret`, `state`, `ui`) and the style compositions. Only the
   FFI boundaries `render` (Vulkan, Wayland surfaces) and `profile` (libc
   time formatting) opt back in.
-- `xtask check-install-manifest` lists only `xtask` in `DEV_ONLY`. Examples are
-  not `bin` targets and are outside the check by construction.
-- `xtask check-panics` and `xtask check-bootstrap-admission` measure production
-  code under `src/` and `bin` entry points, so previews are outside both.
+- Examples stay outside the session binary list and the Makefile install
+  components. The [staging tests](../../scripts/tests/test_install.py)
+  compare installed paths against the public guide.
 
 ### Consequences
 

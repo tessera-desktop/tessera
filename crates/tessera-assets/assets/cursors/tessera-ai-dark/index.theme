@@ -1,8 +1,7 @@
 [Icon Theme]
 Name=Tessera AI Dark
-Comment=Original MIT-licensed ai cursor art.
+Comment=Centered operation feedback for the agent seat.
 Directories=cursors
-Inherits=tessera-user-dark
 
 [cursors]
 Size=24

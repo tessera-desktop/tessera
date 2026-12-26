@@ -500,7 +500,7 @@ fn escape_peels_menu_then_strip_then_page_then_sheet() {
 }
 
 #[test]
-fn entering_a_page_starts_its_scan_and_leaving_cast_stops_discovery() {
+fn wireless_pages_request_scans_without_assuming_discovery() {
     let mut panel = Dial::presented_for_test();
     panel.set_reduced_motion(false);
     let mut out = ChromeEvents::default();
@@ -508,8 +508,9 @@ fn entering_a_page_starts_its_scan_and_leaving_cast_stops_discovery() {
     assert_eq!(out.system_actions, vec![SystemAction::ScanWifi]);
 
     out.system_actions.clear();
-    panel.show_page(Page::Cast, &mut out);
-    assert_eq!(out.system_actions, vec![SystemAction::ScanCast]);
+    panel.status.bluetooth_enabled = Some(true);
+    panel.show_page(Page::Bluetooth, &mut out);
+    assert_eq!(out.system_actions, vec![SystemAction::ScanBluetooth]);
     assert!(
         !panel.scan_animating(),
         "a request alone does not confirm discovery"
@@ -517,7 +518,7 @@ fn entering_a_page_starts_its_scan_and_leaving_cast_stops_discovery() {
 
     out.system_actions.clear();
     panel.close(&mut out);
-    assert_eq!(out.system_actions, vec![SystemAction::StopCastDiscovery]);
+    assert!(out.system_actions.is_empty());
     assert!(!panel.scan_animating());
     assert_eq!(panel.page, Page::Main);
 }
@@ -2591,23 +2592,6 @@ fn bluetooth_detail_actions_validate() {
 }
 
 #[test]
-fn cast_detail_actions_validate() {
-    let mut out = ChromeEvents::default();
-    out.system_actions.push(SystemAction::ScanCast);
-    out.system_actions.push(SystemAction::ConnectCast {
-        sink: "/org/freedesktop/NetworkManager/WifiP2PPeer/1".to_string(),
-    });
-    out.system_actions
-        .push(SystemAction::DisconnectCast { session: 7 });
-    assert_eq!(out.system_actions.len(), 3);
-    assert!(
-        out.system_actions
-            .iter()
-            .all(|action| action.validate().is_ok())
-    );
-}
-
-#[test]
 fn bluetooth_tile_subtitle_prioritizes_the_connected_device() {
     let i18n = Localizer::default();
 
@@ -2645,86 +2629,6 @@ fn bluetooth_tile_subtitle_prioritizes_the_connected_device() {
         Dial::bluetooth_tile_subtitle(&connected, &i18n),
         "Sony WH-1000XM5"
     );
-}
-
-#[test]
-fn test_inv_arch_80_cast_tile_reflects_status() {
-    let i18n = Localizer::default();
-
-    // An idle desktop reads as not casting, with no fabricated count.
-    assert_eq!(
-        Dial::cast_tile_subtitle(&SystemStatus::default(), &i18n),
-        i18n.text(Message::NotCasting)
-    );
-
-    // A present extended display with no live stream names the display count.
-    let extended = SystemStatus {
-        virtual_displays: 2,
-        ..SystemStatus::default()
-    };
-    assert_eq!(
-        Dial::cast_tile_subtitle(&extended, &i18n),
-        format!("{} · 2", i18n.text(Message::Displays))
-    );
-
-    // A live casting stream wins over a merely-present display.
-    let casting = SystemStatus {
-        virtual_displays: 2,
-        cast_streams: 1,
-        ..SystemStatus::default()
-    };
-    assert_eq!(
-        Dial::cast_tile_subtitle(&casting, &i18n),
-        format!("{} · 1", i18n.text(Message::Casting))
-    );
-
-    // A live service session names the sink even before a compositor counter
-    // catches up; the subtitle never invents a session from network state.
-    let session = SystemStatus {
-        cast: tessera_desktop::system::CastStatus {
-            sessions: vec![tessera_desktop::system::CastSession {
-                id: 1,
-                sink_id: "peer".to_owned(),
-                sink_name: "Living Room TV".to_owned(),
-                state: tessera_desktop::system::CastSessionState::Streaming,
-                frames_sent: 30,
-                audio: Some("AAC 00000001 00".to_owned()),
-                failure: None,
-            }],
-            ..tessera_desktop::system::CastStatus::default()
-        },
-        ..SystemStatus::default()
-    };
-    assert_eq!(
-        Dial::cast_tile_subtitle(&session, &i18n),
-        format!("{} · Living Room TV", i18n.text(Message::Casting))
-    );
-}
-
-#[test]
-fn test_inv_arch_191_cast_tile_hidden_when_service_unavailable_and_idle() {
-    assert!(!Dial::show_cast_tile(&SystemStatus::default()));
-
-    let available = SystemStatus {
-        cast: tessera_desktop::system::CastStatus {
-            service: tessera_desktop::system::CastServiceState::Available,
-            ..tessera_desktop::system::CastStatus::default()
-        },
-        ..SystemStatus::default()
-    };
-    assert!(Dial::show_cast_tile(&available));
-
-    let virtual_only = SystemStatus {
-        virtual_displays: 1,
-        ..SystemStatus::default()
-    };
-    assert!(Dial::show_cast_tile(&virtual_only));
-
-    let stream_only = SystemStatus {
-        cast_streams: 1,
-        ..SystemStatus::default()
-    };
-    assert!(Dial::show_cast_tile(&stream_only));
 }
 
 #[test]
@@ -2959,14 +2863,11 @@ fn notification_shortcut_opens_switches_and_closes_independently() {
     assert!(panel.is_dial_active() && panel.open);
     assert!(!panel.is_echo_active());
     assert!(panel.animation_deadline_in().is_none());
-    panel.show_page(Page::Cast, &mut out);
+    panel.show_page(Page::Wifi, &mut out);
     panel.open_echo(&mut out);
     assert_eq!(panel.page, Page::Main);
     assert!(!panel.scan_animating());
-    assert_eq!(
-        out.system_actions,
-        [SystemAction::ScanCast, SystemAction::StopCastDiscovery]
-    );
+    assert_eq!(out.system_actions, [SystemAction::ScanWifi]);
     panel.toggle_echo(&mut out);
     assert!(!panel.open);
 }
@@ -3010,8 +2911,8 @@ fn profile_tile_opens_picker_without_changing_policy() {
     panel.status.power_profile.name = "work".into();
     panel.status.power_profile.available = vec!["work".into(), "travel".into()];
     let card = resolved(&mut panel).card;
-    // Without an active/available cast service, row 2 distributes Profiles,
-    // Do Not Disturb, and Dark Mode evenly across the full row (ADR-0338).
+    // Row 2 distributes Profiles,
+    // Do Not Disturb, and Dark Mode evenly across the full row (ADR-0353).
     let profiles = (
         card.x + layout::CARD_PAD + 30.0,
         card.y + layout::CARD_PAD + HEADER_H + layout::SECTION_GAP + TILE_H * 1.5 + TILE_GAP,
@@ -3293,7 +3194,7 @@ fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
             let result = ui.frame(input, |f| {
                 let base = themes::hud(&hud);
                 f.set_theme(base);
-                f.push_style(themes::dial_feedback(&hud));
+                f.push_style(hud.interaction.row_style(false));
                 let mut ink = Color::TRANSPARENT;
                 let response = inline_action(
                     f,
@@ -3369,7 +3270,7 @@ fn quick_toggle_tiles_keep_still_surface_on_hover_and_preserve_press_and_focus()
                 let result = ui.frame(input, |f| {
                     let base = themes::hud(&hud);
                     f.set_theme(base);
-                    f.push_style(themes::dial_feedback(&hud));
+                    f.push_style(hud.interaction.row_style(false));
                     let response = render_compact_quick_toggle_tile(
                         f,
                         "test-dnd",

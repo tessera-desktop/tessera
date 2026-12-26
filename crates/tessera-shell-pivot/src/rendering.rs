@@ -168,6 +168,22 @@ pub(super) fn max_panel_rect(display: (f32, f32)) -> Rect {
     panel_rect_with_height(display, height, 1.0)
 }
 
+/// The I-beam and text editing must cover the same part of the search bar.
+#[must_use]
+pub(super) fn search_field_rect(panel: Rect, has_query: bool) -> Rect {
+    let right = if has_query {
+        CLEAR_BTN_SIZE + 22.0
+    } else {
+        20.0
+    };
+    Rect {
+        x: panel.x + 48.0,
+        y: panel.y,
+        w: (panel.w - 48.0 - right).max(0.0),
+        h: SEARCH_HEIGHT.min(panel.h),
+    }
+}
+
 #[must_use]
 pub(super) fn clear_button_rect(panel: Rect) -> Rect {
     Rect {
@@ -299,12 +315,6 @@ pub(super) fn render_pivot(
     let mut outcome = RenderOutcome::None;
 
     // 2. Search bar (clean leading glyph + TextField + quiet clear button).
-    let search_rect = Rect {
-        x: panel.x,
-        y: panel.y,
-        w: panel.w,
-        h: SEARCH_HEIGHT,
-    };
     let icon_rect = Rect {
         x: panel.x + 20.0,
         y: panel.y + (SEARCH_HEIGHT - 18.0) * 0.5,
@@ -329,16 +339,7 @@ pub(super) fn render_pivot(
     );
 
     let has_query = !state.query().is_empty();
-    let right_reserve = if has_query {
-        CLEAR_BTN_SIZE + 22.0
-    } else {
-        20.0
-    };
-    let field = Rect {
-        x: search_rect.x + 48.0,
-        w: (search_rect.w - 48.0 - right_reserve).max(0.0),
-        ..search_rect
-    };
+    let field = search_field_rect(panel, has_query);
     frame.push_id("tessera-pivot-search");
     state.field.show(
         frame,
@@ -359,16 +360,17 @@ pub(super) fn render_pivot(
         if pressed && clear_hover {
             outcome = RenderOutcome::ClearQuery;
         }
+        let bg = design.interaction.row.paint(
+            frame,
+            "tessera-pivot-clear",
+            tessera_design::PointerState::at(clear_hover, pressed || down),
+        );
         frame.place(
             "tessera-pivot-clear",
             &chrome_place(
                 clear_rect,
                 LayoutOpts {
-                    bg: if clear_hover {
-                        design.selection.hover_tint
-                    } else {
-                        Color::TRANSPARENT
-                    },
+                    bg,
                     corner_radii: CornerRadii::uniform(CLEAR_BTN_SIZE * 0.5),
                     padding: Insets::ZERO,
                     cross: Align::Center,
@@ -445,7 +447,7 @@ pub(super) fn render_pivot(
                     let mut place = chrome_place(
                         pill_rect,
                         LayoutOpts {
-                            bg: design.colors.menu_surface_hover,
+                            bg: design.interaction.current,
                             corner_radii: row_radius,
                             padding: Insets::ZERO,
                             ..surface_layout()
@@ -518,21 +520,23 @@ pub(super) fn render_pivot(
                     (left, right)
                 };
 
+                let id = format!("tessera-pivot-row-{idx}");
                 let mut row_place = chrome_place(
                     row,
                     LayoutOpts {
-                        bg: if hovered && !selected {
-                            design.selection.hover_tint
-                        } else {
-                            Color::TRANSPARENT
-                        },
+                        bg: design.interaction.row_overlay(
+                            frame,
+                            &id,
+                            selected,
+                            tessera_design::PointerState::at(hovered, pressed || down),
+                        ),
                         corner_radii: row_radius,
                         padding: Insets::ZERO,
                         ..surface_layout()
                     },
                 );
                 row_place.unclamped = true;
-                frame.place(&format!("tessera-pivot-row-{idx}"), &row_place, |f| {
+                frame.place(&id, &row_place, |f| {
                     f.row()
                         .with_opts(&LayoutOpts {
                             width: row.w,

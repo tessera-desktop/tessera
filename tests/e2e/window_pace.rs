@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use super::pace_client::Probe;
 use tessera_desktop::keybind::Keymap;
 use tessera_desktop::output::{OutputGeometry, OutputMode};
+use tessera_desktop::window::DecorationPolicy;
 use tessera_primitives::input::{ButtonState, InputEvent, SyntheticInputAction};
 use tessera_primitives::{Point, WindowId};
 use tessera_wayland::{PresentedSurfaces, Server};
@@ -261,6 +262,27 @@ impl Replay {
             fs::read_to_string(&self.log).unwrap()
         );
     }
+}
+
+#[test]
+fn optics_receives_frame_ownership_changes_on_the_same_window() {
+    let work = tempfile::tempdir().unwrap();
+    let binary = build_probe(work.path());
+    let mut replay = Replay::start(&binary, work.path(), None, false);
+    let mut frame = replay.pending(|_| true);
+    let window = frame.window;
+    for policy in [DecorationPolicy::ClientSide, DecorationPolicy::Borderless] {
+        replay.server.set_decoration_policy(policy);
+        frame = replay.advance(frame);
+        assert_eq!(frame.window, window);
+    }
+    let log = fs::read_to_string(&replay.log).unwrap();
+    let owners: Vec<_> = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("frame owner: "))
+        .collect();
+    assert_eq!(owners, ["native", "client", "native"], "{log}");
+    replay.close(window);
 }
 
 #[test]

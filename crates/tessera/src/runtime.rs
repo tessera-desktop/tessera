@@ -242,12 +242,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         host.physical_size(),
     );
     wallpaper_loader.start(false);
-    // XDG cursor theme cache for the software cursor on direct KMS.
-    let mut cursor_cache = cursor::CursorCache::default();
-    cursor_cache.set_preferences(
-        desktop_preferences.cursor_theme.clone(),
-        desktop_preferences.cursor_size,
-    );
+    // One human theme cache feeds KMS, software composition and capture.
+    let cursor_cache = cursor::CursorCache::new(&desktop_preferences);
     // `config` was loaded above, before the backend, so output policy also
     // applies before icons decode.
     let screenshot_dir = config

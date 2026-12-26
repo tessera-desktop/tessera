@@ -431,7 +431,6 @@ impl Handler for TestHandler {
                     mappings: config.mappings,
                 }
             }
-            SettingsAction::SetCastVideo { preferences } => snapshot.cast = preferences,
             SettingsAction::SetDisplay { .. } => {}
             SettingsAction::ConfirmDisplay => {}
             SettingsAction::SetDisplayTopology { topology } => {

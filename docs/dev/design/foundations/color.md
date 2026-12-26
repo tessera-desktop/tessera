@@ -42,7 +42,7 @@ Rust color fields use `snake_case` and the ordered grammar:
 
 The containing type supplies an implicit scope. For example,
 `DialColors::surface_recessed` does not repeat `dial`,
-while `ProductColors::application_surface_hover` needs the `application`
+while `ProductColors::application_surface` needs the `application`
 scope.
 
 ### Accepted names
@@ -51,8 +51,8 @@ scope.
 |------|----------------|
 | `menu_text` | Default menu content tone |
 | `menu_text_disabled` | Menu text in the disabled state |
-| `menu_surface_hover` | Menu surface feedback in the hover state |
-| `application_surface_active` | Application surface feedback while active |
+| `menu_text_heading` | Heading ink in a menu |
+| `application_surface` | Resting application background |
 | `launcher_selection_surface` | Surface that carries launcher selection |
 | `critical` | Product-wide semantic critical emphasis |
 
@@ -112,7 +112,8 @@ Translucent layers require separate checks over actual content.
 
 - Keep theme inputs in TOML and fixed product paints in `tessera-design::colors`.
   `cargo run -p xtask -- check-boundaries` scans Rust syntax for direct numeric color
-  constructors in Design, Shell, Shell Client, Settings and Lock.
+  constructors in Shell and UI packages. State-specific paints belong to
+  [the shared interaction policy](../surfaces.md#interaction-hierarchy).
 - Use semantic roles in Tessera-owned UI. Source media, protocol-defined values,
   debug visualization, and application identity colors remain with their
   authoritative owner and are not product color tokens.

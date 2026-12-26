@@ -1,3 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-hotspot-x="128" data-hotspot-y="128">
-<path d="M65.8 65.8L75.7 118.1L87.7 106.1L175.4 193.8L193.8 175.4L106.1 87.7L118.1 75.7Z" fill="#F5F7FA" stroke="#202630" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" data-hotspot-x="12" data-hotspot-y="12">
+<g transform="rotate(225 12 12)">
+<path d="M3.25 12H20.75M16.73 7.98L20.75 12L16.73 16.02" fill="none" stroke="#202630" stroke-width="4.31" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M3.25 12H20.75M16.73 7.98L20.75 12L16.73 16.02" fill="none" stroke="#F5F7FA" stroke-width="2.45" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
 </svg>

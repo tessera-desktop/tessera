@@ -1,8 +1,7 @@
 # Session Service Commands
 
 `tessera` supervises `tessera-shell`, `tessera-idle`, `tessera-networkd`,
-`tessera-bluetoothd`, and (when built with `--features miracast`, [ADR-0338](../adr/0338-optional-miracast-module.md))
-`tessera-castd`; `tessera-idle` starts `tessera-lock`. Installed session binaries must be
+and `tessera-bluetoothd`. `tessera-idle` starts `tessera-lock`. Installed session binaries must be
 siblings of `tessera`: the compositor resolves each one next to its own
 executable, verifies ownership and mode, and refuses a replacement found on
 `PATH`. A missing sibling is reported as an unavailable service rather than
@@ -81,31 +80,6 @@ The compositor never links `tessera-dbus` or opens BlueZ itself. It speaks
 Bluetooth protocol version 1 over the socket and renders the snapshot the
 service publishes; without the service Dial reports Bluetooth as
 unavailable. Upgrade the compositor and Bluetooth service together.
-
-## Cast Service
-
-Optional compile-time module ([ADR-0338](../adr/0338-optional-miracast-module.md)):
-built and supervised only when `tessera` is compiled with `--features miracast`
-and `tessera-cast` is built alongside it.
-
-| Command or option | Default | Result |
-|-------------------|---------|--------|
-| `tessera-castd` | — | Run the out-of-process Miracast service (ADR-0188, ADR-0192). |
-| `--socket PATH` | `$XDG_RUNTIME_DIR/tessera-castd.sock` | Owner-only control socket; a non-socket path is never replaced. |
-| `--video-formats FMT` | the hardware-validated 720p30 value | Fallback when the receiver omits capabilities. An empty value disables sessions. |
-| `--port`, `--rtp-port` | `7236`, `19000` | RTSP control port and RTP base port. |
-| `--source desktop\|pattern` | from `[cast] source` | Capture source for a session. |
-| `--opening sink\|source` | from `[cast] opening` | Which side opens the WFD exchange. |
-| `--audio`, `--audio-source system\|microphone`, `--audio-bitrate KBPS` | from `[cast]` | Opt-in AAC-LC audio path. |
-| `--fps`, `--settle`, `--timeout` | from `[cast]` | Pattern or fallback cadence and session timeouts. Negotiated desktop timing takes precedence. |
-| `--help` | — | Print local usage. |
-
-The compositor starts and supervises the service; chrome never opens a radio,
-spawns a caster, or kills a process by name. `tessera-cast` spawns the sibling
-`tessera-cast-capture` helper out-of-process for zero-copy PipeWire DMA-BUF →
-VA-API H.264 capture, falling back to `gst-launch-1.0` + `ffmpeg` if absent or
-unavailable. See the [tessera-cast reference](tessera-cast.md#tessera-castd) for
-the wire protocol and hardware validation.
 
 ## Desktop Shell
 

@@ -221,7 +221,10 @@ PSI, memory, and GPU frequency/engine metrics are sampled externally by
 tessera doctor
 
 # Zero-restart multi-facet Flight Recorder capture + native Rust root-cause diagnosis
-tessera diagnose [stutter|direct-scanout|pacing|full] [--duration 10] [--out /tmp/bundle.json]
+tessera diagnose stutter --duration 10 --out /tmp/bundle.json
+
+# Correlate Reel, popup damage, acquired images and submission outcomes
+tessera diagnose render --duration 8 --out /tmp/render.json
 
 # Inspect the in-memory 256-frame blackbox + recent stalls after a test
 tessera system frame-stats
@@ -239,6 +242,10 @@ reduce to a single relaxed atomic bitmask check (`[INV-ARCH-184]`), active
 recording writes fixed-size `Copy` events via non-blocking `try_lock`
 (`[INV-ARCH-185]`), and leases expire fail-closed after at most 60 seconds
 (`[INV-ARCH-186]`).
+
+See the [render verification procedure](../guides/verification/render-correctness.md)
+for event fields and a reproduction sequence. The [CLI reference](../../reference/cli.md)
+lists all profiles.
 
 The **GPU targets** line compares the physical damage submitted at image
 acquisition with the repair scope of the acquired image. Both are percentages of all acquired

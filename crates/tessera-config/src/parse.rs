@@ -51,7 +51,6 @@ impl Config {
         validate_lock_screen(&cfg.lock_screen, &mut diagnostics);
         validate_night_light(&cfg.night_light, &mut diagnostics);
         validate_scheduling(&cfg.compositor, &mut diagnostics);
-        diagnostics.extend(cfg.cast.validate());
         diagnostics.extend(cfg.hot_zones.validate(cfg.dock.position));
         if !(64..=65_536).contains(&cfg.audit.capacity) {
             diagnostics.push(Diagnostic::new(

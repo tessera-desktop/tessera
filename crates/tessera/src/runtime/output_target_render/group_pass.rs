@@ -395,7 +395,7 @@ impl CompositorRuntime<'_> {
             self.damage.startup_backdrop = None;
             let repaint = match frame.repaint_scope() {
                 Ok(scope) => {
-                    let dmg = FrameDamage::for_canvas_repaint(scope);
+                    let dmg = canvas_repaint(scope);
                     if matches!(dmg, FrameDamage::Full) {
                         self.active_frame_profile
                             .flags
@@ -428,7 +428,7 @@ impl CompositorRuntime<'_> {
             // output draws only this frame's upright damage into its
             // retained composition, then copies the slot's history.
             let target_canvas_damage = frame_damage_scope(&repaint, target_mode);
-            let canvas_damage = if rotated {
+            let canvas_damage = if rotated && !*FORCE_FULL_REPAINT {
                 frame_damage_scope(drawing_damage, mode)
             } else {
                 target_canvas_damage.clone()
@@ -829,7 +829,7 @@ impl CompositorRuntime<'_> {
                     }
                 };
                 let mirror_repaint = match frame.repaint_scope() {
-                    Ok(scope) => FrameDamage::for_canvas_repaint(scope),
+                    Ok(scope) => canvas_repaint(scope),
                     Err(error) => {
                         log::warn!(
                             "{}: mirror repaint_scope query failed for {connector}: {error}",

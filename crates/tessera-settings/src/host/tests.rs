@@ -522,9 +522,7 @@ fn focus_search_targets_the_scoped_text_field() {
     let mut host = connected();
     let mut ui = optics_ui::Ui::headless().unwrap();
     let size = (960.0, 680.0);
-    let idle = optics_ui::Input::new(size, 0.016);
     host.focus_search();
-    ui.frame(&idle, |f| host.render(f, size, &i18n));
     let mut typed = optics_ui::Input::new(size, 0.016);
     typed.set_text("dock");
     ui.frame(&typed, |f| host.render(f, size, &i18n));

@@ -1224,7 +1224,12 @@ pub(crate) unsafe fn reconfigure_with_size(rec: *mut SurfaceRec, w: i32, h: i32)
             return;
         }
         if (*rec).xdg_toplevel_version >= 4 && !(*rec).state.is_null() {
-            let bounds = (*(*rec).state).output_rect_for_window((*rec).window.id);
+            let state = &*(*rec).state;
+            let bounds = if (*rec).window.state.fullscreen {
+                state.output_rect_for_window((*rec).window.id)
+            } else {
+                state.work_area_for_window((*rec).window.id)
+            };
             ffi::wl_resource_post_event(
                 (*rec).xdg_toplevel,
                 ffi::XDG_TOPLEVEL_CONFIGURE_BOUNDS,

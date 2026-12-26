@@ -673,8 +673,7 @@ fn dispatch<'filter>(
 /// re-drawn under chrome, not a second full frame. One pass is also a
 /// correctness requirement: Optics links an effect to the first pass that
 /// wrote its input, and a frame whose capture has a second writer the blur
-/// does not depend on is rejected when the output pass opens. That is why the
-/// 3D wallpaper model, which needs a pass of its own, is not captured.
+/// does not depend on is rejected when the output pass opens.
 /// `scene` runs with the canvas translated so output pixel
 /// `plan.extent.origin` lands on the capture's origin.
 pub(super) fn capture_desktop(

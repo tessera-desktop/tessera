@@ -28,6 +28,7 @@ debugging, and hot reload.
 | Document | Class | Ladder layer | Scope |
 | :--- | :--- | :--- | :--- |
 | [`manual-verification.md`](manual-verification.md) | Playbook | 1–4 | Scenario decision matrix, native-free logic lane, previews, nested sessions, client injection, VT/DRM entry, smoke checklist. |
+| [Render correctness](render-correctness.md) | Procedure | 1–4 | Reel exit, popup updates, image repair and render traces. |
 | [Presentation scenarios](presentation-scenarios.md) | Procedure | 2–4 | Procedural Wayland, captured pixels and physical plane paths. |
 | [`support-matrix.md`](support-matrix.md) | Support matrix | 2–4 | Recorded status of every area, with date, environment, and procedure. |
 | [`previews.md`](previews.md) | Preview guide | 2 | Using `settings-preview` and `lock-preview`; the authoring contract for new previews. |
@@ -38,7 +39,7 @@ debugging, and hot reload.
 | [`vt-drm-verification.md`](vt-drm-verification.md) | Procedure | 4 | Bare-metal DRM/KMS session: desktop pass, presentation loop, planes and direct scanout, client GPU acceleration. |
 | [`automated-isolated-vt-drm.md`](automated-isolated-vt-drm.md) | Procedure | 4 | Automated isolated-VT DRM/KMS harness: `logind` VT switching, environment and scheduler isolation, telemetry phases, and safe host recovery. |
 | [`multi-output-acceptance.md`](multi-output-acceptance.md) | Acceptance gate | 4 | Output roles, mirror letterbox, absolute input, simultaneous direct scanout, tentative display revert, per-output targets. |
-| [`network-hardware-acceptance.md`](network-hardware-acceptance.md) | Acceptance gate | 4 | Live Kestrel/NetworkManager checks, station operations on an isolated AP, Miracast group formation (ADR-0242). |
+| [`network-hardware-acceptance.md`](network-hardware-acceptance.md) | Acceptance gate | 4 | Live Kestrel/NetworkManager checks, station operations on an isolated AP (ADR-0242). |
 
 Related procedures outside this directory:
 
@@ -47,8 +48,6 @@ Related procedures outside this directory:
 - [How to Validate KMS Overlay Offload](../../../how-to/kms-overlay-validation.md)
   — the overlay candidate, complete-set `TEST_ONLY`, and deactivation matrix
   (public, because packagers run it).
-- [Miracast Operational Runbook](../runbooks/miracast.md) — sink quirks and
-  diagnostic recipes behind the casting gate.
 
 ---
 

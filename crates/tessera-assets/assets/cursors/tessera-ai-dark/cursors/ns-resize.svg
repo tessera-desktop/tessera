@@ -1,3 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-hotspot-x="128" data-hotspot-y="128">
-<path d="M128 40L158 84L141 84L141 172L158 172L128 216L98 172L115 172L115 84L98 84Z" fill="#202630" stroke="#F5F7FA" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" data-hotspot-x="12" data-hotspot-y="12">
+<g transform="rotate(90 12 12)">
+<path d="M16.25 7.03L21.21 12L16.25 16.97" fill="none" stroke="#FFFFFF" stroke-width="4.39" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M16.25 7.03L21.21 12L16.25 16.97" fill="none" stroke="#5D44D4" stroke-width="2.57" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="rotate(180 12 12)">
+<path d="M16.25 7.03L21.21 12L16.25 16.97" fill="none" stroke="#FFFFFF" stroke-width="4.39" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M16.25 7.03L21.21 12L16.25 16.97" fill="none" stroke="#5D44D4" stroke-width="2.57" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</g>
 </svg>

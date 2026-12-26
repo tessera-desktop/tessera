@@ -43,8 +43,9 @@ def main(command="", *args):
         worktree(command, "release")
     elif command == "mode":
         print("local" if optics.local_checkout() else "release")
-    elif command == "verify-release":
-        build.verify_binaries(build.profile_dir(build.target_dir(), "release"), local=None)
+    elif command == "verify-release" and not args:
+        build.verify_binaries(build.profile_dir(build.target_dir(), "release"), local=None,
+                              require_stripped=True)
     elif command == "ci-optics":
         src = Path(args[0]).resolve()
         version, revision = optics.resolve_optics(None)

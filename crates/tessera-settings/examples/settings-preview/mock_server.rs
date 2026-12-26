@@ -345,7 +345,6 @@ fn apply_action(state: &mut State, action: SettingsAction) -> Result<(), String>
             state.snapshot.material = Some(resolved);
         }
         SettingsAction::SetSounds { settings } => state.snapshot.sounds = settings,
-        SettingsAction::SetCastVideo { preferences } => state.snapshot.cast = preferences,
         SettingsAction::SetIdle { settings } => {
             state.snapshot.idle = settings;
         }
@@ -491,8 +490,6 @@ fn snapshot_desktop() -> SettingsSnapshot {
     let preferences = base_preferences(Material::Frosted);
     SettingsSnapshot {
         color_theme: None,
-        cast: Default::default(),
-        receivers: Vec::new(),
         revision: 1,
         input: InputStatus {
             configurable: true,
@@ -589,8 +586,6 @@ fn snapshot_laptop() -> SettingsSnapshot {
     );
     SettingsSnapshot {
         color_theme: None,
-        cast: Default::default(),
-        receivers: Vec::new(),
         revision: 1,
         input: InputStatus {
             configurable: true,
@@ -650,8 +645,6 @@ fn snapshot_minimal() -> SettingsSnapshot {
     let preferences = base_preferences(Material::Opaque);
     SettingsSnapshot {
         color_theme: None,
-        cast: Default::default(),
-        receivers: Vec::new(),
         revision: 1,
         input: InputStatus {
             configurable: false,

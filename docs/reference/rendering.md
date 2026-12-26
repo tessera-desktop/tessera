@@ -246,6 +246,12 @@ The runtime checks all planes on the candidate output. A single plane must
 accept the buffer format, modifier and any acquire fence together. The
 backend validates the complete plane set in an atomic request before use.
 
+While chrome owns the pointer, an explicit component cursor takes
+precedence over the Optics cursor hint.
+`CursorShape::Hidden` suppresses the sprite in both presentation and capture.
+Wayland clients hide it with a null cursor surface. Visible shapes use
+`wp_cursor_shape_device_v1`.
+
 ### Visible desktop damage
 
 On the ordinary desktop a stable surface update only needs to repaint its
@@ -475,9 +481,18 @@ Reel opens and closes in the following sequence.
 4. Reclaim the primary plane after the compositor atomic commit succeeds.
 5. Keep the existing client's fullscreen state and Wayland keyboard focus
    unchanged while previewing candidates.
-6. Raise and focus the selected window when Reel closes.
-7. Re-enter direct scanout on a later frame only if the resulting scene passes
-   every eligibility condition again.
+6. On selection, raise and focus the chosen window. Keyboard capture ends
+   while the full-screen scrim can still be fading.
+7. Keep composing through the last visible sample. The first scene without
+   Reel damages the entire previous scrim. A deferred submission carries the
+   damage forward. Direct scanout can resume when the clean scene meets all
+   eligibility conditions.
+
+Vista also keeps composition during its exit, including interrupted swipes.
+Use `tessera diagnose render --duration 8 --out render.json` to correlate
+Reel visibility and input popup counts with image repair and presentation.
+The trace records submissions. Confirm physical flips separately on DRM.
+See [ADR-0350](../adr/0350-chrome-retirement-and-render-correctness.md).
 
 Canceling Reel retains the original focus. It does not send a
 fullscreen configure round trip merely to display compositor chrome.

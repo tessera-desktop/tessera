@@ -7,6 +7,7 @@
 #include <time.h>
 
 typedef struct {
+    optics_window_decoration decoration;
     unsigned frame;
     unsigned remaining;
     bool repeat_fourth;
@@ -42,6 +43,15 @@ static void build(optics_ui *ui, const optics_ui_input *input, void *user) {
     (void)ui;
     (void)input;
     motion *m = user;
+    const optics_window_state state = optics_window_get_state();
+    const bool owner_changed = m->decoration != state.decoration;
+    if (owner_changed) {
+        m->decoration = state.decoration;
+        const char *owner = state.decoration == OPTICS_WINDOW_DECORATION_CLIENT   ? "client"
+                            : state.decoration == OPTICS_WINDOW_DECORATION_NATIVE ? "native"
+                                                                                  : "none";
+        fprintf(stderr, "frame owner: %s\n", owner);
+    }
     if (m->report_decision) {
         m->report_decision = false;
         /* A main-loop post runs after this build's paint/skip decision. */
@@ -50,7 +60,7 @@ static void build(optics_ui *ui, const optics_ui_input *input, void *user) {
     }
     if (m->remaining)
         optics_app_request_frame();
-    else
+    else if (!owner_changed)
         optics_window_request_frame_skip_render();
 }
 

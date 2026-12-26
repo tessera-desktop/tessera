@@ -17,8 +17,6 @@ pub use tessera_test_support::workspace;
 
 #[cfg(feature = "native")]
 pub mod driver;
-#[cfg(feature = "miracast")]
-pub mod fake_networkmanager;
 
 /// Shorthand for the shared binary lookup used by end-to-end entry tests.
 pub fn binary(name: &str) -> std::path::PathBuf {

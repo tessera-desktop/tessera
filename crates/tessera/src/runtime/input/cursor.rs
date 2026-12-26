@@ -106,8 +106,8 @@ impl CompositorRuntime<'_> {
         }
 
         // Chrome owns the host cursor while it owns pointer routing. This is
-        // what gives the launcher's search field a text caret and interactive
-        // HUD/dock controls a pointing hand; leaving chrome restores the
+        // what gives editable text an I-beam and region selection a crosshair.
+        // Ordinary controls keep the arrow. Leaving chrome restores the
         // focused client's requested cursor (including hidden cursors).
         let current_cursor = self.capture_cursor_state();
         // The physical KMS cursor sprite has no CRTC over a virtual extend

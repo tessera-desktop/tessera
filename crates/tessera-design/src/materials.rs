@@ -401,9 +401,9 @@ pub fn place_body(
 pub fn selection(design: &Design, selected: bool) -> LayoutOpts {
     LayoutOpts {
         bg: if selected {
-            design.selection.selected_tint
+            design.interaction.current
         } else {
-            design.selection.hover_tint
+            design.interaction.row.hover
         },
         border: Color::TRANSPARENT,
         border_width: 0.0,
@@ -763,8 +763,8 @@ mod tests {
         let design = Design::dark();
         let hover = selection(&design, false);
         let selected = selection(&design, true);
-        assert_eq!(hover.bg, design.selection.hover_tint);
-        assert_eq!(selected.bg, design.selection.selected_tint);
+        assert_eq!(hover.bg, design.interaction.row.hover);
+        assert_eq!(selected.bg, design.interaction.current);
         assert_eq!(hover.border, Color::TRANSPARENT);
         assert_eq!(hover.border_width, 0.0);
         assert_eq!(
@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(material.height, 12.0);
         assert_eq!(material.bg, Color::TRANSPARENT);
 
-        let fill = Design::dark().colors.menu_surface_hover;
+        let fill = Design::dark().interaction.row.hover;
         let filled = sized_fill(8.0, 8.0, fill, 4.0);
         assert_eq!(filled.width, 8.0);
         assert_eq!(filled.height, 8.0);

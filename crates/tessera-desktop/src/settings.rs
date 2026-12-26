@@ -251,6 +251,10 @@ pub fn resolve_material(
 
 pub use tessera_theme::{ColorTheme, Rgb as AccentColor};
 
+/// Automatic built-in human cursor. Keep this preference stable across
+/// appearance changes. The compositor selects the matching fill at draw time.
+pub const DEFAULT_CURSOR_THEME: &str = "tessera-user";
+
 /// One concrete snapshot of all compositor-owned desktop preferences.
 ///
 /// Configuration may omit values and explicit startup environment overrides
@@ -295,7 +299,7 @@ impl Default for DesktopPreferences {
             monospace_font_name: "Monospace 10".into(),
             text_scale: 1.0,
             icon_theme: "hicolor".into(),
-            cursor_theme: "default".into(),
+            cursor_theme: DEFAULT_CURSOR_THEME.into(),
             cursor_size: 24,
             accessibility: tessera_primitives::accessibility::AccessibilityConfig::default(),
         }
@@ -680,10 +684,6 @@ impl SoundConfig {
 /// accepted mutation and lets clients reject stale drafts.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct SettingsSnapshot {
-    #[serde(default)]
-    pub cast: crate::cast::CastPreferences,
-    #[serde(default)]
-    pub receivers: Vec<crate::cast::ReceiverModes>,
     /// The perimeter mapping used by Settings, sheet shortcuts and banners.
     #[serde(default)]
     pub hot_zones: crate::hot_zone::HotZoneSettings,
@@ -710,9 +710,6 @@ pub struct SettingsSnapshot {
 #[serde(tag = "type")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsAction {
-    SetCastVideo {
-        preferences: crate::cast::CastPreferences,
-    },
     SetInput {
         config: tessera_primitives::input::InputConfig,
     },
@@ -788,7 +785,6 @@ impl SettingsAction {
             Self::SetDisplayTopology { .. } | Self::ConfirmDisplay => Ok(()),
             Self::SetDesktopPreferences { preferences } => preferences.validate(),
             Self::SetSounds { settings } => settings.validate(),
-            Self::SetCastVideo { preferences } => preferences.validate(),
             Self::SetIdle { settings } => settings.validate(),
             Self::SetHotZones {
                 bindings: Some(bindings),
