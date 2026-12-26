@@ -1,6 +1,7 @@
 //! Enforce hard architectural dependency boundaries over `cargo metadata`
-//! and per-crate lint policy invariants (ADR-0207, ADR-0283, ADR-0353, ADR-0339,
-//! ADR-0349, INV-ARCH-49).
+//! and per-crate lint policy invariants (ADR-0158, ADR-0159, ADR-0207,
+//! ADR-0283, ADR-0297, ADR-0339, ADR-0349, ADR-0351, ADR-0353, INV-ARCH-49,
+//! INV-ARCH-178).
 
 mod interaction;
 
@@ -14,6 +15,10 @@ use std::path::Path;
 /// external test suite may depend on it, to exercise the production binaries.
 const APPLICATION: &str = "tessera";
 const APPLICATION_CONSUMER: &str = "tessera-tests";
+
+/// Test-only infrastructure package. Only `tessera-tests` may carry it as a
+/// `normal` dependency; every other crate must keep it in `[dev-dependencies]`.
+const TEST_SUPPORT: &str = "tessera-test-support";
 
 /// Dev-only preview harness package (ADR-0278, ADR-0349). Must never appear
 /// as a `normal` dependency in any workspace crate.
@@ -30,6 +35,81 @@ const SHELL_COMPOSITOR: &str = "tessera-shell-compositor";
 
 /// Native-free AT-SPI accessibility crate (ADR-0166, ADR-0349).
 const SHELL_A11Y: &str = "tessera-shell-a11y";
+
+/// Out-of-process D-Bus system services and the D-Bus wire crate itself that
+/// the compositor binary must never link (ADR-0207, ADR-0242, ADR-0339).
+const COMPOSITOR_FORBIDDEN_BUS_DEPS: &[&str] = &[
+    "tessera-dbus",
+    "tessera-network-system",
+    "tessera-bluetooth-system",
+];
+
+/// Compositor server, platform, and compositing crates forbidden inside the
+/// supervised `tessera-shell-client` process (`[INV-ARCH-178]`, ADR-0297).
+const SHELL_CLIENT_FORBIDDEN_DEPS: &[&str] = &[
+    SHELL_COMPOSITOR,
+    "tessera-wayland",
+    "tessera-wayland-protocols",
+    "tessera-platform",
+    "tessera-composite",
+    "tessera-material",
+];
+
+/// Platform, transport, storage, and graphics crates forbidden inside pure
+/// domain packages (`tessera-desktop`, `tessera-authority`; ADR-0159).
+const DOMAIN_FORBIDDEN_DEPS: &[&str] = &[
+    "tessera-ipc",
+    "tessera-dbus",
+    "tessera-wayland",
+    "tessera-wayland-protocols",
+    "tessera-wl-client",
+    "tessera-platform",
+    "tessera-composite",
+    "tessera-material",
+    "tessera-config",
+    "tessera-launch-services",
+    "tessera-shell",
+    "optics-gfx",
+    "optics-gfx-sys",
+    "optics-ui",
+    "optics-ui-sys",
+    "wayland-client",
+    "libc",
+];
+
+/// Transport, storage, platform, and graphics crates forbidden inside the pure
+/// wire DTO package `tessera-protocol` (ADR-0158).
+const PROTOCOL_FORBIDDEN_DEPS: &[&str] = &[
+    "tessera-ipc",
+    "tessera-dbus",
+    "tessera-wayland",
+    "tessera-wayland-protocols",
+    "tessera-wl-client",
+    "tessera-platform",
+    "tessera-composite",
+    "tessera-material",
+    "tessera-config",
+    "tessera-shell",
+    "optics-gfx",
+    "optics-gfx-sys",
+    "optics-ui",
+    "optics-ui-sys",
+    "wayland-client",
+    "libc",
+];
+
+/// Wayland, platform, compositing, IPC, and config internals forbidden across
+/// `tessera-shell` and every modular chrome component crate (ADR-0158, ADR-0349).
+const CHROME_FORBIDDEN_PLATFORM_DEPS: &[&str] = &[
+    "tessera-wayland",
+    "tessera-wayland-protocols",
+    "tessera-wl-client",
+    "tessera-platform",
+    "tessera-composite",
+    "tessera-material",
+    "tessera-ipc",
+    "tessera-config",
+];
 
 /// Ordinary shell-client chrome crates that the `tessera` compositor binary
 /// must never link (ADR-0297, ADR-0349).
@@ -88,12 +168,43 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                     "tessera-i18n must stay dependency-free (ADR-0283): {kind} -> {target}"
                 ));
             }
+            if target == TEST_SUPPORT && kind == "normal" && name != APPLICATION_CONSUMER {
+                errors.insert(format!(
+                    "{TEST_SUPPORT} is test-only and forbidden as a normal dependency in {name} (ADR-0159)"
+                ));
+            }
             if target == SHELL_PREVIEW && kind == "normal" {
                 errors.insert(format!(
                     "{SHELL_PREVIEW} is dev-only and forbidden as a normal dependency in {name} (ADR-0349)"
                 ));
             }
             if kind == "normal" {
+                if name == "tessera-primitives"
+                    && (target.starts_with("tessera-") || target == APPLICATION)
+                {
+                    errors.insert(format!(
+                        "tessera-primitives must remain a foundational leaf package (ADR-0159): forbidden dependency -> {target}"
+                    ));
+                }
+                if matches!(name, "tessera-desktop" | "tessera-authority")
+                    && DOMAIN_FORBIDDEN_DEPS.contains(&target)
+                {
+                    errors.insert(format!(
+                        "domain package {name} must stay isolated from platform/transport/graphics (ADR-0159): forbidden dependency -> {target}"
+                    ));
+                }
+                if name == "tessera-protocol" && PROTOCOL_FORBIDDEN_DEPS.contains(&target) {
+                    errors.insert(format!(
+                        "tessera-protocol must stay pure wire DTOs with zero transport/storage/GPU dependencies (ADR-0158): forbidden dependency -> {target}"
+                    ));
+                }
+                if (name == SHELL_CORE || CHROME_COMPONENT_CRATES.contains(&name))
+                    && CHROME_FORBIDDEN_PLATFORM_DEPS.contains(&target)
+                {
+                    errors.insert(format!(
+                        "chrome crate {name} must stay behind the shell/platform firewall (ADR-0158, ADR-0349): forbidden dependency -> {target}"
+                    ));
+                }
                 if name == SHELL_CORE
                     && (SHELL_CORE_FORBIDDEN_DEPS.contains(&target)
                         || target.starts_with("tessera-shell-"))
@@ -107,9 +218,14 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                         "{APPLICATION} compositor must not depend on ordinary shell chrome crate {target} (ADR-0297, ADR-0349)"
                     ));
                 }
-                if name == SHELL_CLIENT && target == SHELL_COMPOSITOR {
+                if name == APPLICATION && COMPOSITOR_FORBIDDEN_BUS_DEPS.contains(&target) {
                     errors.insert(format!(
-                        "{SHELL_CLIENT} must not depend on compositor-only chrome crate {SHELL_COMPOSITOR} (ADR-0297, ADR-0349)"
+                        "tessera must never depend on {target} (ADR-0207, ADR-0242, ADR-0339)"
+                    ));
+                }
+                if name == SHELL_CLIENT && SHELL_CLIENT_FORBIDDEN_DEPS.contains(&target) {
+                    errors.insert(format!(
+                        "{SHELL_CLIENT} must not depend on compositor/platform crate {target} (INV-ARCH-178, ADR-0297, ADR-0349)"
                     ));
                 }
                 if CHROME_COMPONENT_CRATES.contains(&name)
@@ -126,11 +242,6 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                     ));
                 }
                 match (name, target) {
-                    (APPLICATION, "tessera-dbus") => {
-                        errors.insert(
-                            "tessera must never depend on tessera-dbus (ADR-0207, ADR-0339)".into(),
-                        );
-                    }
                     ("tessera-avatar", "libc") => (),
                     ("tessera-avatar" | "tessera-wallpaper", _) if !dep.optional => {
                         errors.insert(format!(
@@ -210,14 +321,39 @@ mod tests {
     }
 
     #[test]
-    fn compositor_must_never_depend_on_dbus() {
-        let packages = [package("tessera", &[("tessera-dbus", None, false)])];
-        assert_eq!(
-            violations(&packages),
-            ["tessera must never depend on tessera-dbus (ADR-0207, ADR-0339)"]
-                .map(String::from)
-                .into()
-        );
+    fn compositor_must_never_depend_on_dbus_or_system_bus_daemons() {
+        let packages = [package(
+            "tessera",
+            &[
+                ("tessera-dbus", None, false),
+                ("tessera-network-system", None, false),
+                ("tessera-bluetooth-system", None, false),
+            ],
+        )];
+        assert_eq!(violations(&packages).len(), 3);
+    }
+
+    #[test]
+    fn domain_protocol_and_primitives_purity_is_enforced() {
+        let bad = [
+            package("tessera-primitives", &[("tessera-theme", None, false)]),
+            package("tessera-desktop", &[("tessera-ipc", None, false)]),
+            package("tessera-authority", &[("tessera-platform", None, false)]),
+            package("tessera-protocol", &[("tessera-ipc", None, false)]),
+            package("tessera-shell-dock", &[("tessera-wayland", None, false)]),
+            package(
+                "tessera-shell-client",
+                &[("tessera-composite", None, false)],
+            ),
+            package("tessera-config", &[(TEST_SUPPORT, None, false)]),
+        ];
+        assert_eq!(violations(&bad).len(), 7);
+
+        let ok = [
+            package("tessera-config", &[(TEST_SUPPORT, Some("dev"), false)]),
+            package(APPLICATION_CONSUMER, &[(TEST_SUPPORT, None, false)]),
+        ];
+        assert!(violations(&ok).is_empty());
     }
 
     #[test]

@@ -205,9 +205,11 @@ impl CompositorRuntime<'_> {
                 .map(<[String]>::to_vec),
             &mut *self.server,
         );
-        // Theme selection follows the same live-reload contract as the
-        // rest of the effective desktop-preferences snapshot.
-        if icon_theme != effective_desktop_preferences(self.config.as_ref()).icon_theme {
+        // Theme and display-scale changes follow the same live-reload contract
+        // as the rest of the effective desktop-preferences snapshot (ADR-0354).
+        if icon_theme != effective_desktop_preferences(self.config.as_ref()).icon_theme
+            || self.current_icon_scale() != self.catalog.icon_scale
+        {
             self.queue_app_scan();
         }
     }

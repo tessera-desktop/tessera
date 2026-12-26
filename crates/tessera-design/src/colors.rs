@@ -273,8 +273,8 @@ impl DialColors {
         }
     }
 
-    /// Stroke `(color, width)` for a nested tile or control inside a Control
-    /// Center card. Borderless in normal contrast; crisp hairline in
+    /// Stroke `(color, width)` for a nested tile or control inside a Dial
+    /// card. Borderless in normal contrast; crisp hairline in
     /// [`Contrast::High`].
     #[must_use]
     pub fn tile_border(&self, active: bool) -> (Color, f32) {

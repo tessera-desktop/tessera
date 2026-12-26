@@ -105,8 +105,10 @@ the agent glyph independently. Both read embedded vectors through
   depend on platform, storage, transport, or graphics implementations.
   `tessera-primitives` holds foundational values only and cannot become a
   miscellaneous helper crate ([ADR-0159](../adr/0159-package-boundaries-follow-capabilities.md)).
-- **Enforcement**: `check-boundaries` rejects any normal dependency outside the
-  package's declared capability edge set.
+- **Enforcement**: `check-boundaries` rejects any forbidden normal dependency
+  across `tessera-primitives`, `tessera-desktop`, `tessera-authority`,
+  `tessera-protocol`, and `tessera-test-support` (`[dev-dependencies]` only
+  outside `tessera-tests`).
 
 ### 2.4 Shell/Platform Firewall
 - **Red-Line**: `tessera-shell` and the modular chrome component crates
@@ -178,9 +180,12 @@ Pivot, Dial and the transient readings; the compositor keeps
 trusted and scene-dependent chrome. The shell reads state and acts through
 the IPC socket under the `tessera-shell` scope, and reports the facts the
 compositor's input policy follows (input region, keyboard mode, reservation,
-dock edge) as double-buffered role state. `tessera-shell-client` may not depend
-on the server, platform, compositing engine or composition root
-(`[INV-ARCH-178]`, `check-boundaries`).
+dock edge) as double-buffered role state. `tessera-shell-client` may not depend on the server, platform, compositing
+engine, compositor-only chrome, or composition root (`[INV-ARCH-178]`,
+`check-boundaries`). Both processes maintain independent GPU icon caches fed by
+the shared event-driven `inotify` catalog scanner (`tessera-shell-catalog`),
+while `tessera` resolves application launches authoritatively against the live
+XDG hierarchy ([ADR-0354](../adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)).
 
 ## 3. Crate Addition and Workspace Integrity
 

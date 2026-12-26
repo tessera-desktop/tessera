@@ -48,6 +48,9 @@ Press `Super+Space` or click the Applications tile in the Dock. Use
 `Tab` and `Shift+Tab` to switch categories. Use the arrow keys to move
 through the grid and `Enter` to activate an application.
 
+Native and Flatpak applications installed, updated, or removed while the
+session is running appear or update automatically without restarting Tessera.
+
 ## Search with Pivot
 
 Type part of a name, description, desktop ID or keyword. Use `Up` and

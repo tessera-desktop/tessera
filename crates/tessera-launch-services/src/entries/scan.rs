@@ -48,9 +48,114 @@ pub fn enumerate_in_with_theme_and_scale(
     scan(roots, Some(&icon_search_bases()), icon_theme, icon_scale)
 }
 
+/// Enumerate entries using explicit XDG data roots and icon search bases.
+///
+/// Intended for isolated catalog workers and hermetic tests that must not
+/// inherit host-global icon directories. When `icon_bases` is empty, icon
+/// lookup is skipped rather than falling back to host directories.
+pub fn enumerate_in_with_icon_bases(
+    roots: &[PathBuf],
+    icon_bases: &[PathBuf],
+    icon_theme: &str,
+    icon_scale: u32,
+) -> Vec<Entry> {
+    let bases = (!icon_bases.is_empty()).then_some(icon_bases);
+    scan(roots, bases, icon_theme, icon_scale)
+}
+
 /// Headless catalog consumers never need to walk icon themes.
 pub fn enumerate_metadata() -> Vec<Entry> {
     scan(&crate::icons::xdg_data_dirs(), None, DEFAULT_ICON_THEME, 1)
+}
+
+/// Resolve a single launchable desktop entry directly from the live host XDG
+/// data directories (`$XDG_DATA_HOME` and `$XDG_DATA_DIRS`), without walking
+/// unrelated entries or icon themes.
+///
+/// Honors exact Desktop Entry Specification precedence and masking rules:
+/// the highest-precedence directory containing a file for `desktop_id` claims
+/// it, even if that entry is `Hidden=true`, `NoDisplay=true`, excluded by
+/// `OnlyShowIn`/`NotShowIn`, fails `TryExec`, or is malformed.
+pub fn resolve_entry(desktop_id: &str) -> Option<Entry> {
+    resolve_entry_in(&crate::icons::xdg_data_dirs(), desktop_id)
+}
+
+/// Resolve a single launchable desktop entry directly under explicit XDG data
+/// roots, without icon-theme resolution.
+pub fn resolve_entry_in(roots: &[PathBuf], desktop_id: &str) -> Option<Entry> {
+    if !valid_desktop_id(desktop_id) {
+        return None;
+    }
+    let locale = current_locale();
+    let current_desktops = current_desktops();
+    let context = ParseContext {
+        locale: &locale,
+        icon_bases: None,
+        icon_theme: DEFAULT_ICON_THEME,
+        icon_scale: 1,
+        current_desktops: &current_desktops,
+    };
+
+    for root in roots {
+        let apps_dir = root.join("applications");
+        let Some(path) = find_desktop_file(&apps_dir, desktop_id) else {
+            continue;
+        };
+        return match parse_path(&path, desktop_id, &context) {
+            Ok(entry) => entry,
+            Err(error) => {
+                log::warn!("tessera-launch-services: skip {path:?}: {error}");
+                None
+            }
+        };
+    }
+    None
+}
+
+fn valid_desktop_id(desktop_id: &str) -> bool {
+    !desktop_id.is_empty()
+        && desktop_id != ".desktop"
+        && desktop_id.ends_with(".desktop")
+        && !desktop_id.contains(['/', '\\', '\0'])
+        && desktop_id != "."
+        && desktop_id != ".."
+}
+
+fn is_desktop_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    let ft = meta.file_type();
+    ft.is_file() || (ft.is_symlink() && path.is_file())
+}
+
+/// Locate the `.desktop` file for `remaining` under `dir` following the exact
+/// menu-spec id mapping and tie-breaking order of [`walk_desktop_files`]:
+/// direct filename wins over a subdirectory split (`'-'` < `'/'`), and
+/// directory symlinks are never traversed.
+fn find_desktop_file(dir: &Path, remaining: &str) -> Option<PathBuf> {
+    let direct = dir.join(remaining);
+    if is_desktop_file(&direct) {
+        return Some(direct);
+    }
+    // Iterate hyphen split points from longest prefix to shortest so tie-breaks
+    // match sorted relative paths (`a-b/c.desktop` sorts before `a/b-c.desktop`
+    // because `'-'` < `'/'`).
+    for (idx, _) in remaining.match_indices('-').rev() {
+        let subdir = &remaining[..idx];
+        let rest = &remaining[idx + 1..];
+        if subdir.is_empty() || subdir == "." || subdir == ".." || rest.is_empty() {
+            continue;
+        }
+        let subpath = dir.join(subdir);
+        if !std::fs::symlink_metadata(&subpath).is_ok_and(|meta| meta.file_type().is_dir()) {
+            continue;
+        }
+        if let Some(found) = find_desktop_file(&subpath, rest) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn scan(
@@ -542,5 +647,131 @@ Exec=alacritty msg new-window
 
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(parse_str(&text, "program.desktop").unwrap().is_some());
+    }
+
+    #[test]
+    fn resolve_entry_follows_live_precedence_and_unshadowing() {
+        let temp = tempfile::tempdir().unwrap();
+        let flatpak = temp.path().join("flatpak/exports/share");
+        let system = temp.path().join("system");
+        fs::create_dir_all(flatpak.join("applications")).unwrap();
+        fs::create_dir_all(system.join("applications")).unwrap();
+
+        let flatpak_target = temp
+            .path()
+            .join("flatpak/app/com.example.App/export.desktop");
+        fs::create_dir_all(flatpak_target.parent().unwrap()).unwrap();
+        fs::write(
+            &flatpak_target,
+            "[Desktop Entry]\nType=Application\nName=App\nExec=/usr/bin/flatpak run com.example.App\n",
+        )
+        .unwrap();
+        let flatpak_link = flatpak.join("applications/com.example.App.desktop");
+        symlink(&flatpak_target, &flatpak_link).unwrap();
+
+        fs::write(
+            system.join("applications/com.example.App.desktop"),
+            "[Desktop Entry]\nType=Application\nName=App\nExec=native-app %F\n",
+        )
+        .unwrap();
+
+        let roots = vec![flatpak, system];
+        let shadowed = resolve_entry_in(&roots, "com.example.App.desktop").unwrap();
+        assert_eq!(
+            shadowed.exec.as_deref(),
+            Some("/usr/bin/flatpak run com.example.App")
+        );
+
+        // Removing the Flatpak export immediately falls through to the native entry.
+        fs::remove_file(&flatpak_link).unwrap();
+        let native = resolve_entry_in(&roots, "com.example.App.desktop").unwrap();
+        assert_eq!(native.exec.as_deref(), Some("native-app %F"));
+    }
+
+    #[test]
+    fn resolve_entry_honors_hidden_masking_subdirectories_and_rejects_traversal() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user");
+        let system = temp.path().join("system");
+        fs::create_dir_all(user.join("applications")).unwrap();
+        fs::create_dir_all(system.join("applications/kde4")).unwrap();
+
+        fs::write(
+            user.join("applications/masked.desktop"),
+            "[Desktop Entry]\nType=Application\nHidden=true\nName=Masked\nExec=masked\n",
+        )
+        .unwrap();
+        fs::write(
+            system.join("applications/masked.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Masked\nExec=masked\n",
+        )
+        .unwrap();
+        fs::write(
+            system.join("applications/kde4/kate.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Kate\nExec=kate\n",
+        )
+        .unwrap();
+
+        let roots = vec![user, system];
+        // Higher-precedence Hidden=true masks the lower-precedence system entry.
+        assert!(resolve_entry_in(&roots, "masked.desktop").is_none());
+
+        // Subdirectory hyphen mapping matches enumerate_in.
+        let kate = resolve_entry_in(&roots, "kde4-kate.desktop").unwrap();
+        assert_eq!(kate.id, "kde4-kate.desktop");
+        assert_eq!(kate.exec.as_deref(), Some("kate"));
+
+        // Reject unsafe or non-desktop identifiers.
+        for bad in [
+            "",
+            ".desktop",
+            "../masked.desktop",
+            "kde4/kate.desktop",
+            "kde4\\kate.desktop",
+            "no-extension",
+            "bad\0.desktop",
+        ] {
+            assert!(
+                resolve_entry_in(&roots, bad).is_none(),
+                "must reject invalid desktop_id {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_entry_skips_broken_symlinks_and_directory_symlinks() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user");
+        let system = temp.path().join("system");
+        let outside = temp.path().join("outside");
+        fs::create_dir_all(user.join("applications")).unwrap();
+        fs::create_dir_all(system.join("applications")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        symlink(
+            temp.path().join("missing.desktop"),
+            user.join("applications/broken.desktop"),
+        )
+        .unwrap();
+        fs::write(
+            system.join("applications/broken.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Fallback\nExec=fallback\n",
+        )
+        .unwrap();
+
+        fs::write(
+            outside.join("escape.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Escape\nExec=escape\n",
+        )
+        .unwrap();
+        symlink(&outside, system.join("applications/linked")).unwrap();
+
+        let roots = vec![user, system];
+        // Broken symlink in user dir does not mask valid system entry (parity with walk_desktop_files).
+        let entry = resolve_entry_in(&roots, "broken.desktop").unwrap();
+        assert_eq!(entry.exec.as_deref(), Some("fallback"));
+
+        // Directory symlink is never traversed.
+        assert!(resolve_entry_in(&roots, "linked-escape.desktop").is_none());
     }
 }

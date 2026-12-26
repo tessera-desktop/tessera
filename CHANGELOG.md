@@ -43,6 +43,12 @@ project cuts a tagged release.
 - `Design.interaction` owns control feedback across Shell, Settings and
   previews. The architecture check flags local state styling. The native
   suite compares actual Pivot and Settings row pixels.
+- Application catalog discovery in `tessera` and `tessera-shell` is now
+  event-driven via Linux `inotify` (including first-time Flatpak directory
+  creation and in-place `.changed` updates), replacing dual-process 30-second
+  polling timers, and `LaunchApp` / `LaunchInInteractionDomain` resolve
+  desktop entries authoritatively against the live XDG hierarchy
+  ([ADR-0354](docs/adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)).
 
 ### Fixed
 
@@ -59,8 +65,8 @@ project cuts a tagged release.
 
 ### Added
 
-- CI checks staged files for the core, agent and full installations against
-  the install guide.
+- CI runs `scripts/tests/test_install.py` to check staged files for the
+  core, agent and full installations against the install guide.
 - [`tessera diagnose render`](docs/reference/rendering.md#reel-transition)
   correlates Reel and input popup state with per-image repair and submission.
 

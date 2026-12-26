@@ -8,7 +8,7 @@ the evidence required to qualify that workflow.
 
 ## Starting point
 
-Native IPC (currently v50; introduced for computer use in IPC 40) and the
+Native IPC (currently v52; introduced for computer use in IPC 40) and the
 [MCP bridge](../reference/tessera-mcp.md) implement paired sessions, reviewed
 group handoff, a separate agent seat and virtual output, a read-only human
 mirror, sandboxed launch, capture-pixel and window-local input, committed text,

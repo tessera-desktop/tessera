@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub struct PeerAuthenticator {
     /// Explicitly allowed executable paths (e.g. `/usr/bin/orca`).
     trusted_binaries: Vec<PathBuf>,
-    /// Disallowed cgroup tokens indicating sandboxed/untrusted execution (e.g. `agent-domain-`).
+    /// Disallowed cgroup tokens indicating sandboxed/untrusted execution (e.g. `tessera-interaction-domain-`).
     forbidden_cgroup_tokens: Vec<String>,
 }
 
@@ -22,7 +22,7 @@ impl Default for PeerAuthenticator {
                 PathBuf::from("/usr/bin/maliit-keyboard"),
             ],
             forbidden_cgroup_tokens: vec![
-                "agent-domain-".to_string(),
+                "tessera-interaction-domain-".to_string(),
                 "sandbox-".to_string(),
                 "flatpak".to_string(),
             ],
@@ -53,29 +53,23 @@ impl PeerAuthenticator {
     }
 
     /// Check if the executable path matches a trusted binary.
+    ///
+    /// Matches full canonical paths only — bare basenames in arbitrary
+    /// directories (e.g. `/tmp/orca`) are rejected fail-closed.
     #[must_use]
     pub fn is_authorized_exe(&self, exe: &Path) -> bool {
-        // Direct match with trusted binaries
-        if self.trusted_binaries.iter().any(|b| b == exe) {
-            return true;
-        }
-
-        // Match based on binary name if it ends with known screen reader / OSK
-        if let Some(name) = exe.file_name().and_then(|n| n.to_str())
-            && (name == "orca" || name == "squeekboard" || name == "maliit-keyboard")
-        {
-            return true;
-        }
-
-        false
+        self.trusted_binaries.iter().any(|b| b == exe)
     }
 
     /// Check if the cgroup for this process contains any forbidden isolation tokens.
+    ///
+    /// Fails closed (treats the peer as untrusted/sandboxed) if `/proc/<pid>/cgroup`
+    /// cannot be read.
     #[must_use]
     pub fn is_sandboxed_pid(&self, pid: u32) -> bool {
         let cgroup_path = format!("/proc/{pid}/cgroup");
         let Ok(cgroup_content) = std::fs::read_to_string(&cgroup_path) else {
-            return false;
+            return true;
         };
 
         self.is_sandboxed_cgroup(&cgroup_content)
@@ -103,6 +97,7 @@ mod tests {
         assert!(auth.is_authorized_exe(Path::new("/usr/bin/orca")));
         assert!(auth.is_authorized_exe(Path::new("/usr/local/bin/orca")));
         assert!(auth.is_authorized_exe(Path::new("/usr/bin/squeekboard")));
+        assert!(!auth.is_authorized_exe(Path::new("/tmp/orca")));
         assert!(!auth.is_authorized_exe(Path::new("/tmp/evil_script")));
         assert!(!auth.is_authorized_exe(Path::new("/usr/bin/python3")));
     }
@@ -111,7 +106,7 @@ mod tests {
     fn sandboxed_cgroup_is_rejected() {
         let auth = PeerAuthenticator::default();
         let safe_cgroup = "0::/user.slice/user-1000.slice/session-2.scope";
-        let agent_cgroup = "0::/user.slice/user-1000.slice/agent-domain-42.scope";
+        let agent_cgroup = "0::/user.slice/user-1000.slice/user@1000.service/session.slice/tessera.service/tessera-interaction-domain-42-100-1";
         let flatpak_cgroup = "0::/user.slice/user-1000.slice/app-flatpak-org.example.app-123.scope";
 
         assert!(!auth.is_sandboxed_cgroup(safe_cgroup));

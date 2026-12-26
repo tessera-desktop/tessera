@@ -68,9 +68,9 @@ change, and never treat a lower stage as proof of a hardware boundary above it.
 | **1. Unit** | [Testing](../standards/testing.md) | None | In-process (`cargo nextest`) | Pure state machines, layout math, damage invariants (Perf Layer 1), config parsing, schema codecs | IPC transport, Wayland wire behavior, GPU rendering | Yes |
 | **2. Integration** | [Testing](../standards/testing.md) | None | In-process / private Unix sockets (`--no-default-features`) | Multi-crate contracts: IPC server/client, capability ceilings, authority policies, `tessera-mcp` stdio bridge, launch services | Real compositor frame loop, Vulkan presentation, Shell chrome | Yes |
 | **3. Headless E2E** | [Testing](../standards/testing.md) | `headless` | Isolated `tessera` binary + real Rust Wayland clients + Vulkan | Full-stack window lifecycle, multi-output virtual hotplug/scale, pixel-verified GPU captures, MCP end-to-end flows, offscreen composition matrix (Perf Layer 2) | Host visual feel, real KMS scanout/planes, physical `libinput` | Yes |
-| **4. Surface Preview** | [Verification](../standards/verification.md) (Layer 2) | None (standalone app window) | `<name>-preview` Cargo example on host Wayland | Rapid visual & interaction checks of one isolated surface (Settings, Lock screen, Avatar) | Compositor chrome layering, exclusive grabs, PAM, KMS | No |
+| **4. Surface Preview** | [Verification](../standards/verification.md) (Layer 2) | None (standalone app window) | `<name>-preview` Cargo example on host Wayland | Rapid visual & interaction checks of one isolated surface (Settings, Lock screen, and Shell chrome components) | Compositor chrome layering, exclusive grabs, PAM, KMS | No |
 | **5. Nested E2E & Interactive Verification** | [Testing](../standards/testing.md) / [Verification](../standards/verification.md) (Layer 3) | `nested` | Host Wayland window or headless-parent + nested-child | Visual playback (`TESSERA_AUTOMATION_BACKEND=nested`), Shell chrome, `WorkspaceGlow`, `AgentFeedback`, `AI • Esc`, protected consent/handoff clicks without bypassing security boundaries, hot corners | Atomic KMS commits, hardware planes (`DirectScanout`/`Overlay`), real vblank cadence, `libinput`, VT switch | Headless-parent nested E2E: Yes; visual playback: Local |
-| **6. Isolated-VT DRM Acceptance & Pacing** | [Verification](../standards/verification.md) (Layer 4) / [Performance](../standards/performance.md) | `drm` | Bare-metal spare VT (e.g., `tty2`) via `logind` | Real kernel `PageFlipEvent` intervals, `commit_to_flip`, `DirectScanout` / overlay plane allocation & fallback, `SCHED_FIFO` frame-thread isolation, `libinput`, physical hotplug, VT switch & suspend recovery | Unattended CI execution (requires physical hardware + TTY) | No (Local hardware gate) |
+| **6. Isolated-VT DRM Acceptance & Pacing** | [Verification](../standards/verification.md) (Layer 4) / [Performance](../standards/performance.md) | `drm` | Bare-metal spare VT (e.g., `tty2`) via `logind` | Real kernel `PageFlipEvent` intervals, `commit_to_flip`, `DirectScanout` / overlay plane allocation & fallback, `SCHED_RR` frame-thread isolation, `libinput`, physical hotplug, VT switch & suspend recovery | Unattended CI execution (requires physical hardware + TTY) | No (Local hardware gate) |
 
 ---
 
@@ -80,10 +80,10 @@ change, and never treat a lower stage as proof of a hardware boundary above it.
 | :--- | :--- | :--- |
 | Protocol codecs, IPC schemas, authority policy, config | Stage 1–2 (Unit / Integration) | Never |
 | Window management, workspaces, HiDPI geometry, virtual multi-output | Stage 3 (Headless E2E) | Physical output hotplug or multi-GPU CRTC changes |
-| Settings, Lock screen, Avatar UI layout | Stage 4 (Surface Preview) -> Stage 3 (Headless E2E) | Real PAM lock or physical scanout lock receipts |
+| Settings, Lock screen, and Shell chrome UI layout | Stage 4 (Surface Preview) -> Stage 3 (Headless E2E) | Real PAM lock or physical scanout lock receipts |
 | **MCP three-scope computer-use (`window`, `workspace`, `desktop`), `WorkspaceGlow`, `AgentFeedback`, `AI • Esc`, consent/handoff** | **Stage 3 (Headless E2E)** + **Stage 5 (Nested)** (see [MCP Verification](../guides/verification/mcp-verification.md)) | Verifying `WorkspaceGlow` / `AI • Esc` vetoing KMS `DirectScanout`, physical `libinput` pause, or VT-switch handoff termination |
 | Compositor damage & repaint-area efficiency | Stage 1 (Perf Layer 1 hard gate) + Stage 3 (Perf Layer 2 offscreen matrix) | Confirming kernel flip cadence under real display refresh |
-| KMS planes, `DirectScanout`, hardware cursor, vblank pacing, `SCHED_FIFO`, multi-GPU, network hardware | Stage 6 (Isolated-VT DRM / Hardware Acceptance) | Always required before release |
+| KMS planes, `DirectScanout`, hardware cursor, vblank pacing, `SCHED_RR`, multi-GPU, network hardware | Stage 6 (Isolated-VT DRM / Hardware Acceptance) | Always required before release |
 
 ---
 

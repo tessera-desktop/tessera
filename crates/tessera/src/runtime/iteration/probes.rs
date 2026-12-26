@@ -243,13 +243,6 @@ impl CompositorRuntime<'_> {
         }
         self.poll_configuration();
 
-        if app_scan_due(
-            std::time::Instant::now(),
-            self.catalog.next_app_scan,
-            self.server.session_locked(),
-        ) {
-            self.queue_app_scan();
-        }
         // A catalog rescan delivers its icons as decoded bitmaps on a worker
         // thread; the GPU upload for all of them is spread across frames here
         // rather than landing on one. Always publish and invalidate retained
@@ -257,13 +250,17 @@ impl CompositorRuntime<'_> {
         if self.advance_icon_upload() && self.shell.compositor_catalog_visible() {
             self.damage.mark_chrome_dirty();
         }
-        while let Some(tessera_shell_catalog::ScanResult {
+        let mut latest = None;
+        while let Some(result) = self.catalog.app_scanner.try_result() {
+            latest = Some(result);
+        }
+        if let Some(tessera_shell_catalog::ScanResult {
             icon_theme: refreshed_theme,
             scale: refreshed_scale,
             apps: refreshed,
             snapshot: refreshed_snapshot,
             decoded: refreshed_decoded,
-        }) = self.catalog.app_scanner.try_result()
+        }) = latest
         {
             let catalog_changed = refreshed != self.catalog.launcher_apps;
             let icons_changed = refreshed_snapshot != self.catalog.icon_snapshot;
@@ -287,15 +284,16 @@ impl CompositorRuntime<'_> {
                 // across frames by `advance_icon_upload`.
                 self.catalog.icon_upload = Some(IconUpload::new(refreshed_decoded));
                 self.catalog.pending_catalog = Some(PendingCatalog {
-                    apps: refreshed.clone(),
-                    snapshot: refreshed_snapshot.clone(),
-                    theme: refreshed_theme.clone(),
+                    apps: refreshed,
+                    snapshot: refreshed_snapshot,
+                    theme: refreshed_theme,
                     scale: refreshed_scale,
                 });
             } else {
-                // Nothing changed: a rescan that resolved identical icons must
-                // not rebuild every texture. The decoded set is dropped here.
+                // Nothing changed: cancel any superseded upload plan and keep
+                // the live textures untouched. The decoded set is dropped here.
                 log::trace!("launcher: application scan found no change");
+                self.catalog.icon_upload = None;
                 self.catalog.launcher_apps = refreshed;
                 self.catalog.icon_snapshot = refreshed_snapshot;
                 self.catalog.icon_theme = refreshed_theme;

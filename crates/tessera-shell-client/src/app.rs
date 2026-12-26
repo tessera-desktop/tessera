@@ -48,9 +48,6 @@ use crate::protocol::tessera_shell_panel_v1::TesseraShellPanelV1;
 use crate::protocol::tessera_shell_v1::TesseraShellV1;
 use crate::role::RoleState;
 
-/// How often installed applications are rescanned; a scan that finds no
-/// change costs no upload.
-const APP_RESCAN_INTERVAL: Duration = Duration::from_secs(30);
 /// The retention of the compositor's notification history is the
 /// compositor's; the mirror only replaces snapshots, so its own TTL is moot.
 const MIRROR_TTL_MS: u64 = u64::MAX;
@@ -108,13 +105,13 @@ pub(crate) struct App {
     graphics: Graphics,
     link: Link,
     link_rx: WakeReceiver<LinkEvent>,
-    /// The compositor's notification history, mirrored for the Control
-    /// Center; replaced wholesale by each snapshot.
+    /// The compositor's notification history, mirrored for Dial and Echo;
+    /// replaced wholesale by each snapshot.
     notifications: Arc<Mutex<NotificationQueue>>,
     scanner: Scanner,
-    /// The scan the catalog last asked for and when to ask again.
+    /// The `(icon_theme, scale)` configuration last sent to the event-driven
+    /// catalog scanner (ADR-0354).
     scan: Option<ScanRequest>,
-    next_scan: Instant,
     /// A rebuild is owed: a snapshot, a configure, input or a scale change.
     pub(crate) dirty: bool,
     /// Whether the previous frame left an active animation pending. Used to
@@ -250,7 +247,6 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         notifications,
         scanner,
         scan: None,
-        next_scan: Instant::now(),
         dirty: true,
         was_animating: false,
         deadline: None,
@@ -366,7 +362,6 @@ impl App {
             self.can_render_now().then_some(self.deadline).flatten(),
             self.animation_deadline(now),
             self.keyboard.next_repeat(),
-            self.scan.is_some().then_some(self.next_scan),
         ]
         .into_iter()
         .flatten()
@@ -435,10 +430,14 @@ impl App {
         }
     }
 
-    /// Ask for a scan when the theme or scale changed or the rescan interval
-    /// elapsed, and install a changed result.
+    /// Install the newest changed catalog delivered by the event-driven
+    /// scanner (ADR-0354).
     fn maintain_catalog(&mut self) {
-        if let Some(result) = self.scanner.try_result() {
+        let mut latest = None;
+        while let Some(result) = self.scanner.try_result() {
+            latest = Some(result);
+        }
+        if let Some(result) = latest {
             // Upload first; the catalog that names the textures is pushed in
             // the same step, and the old cache is released only after it.
             let icons = crate::pace::measure("catalog_upload", || {
@@ -453,15 +452,10 @@ impl App {
             });
             self.dirty = true;
         }
-        if let Some(request) = &self.scan
-            && Instant::now() >= self.next_scan
-        {
-            self.scanner.request(request.clone());
-            self.next_scan = Instant::now() + APP_RESCAN_INTERVAL;
-        }
     }
 
-    /// The catalog follows the configured icon theme and the panel's scale.
+    /// The catalog follows the configured icon theme and the panel's scale;
+    /// subsequent filesystem changes are pushed by the scanner's watcher.
     fn want_scan(&mut self, icon_theme: Option<String>) {
         let icon_theme =
             icon_theme.or_else(|| self.scan.as_ref().map(|scan| scan.icon_theme.clone()));
@@ -473,8 +467,8 @@ impl App {
             scale: self.icon_scale(),
         };
         if self.scan.as_ref() != Some(&request) {
+            self.scanner.request(request.clone());
             self.scan = Some(request);
-            self.next_scan = Instant::now();
         }
     }
 

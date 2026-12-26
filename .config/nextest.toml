@@ -53,6 +53,11 @@ test-group = 'gpu-e2e'
 # cannot starve frame capture deadlines.
 threads-required = "num-cpus"
 
+[[profile.ci.overrides]]
+filter = 'package(tessera-material) and binary(gpu)'
+test-group = 'gpu-e2e'
+threads-required = "num-cpus"
+
 # Every profile that runs the root suites needs the sibling binaries.
 [[profile.default.scripts]]
 filter = 'package(tessera-tests) and test(/^(mcp_bridge::stdio_discovers|real_wayland_mcp::)/)'

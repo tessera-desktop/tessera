@@ -121,20 +121,17 @@ impl Localizer {
     /// Resolve a message whose translation has no runtime values.
     ///
     /// A message that declares `{placeholders}` must be read through the
-    /// matching interpolation method below; `xtask i18n` proves that pairing at
-    /// generation time, so a literal `{count}` cannot reach the screen.
+    /// matching interpolation method below; `xtask i18n` validates that every
+    /// locale declares the same placeholder set for each key.
     pub fn text(self, message: Message) -> &'static str {
         (self.language.table())(message)
     }
 
     /// The message for `message` with `{name}` replaced by `value`.
     ///
-    /// Deliberately `pub(crate)`: the generator proves that each named
-    /// interpolation method fills exactly the placeholders its message
-    /// declares, and a public generic form would let a caller pass a name no
-    /// gate checked, rendering a literal `{count}`. A new parameterized message
-    /// therefore costs one named method here plus one `INTERPOLATIONS` entry in
-    /// `xtask i18n`.
+    /// Deliberately private: each parameterized message exposes one typed
+    /// method below so callers cannot pass an unchecked placeholder name and
+    /// render a literal `{count}` on screen.
     fn text_with(self, message: Message, name: &str, value: impl Display) -> String {
         interpolate(self.text(message), name, value)
     }
@@ -315,14 +312,11 @@ mod tests {
         }
     }
 
-    /// The invariant the generator establishes: every message resolves to
-    /// non-empty, distinct text in every declared language, except the names
-    /// the translation guidelines deliberately leave untranslated (which
-    /// `xtask i18n` tracks in its `LOCALE_INVARIANT` table and validates).
+    /// Every message resolves to non-empty, distinct text in every declared
+    /// language, except brand/protocol names deliberately left untranslated.
     ///
     /// This test pins the runtime consequence — a blank table entry, or a table
-    /// that silently returns the other language, is a defect — without
-    /// duplicating the generator's policy list.
+    /// that silently returns the other language, is a defect.
     #[test]
     fn every_message_resolves_in_every_language() {
         let english = Localizer::from_language(Language::English);
@@ -339,9 +333,7 @@ mod tests {
                 message.key()
             );
         }
-        // Only brand and protocol names may coincide. `xtask i18n` is the
-        // authority on which ones and rejects every other duplication; this
-        // asserts the shipped table agrees with it.
+        // Only brand and protocol names may coincide across languages.
         let identical: Vec<&str> = Message::ALL
             .into_iter()
             .filter(|message| english.text(*message) == chinese.text(*message))

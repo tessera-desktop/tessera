@@ -10,7 +10,7 @@ session**.
 
 Use this alongside the manual [VT/DRM Verification](vt-drm-verification.md)
 guide when you need repeatable, machine-readable telemetry (page-flip intervals,
-`SCHED_FIFO` runqueue wait, `ext-session-lock` confirmation, Shell fault
+`SCHED_RR` runqueue wait, `ext-session-lock` confirmation, Shell fault
 isolation, and SHM capture concurrency) on real display hardware.
 
 ---
@@ -84,7 +84,7 @@ desktop:
 | **Runtime & state dirs** | Dedicated temp root for `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, and `TESSERA_IPC_SOCKET`. | Prevents socket collisions (`wayland-0`, `tessera.sock`) and protects user config/dock state. |
 | **Display & D-Bus** | Unset `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`; wrap compositor in `dbus-run-session`. | Stops portals, notifications, and single-instance apps from routing back to the host desktop. |
 | **Seat binding** | Set `XDG_SESSION_ID=<test_session>`, `XDG_SEAT=seat0`, `XDG_VTNR=<vt>`, `TESSERA_BACKEND=drm`, `LIBSEAT_BACKEND=logind`. | Binds `libseat` strictly to the test VT session rather than the host terminal's session. |
-| **CPU scheduling** | Launch the harness, Wayland test client, and CPU stress jobs under `chrt -o 0` (`SCHED_OTHER`). | Prevents ambient realtime policies from turning synthetic load into `SCHED_FIFO` peers that starve the compositor frame thread. |
+| **CPU scheduling** | Launch the harness, Wayland test client, and CPU stress jobs under `chrt -o 0` (`SCHED_OTHER`). | Prevents ambient realtime policies from turning synthetic load into realtime peers that starve the compositor frame thread. |
 
 ### Minimal Config for Automated Scoped IPC
 
@@ -140,8 +140,8 @@ compositor-side KMS timings and external `/proc` host metrics (see
   zero dropped frames corresponds to `~8333–8337 us`.
 - **`frame.output_flips[].commit_to_flip.p99_us`**: Latency from atomic commit
   ioctl to kernel page-flip completion.
-- **`host.frame_thread`**: Confirms the live scheduling policy (`policy: 1` =
-  `SCHED_FIFO`, `realtime_priority: 10`) and tracks `/proc/<pid>/schedstat`
+- **`host.frame_thread`**: Confirms the live scheduling policy (`policy: 2` =
+  `SCHED_RR`, `realtime_priority: 10`) and tracks `/proc/<pid>/schedstat`
   `runqueue_wait_us`. Under full-core `SCHED_OTHER` CPU saturation, a properly
   isolated realtime frame thread exhibits sub-millisecond runqueue wait growth;
   multi-second growth indicates realtime contention or priority inheritance

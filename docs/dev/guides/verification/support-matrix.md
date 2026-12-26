@@ -61,7 +61,7 @@ Host: reference host, NetworkManager with wpa_supplicant.
 - `wlp0s20f3` station connected, `p2p-dev-wlp0s20f3` present and ready;
 - live snapshot: `Wifi`, `wifi_enabled = true`, SSID reported, real signal bars;
 - live P2P discovery: authority `NetworkManager`, no sink in range;
-- `tessera-cast probe`: `wifi-p2p device ready`;
+- historical Miracast probe (component archived at v0.0.136, [ADR-0353](../../../adr/0353-archive-miracast.md)): `wifi-p2p device ready`;
 - not run: the profile CRUD live test skipped because the headless session has
   no polkit agent to create a transient profile; run it from a real desktop
   session.

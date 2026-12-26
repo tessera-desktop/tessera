@@ -124,6 +124,10 @@ survive; its execution session cannot.
 | `StreamOutputPace { stream_id, max_fps }` | `Ok` | Protocol 49, stream owner with active capture authorization |
 | `StreamOutputStop { stream_id }` | `StreamOutputStopped` | `control` + `StreamOutput` scope op |
 | `SetIdleInhibit { inhibit }` | `IdleInhibitSet { inhibited }` | `control` + `IdleInhibit` scope op (held by the `atrium-portal` and `tessera-idle` built-in scopes; the latter forwards session-bus `org.freedesktop.ScreenSaver` inhibitors, ADR-0271) |
+| `SimulateUserActivity` | `UserActivitySimulated` | `control` + `IdleInhibit` scope op (protocol 36, ADR-0271; resets compositor idle notification timers) |
+| `ListEntries` | `Entries { entries }` | `query` (protocol 51, ADR-0340; scope-filtered canonical desktop entries) |
+| `GetDesktopContext` | `DesktopContext { context }` | `query` (protocol 51, ADR-0340; single-round-trip unified semantic desktop context snapshot) |
+| `InvokeEntry { id, params, expected_settings_revision? }` | `EntryResult { id, risk, result }` | entry's required connection and Actor capability (protocol 51, ADR-0340) |
 
 The flight recorder accepts a bit mask of `pacing` (1), `scanout` (2),
 `app_frame` (4) and `render` (8). Check the granted mask before interpreting a
@@ -145,6 +149,8 @@ is the baseline for `GetJournal` and the precondition for `Transact`.
 - `WindowsChanged`, `WorkspaceChanged`, `InteractionDomainsChanged { revision }`,
   `SettingsChanged { revision }`, and `SystemStatusChanged`
   invalidate the corresponding snapshots.
+- `Notified { notification }` delivers a newly posted notification payload for
+  live toast presentation.
 - `NotificationsChanged { revision }` (protocol 37) invalidates the
   `GetNotifications` history after a post, a dismissal, an expiry or a
   do-not-disturb change. A subscription that negotiated an older version
@@ -242,24 +248,25 @@ exclusive filesystem lock, and never terminates the compositor.
 |---------|------------|-----------------|--------|
 | `Focus { id, reveal }` | `control` | `Focus` | Window |
 | `Minimize { id }` | `control` | `Minimize` | Window |
+| `SetMaximized { id, maximized }` | `control` | `SetWindowMaximized` | Window |
 | `Close { id }` | `control` | `Close` | Window |
 | `Move { id }` | `control` | `Move` | Window |
 | `SetWindowGeometry { id, rect }` | `control` | `SetWindowGeometry` | Window |
-| `SetAlwaysOnTop { id, on_top }` | `control` | `SetWindowGeometry` | Window |
-| `SetFullscreen { id, fullscreen }` | `control` | `SetWindowGeometry` | Window |
+| `SetAlwaysOnTop { id, on_top }` | `control` | `SetWindowAlwaysOnTop` | Window |
+| `SetFullscreen { id, fullscreen }` | `control` | `SetWindowFullscreen` | Window |
 | `InjectInput { id, actions }` | `input` | `InjectInput` | Window |
-| `LaunchInInteractionDomain { interaction_domain, desktop_id }` | `interaction_domain` | `LaunchInInteractionDomain` | Interaction Domain |
+| `InjectOutputInput { connector, actions }` | `input` | `InjectInput` or `ManageVirtualOutput` | Virtual output (`VIRTUAL-*`, protocol 32) |
+| `LaunchInInteractionDomain { interaction_domain, desktop_id, background_workspace }` | `interaction_domain` | `LaunchInInteractionDomain` | Interaction Domain |
 | `LaunchApp { desktop_id, placement }` | `control` | `LaunchApp` | Workspace, when the placement names one |
 | `Cycle { forward }` | `control` | `Cycle` | — |
 | `SwitchWorkspace { dir }` | `control` | `SwitchWorkspace` | Focused output |
 | `SwitchWorkspaceTo { id }` | `control` | `SwitchWorkspaceTo` | Workspace |
 | `MoveToWorkspace { window, workspace }` | `control` | `MoveToWorkspace` | Window and workspace |
-| `System { action }` | `control` | `SystemControl` | Live host or compositor-owned session state |
+| `System { action }` | `control` | Action-specific `Control*` or `SystemPower` | Live host or compositor-owned session state |
 | `ToggleVista` | `control` | `ToggleVista` | — |
 | `Notify { summary, body, app_id, external_id }` | `control` | `Notify` | — |
 | `DismissNotification { id }` | `control` | `DismissNotification` | Notification |
-| `Screenshot { path }` | `control` | `Screenshot` | Focused output |
-| `Quit` | `session` | — | Session |
+| `Quit` | `session` | `QuitSession` | Session |
 
 `Do` acknowledges admission to the compositor queue for ordinary commands.
 A saturated queue returns `Error`.
@@ -724,11 +731,10 @@ being submitted; later client commits, animations, or wallpaper frames cannot
 change the detached snapshot. Captures include Vista grid while
 overview mode is active.
 
-`Command::Screenshot { path, region }` is a journaled `control` command that writes
-the focused output as a PNG file; `tessera display capture` is its reference
-frontend. `Request::CaptureOutput` is a synchronous query returning
+`Request::CaptureOutput { region }` is a synchronous query returning
 `Response::CaptureOutput { width, height, png_bytes }` followed by one sealed
-PNG `memfd` transferred with `SCM_RIGHTS`. The request requires the `control`
+PNG `memfd` transferred with `SCM_RIGHTS`; `tessera display capture` is its
+reference frontend. The request requires the `control`
 capability and an explicit `CaptureOutput` entry in the connection's scope
 `ops`; like `InjectInput`, the operation is never inherited through the
 unrestricted default.

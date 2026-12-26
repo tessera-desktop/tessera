@@ -556,12 +556,7 @@ impl CompositorRuntime<'_> {
                 background_workspace,
             } = &cmd
             {
-                let effect = match self
-                    .catalog
-                    .launcher_apps
-                    .iter()
-                    .find(|entry| entry.id == *desktop_id)
-                {
+                let effect = match self.resolve_launch_entry(desktop_id) {
                     Some(entry) => {
                         let launched =
                             (|| -> Result<tessera_launch_services::ManagedLaunch, String> {
@@ -597,7 +592,7 @@ impl CompositorRuntime<'_> {
                                 }),
                                 ..Default::default()
                             };
-                                let launch = tessera_launch_services::launch_managed(entry, &opts)
+                                let launch = tessera_launch_services::launch_managed(&entry, &opts)
                                     .map_err(|error| error.to_string())?;
                                 self.server
                                     .activate_interaction_domain_portal(portal)
@@ -638,18 +633,13 @@ impl CompositorRuntime<'_> {
                 placement,
             } = &cmd
             {
-                let effect = match self
-                    .catalog
-                    .launcher_apps
-                    .iter()
-                    .find(|entry| entry.id == *desktop_id)
-                {
+                let effect = match self.resolve_launch_entry(desktop_id) {
                     Some(entry) => {
                         let opts = tessera_launch_services::LaunchOpts {
                             wayland_display: Some(self.server.socket().to_owned()),
                             ..Default::default()
                         };
-                        match tessera_launch_services::launch(entry, &opts) {
+                        match tessera_launch_services::launch(&entry, &opts) {
                             Ok(report) => {
                                 log::info!("launcher: spawned {} (pid {})", entry.id, report.pid);
                                 if let Some(placement) = placement {
@@ -749,14 +739,114 @@ impl CompositorRuntime<'_> {
         }
         pending_synthetic_input
     }
+
+    /// [INV-LAUNCH-02] Resolve `desktop_id` authoritatively against the live
+    /// XDG desktop-entry hierarchy rather than executing from the asynchronous
+    /// UI catalog cache (ADR-0354). If the live entry diverges from the cached
+    /// catalog (for example during the watcher debounce window), nudge the
+    /// background scanner to refresh compositor chrome immediately.
+    fn resolve_launch_entry(&self, desktop_id: &str) -> Option<tessera_desktop::app::Entry> {
+        let roots = tessera_launch_services::xdg_data_dirs();
+        let (entry, cache_stale) =
+            resolve_launch_entry_in(&roots, &self.catalog.launcher_apps, desktop_id);
+        if cache_stale {
+            self.catalog.app_scanner.refresh();
+        }
+        entry
+    }
+}
+
+fn launch_entry_matches_cache(
+    live: Option<&tessera_desktop::app::Entry>,
+    cached: Option<&tessera_desktop::app::Entry>,
+) -> bool {
+    match (live, cached) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.id == b.id
+                && a.name == b.name
+                && a.exec == b.exec
+                && a.terminal == b.terminal
+                && a.path == b.path
+                && a.startup_wm_class == b.startup_wm_class
+                && a.icon == b.icon
+        }
+        _ => false,
+    }
+}
+
+fn resolve_launch_entry_in(
+    roots: &[std::path::PathBuf],
+    cached_apps: &[tessera_desktop::app::Entry],
+    desktop_id: &str,
+) -> (Option<tessera_desktop::app::Entry>, bool) {
+    let live = tessera_launch_services::resolve_entry_in(roots, desktop_id);
+    let cached = cached_apps.iter().find(|entry| entry.id == desktop_id);
+    let stale = !launch_entry_matches_cache(live.as_ref(), cached);
+    (live, stale)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::text_commit_feedback;
+    use super::{resolve_launch_entry_in, text_commit_feedback};
     use tessera_authority::interaction_domain::InteractionDomainId;
     use tessera_desktop::window::WindowId;
     use tessera_shell_compositor::{AgentActivity, AgentInputKind};
+
+    #[test]
+    fn test_inv_launch_resolves_live_xdg_entry_over_stale_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let flatpak = tmp.path().join("flatpak/exports/share");
+        let system = tmp.path().join("system");
+        std::fs::create_dir_all(system.join("applications")).unwrap();
+        std::fs::write(
+            system.join("applications/com.example.Player.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Player\nExec=native-player %F\n",
+        )
+        .unwrap();
+
+        // Simulate a stale compositor catalog that still holds an uninstalled
+        // Flatpak entry shadowing the native desktop file.
+        let stale_cache = vec![tessera_desktop::app::Entry {
+            id: "com.example.Player.desktop".into(),
+            name: "Player".into(),
+            exec: Some("/usr/bin/flatpak run com.example.Player".into()),
+            ..Default::default()
+        }];
+
+        let roots = vec![flatpak, system];
+        let (resolved, cache_stale) =
+            resolve_launch_entry_in(&roots, &stale_cache, "com.example.Player.desktop");
+        let entry = resolved.expect("live native entry must resolve even with stale cache");
+        assert_eq!(entry.exec.as_deref(), Some("native-player %F"));
+        assert!(
+            cache_stale,
+            "divergence from stale cache must signal a catalog refresh"
+        );
+
+        // An entry newly installed on disk resolves even when absent from cache.
+        let (missing_in_cache, stale) =
+            resolve_launch_entry_in(&roots, &[], "com.example.Player.desktop");
+        assert_eq!(
+            missing_in_cache.as_ref().and_then(|e| e.exec.as_deref()),
+            Some("native-player %F")
+        );
+        assert!(stale);
+
+        // A removed entry is refused even if still present in the stale cache.
+        let (removed, stale) = resolve_launch_entry_in(
+            &roots,
+            &[tessera_desktop::app::Entry {
+                id: "com.example.Gone.desktop".into(),
+                name: "Gone".into(),
+                exec: Some("gone".into()),
+                ..Default::default()
+            }],
+            "com.example.Gone.desktop",
+        );
+        assert!(removed.is_none());
+        assert!(stale);
+    }
 
     #[test]
     fn text_commit_reports_only_keyboard_activity_for_the_receiving_window() {

@@ -360,7 +360,7 @@ pub(super) struct InteractionDomainState {
     pub(super) last_interaction_domain_revision: Option<u64>,
 }
 
-/// Installed application catalog, background scanner, and paced GPU icon upload state.
+/// Installed application catalog, event-driven scanner, and paced GPU icon upload state.
 pub(super) struct AppCatalogState {
     pub(super) icon_theme: String,
     pub(super) icon_scale: u32,
@@ -369,7 +369,6 @@ pub(super) struct AppCatalogState {
     pub(super) icon_upload: Option<IconUpload>,
     pub(super) pending_catalog: Option<PendingCatalog>,
     pub(super) icon_snapshot: IconSnapshot,
-    pub(super) next_app_scan: std::time::Instant,
     pub(super) app_scanner: tessera_shell_catalog::Scanner,
 }
 

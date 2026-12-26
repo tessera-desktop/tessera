@@ -19,7 +19,7 @@ See [Automated Testing Standards](../standards/testing.md) for test commands.
 
 Pick the launch mode that matches what you are testing:
 
-| Mode | Isolation | Real DRM + `SCHED_FIFO` | Best for |
+| Mode | Isolation | Real DRM + `SCHED_RR` | Best for |
 | :--- | :--- | :--- | :--- |
 | `./scripts/run-nested-session.sh` | Isolated config, data, IPC | No (windowed) | Fast UI, layout, and shell iteration |
 | `./scripts/run-drm-session.sh` | Isolated config, data, IPC, D-Bus | DRM on spare VT | Bare-metal KMS/rendering checks without touching your main desktop |

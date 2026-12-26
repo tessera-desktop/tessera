@@ -318,14 +318,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app_scanner = Scanner::spawn(sched::mark_background, move || {
         capture::signal_completion(&catalog_wake);
     })?;
-    let mut next_app_scan = std::time::Instant::now();
-    queue_app_scan_parts(
-        server,
-        host,
-        config.as_ref(),
-        &app_scanner,
-        &mut next_app_scan,
-    );
+    queue_app_scan_parts(server, host, config.as_ref(), &app_scanner);
 
     let bootstrap::ShellBootstrap {
         shell,
@@ -496,7 +489,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             icon_upload: None,
             pending_catalog: None,
             icon_snapshot,
-            next_app_scan,
             app_scanner,
         },
         shell,

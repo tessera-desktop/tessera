@@ -903,7 +903,7 @@ impl TesseraPlatform {
             )));
         }
         let query = args.query.unwrap_or_default().trim().to_ascii_lowercase();
-        let apps = tessera_launch_services::enumerate()
+        let apps = tessera_launch_services::enumerate_metadata()
             .into_iter()
             .filter(|entry| {
                 query.is_empty()
@@ -992,9 +992,7 @@ impl TesseraPlatform {
         if args.desktop_id.trim().is_empty() {
             return Err(invalid("desktop_id must not be empty"));
         }
-        let known = tessera_launch_services::enumerate()
-            .iter()
-            .any(|entry| entry.id == args.desktop_id);
+        let known = tessera_launch_services::resolve_entry(&args.desktop_id).is_some();
         if !known {
             return Err(invalid(format!(
                 "desktop_id {:?} is not in the current XDG application catalog; call apps_list first",

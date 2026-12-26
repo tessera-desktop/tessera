@@ -132,6 +132,9 @@ impl CompositorRuntime<'_> {
                     &self.live,
                     &self.ipc,
                 );
+                if self.current_icon_scale() != self.catalog.icon_scale {
+                    self.queue_app_scan();
+                }
             }
         }
         let interaction_domain_revision = self.server.interaction_domain_revision();

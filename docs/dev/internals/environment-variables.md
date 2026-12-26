@@ -111,6 +111,6 @@ instance inside a live desktop session), these variables isolate volatile state:
 Tool-specific variables documented with their owning subsystem:
 
 - `TESSERA_NORA_ENDPOINT`, `TESSERA_NORA_MODEL`, `TESSERA_NORA_API_KEY` — optional OpenAI-compatible HTTP/1.1 tool-calling backend for `tessera-nora` ([ADR-0341](../../adr/0341-nora-first-party-desktop-steward.md)); when unset, Nora uses its deterministic zero-network `LocalIntentProvider`.
-- `TESSERA_MCP_TRACE` — see the [tessera-mcp Bridge Reference](../../reference/tessera-mcp.md).
+- `TESSERA_MCP_*` (`TESSERA_MCP_MODE`, `TESSERA_MCP_SOCKET`, `TESSERA_MCP_INSTANCE_ID`, `TESSERA_MCP_TRACE`, etc.) — see the [tessera-mcp Bridge Reference](../../reference/tessera-mcp.md).
 - `TESSERA_TARGET_DIR` — see [Overview Pacing](../guides/verification/overview-pacing.md).
 - `TESSERA_WAYLAND_ARCHIVES` — see [Testing Standards](../standards/testing.md).

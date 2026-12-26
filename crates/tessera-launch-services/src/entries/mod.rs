@@ -15,8 +15,9 @@ pub mod scan;
 pub use exec::{expand_exec, expand_exec_tokens};
 pub use locale::current_locale;
 pub use scan::{
-    enumerate_in, enumerate_in_with_theme, enumerate_in_with_theme_and_scale, enumerate_metadata,
-    parse_str,
+    enumerate_in, enumerate_in_with_icon_bases, enumerate_in_with_theme,
+    enumerate_in_with_theme_and_scale, enumerate_metadata, parse_str, resolve_entry,
+    resolve_entry_in,
 };
 pub use tessera_desktop::app::Entry;
 

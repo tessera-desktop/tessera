@@ -6,7 +6,14 @@ and system intent search for Tessera.
 ## Responsibilities
 
 - **Discovery (`entries`)**: Scan XDG application directories, parse `.desktop`
-  files, extract localized names/categories, and strip `Exec` field codes.
+  files, resolve single entries authoritatively against the live XDG hierarchy
+  (`resolve_entry`, `resolve_entry_in`), extract localized names/categories,
+  and strip `Exec` field codes.
+- **Watching (`watch`)**: Zero-dependency Linux `inotify` + `eventfd` +
+  `poll(2)` watcher (`CatalogWatcher`, `WatchWaker`) tracking XDG
+  `applications/` trees, ancestor creation for first-time Flatpak setups,
+  Flatpak `.changed` updates, and bounded resolved-icon parent directories
+  ([ADR-0354](../../docs/adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)).
 - **Icons (`icons`)**: Scale-aware freedesktop icon theme lookup, inheritance,
   and directory resolution.
 - **Launching (`launcher`)**: Spawning detached processes, terminal wrapping,
@@ -29,6 +36,7 @@ executing them.
 
 ## Related Documentation
 
+- [ADR-0354: Event-driven application catalog and authoritative launch resolution](../../docs/adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)
 - [ADR-0164: Universal domain pruning and primitives canonization](../../docs/adr/0164-universal-domain-pruning-and-primitives-canonization.md)
 - [ADR-0160: Consolidate application subsystem into tessera-apps](../../docs/adr/0160-consolidate-application-subsystem.md)
 - [ADR-0157: Headless intent subsystem](../../docs/adr/0157-headless-intent-subsystem-and-pivot-surface-decoupling.md)

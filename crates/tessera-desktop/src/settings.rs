@@ -51,8 +51,8 @@ pub enum Contrast {
 
 /// The material every chrome surface is drawn in (ADR-0252).
 ///
-/// One material applies to the whole shell at once — the dock, the Control
-/// Center, notifications, alerts and menus never mix materials, because a
+/// One material applies to the whole shell at once — the dock, Dial,
+/// notifications, alerts and menus never mix materials, because a
 /// desktop whose surfaces disagree about what they are made of reads as
 /// broken rather than layered.
 ///

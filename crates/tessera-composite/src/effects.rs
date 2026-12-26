@@ -170,10 +170,17 @@ mod tests {
             .unwrap();
         blurred.draw(&session, 0.0, 0.0, SIZE.0 as f32, SIZE.1 as f32);
         // The sample is refused at the draw, which records the diagnostic on
-        // the thread-local slot. The pass itself still closes, because the
-        // refusal must not corrupt a command stream the caller is mid-way
-        // through; the observable consequence is the missing layer.
-        session.end().unwrap();
+        // the thread-local slot. Optics 0.0.127+ also propagates that sticky
+        // refusal as `Err(OPTICS_GFX_ERROR_INVALID_STATE)` from `session.end()`,
+        // while 0.0.125 returned `Ok(())`; in both cases the pass closes cleanly
+        // without corrupting the command stream and the refused draw contributes
+        // no pixels.
+        if let Err(err) = session.end() {
+            assert_eq!(
+                err.0,
+                optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE
+            );
+        }
         let info = optics_gfx::ErrorInfo::last().expect("the refusal must be observable");
         assert_eq!(
             info.code,

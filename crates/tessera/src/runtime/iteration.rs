@@ -5,14 +5,6 @@ mod capture;
 mod domains;
 mod probes;
 
-/// Background application rescan cadence. The full `.desktop` walk plus
-/// icon-theme resolution runs on the worker thread; the interval keeps that
-/// churn off the frame loop and off the disk on an otherwise idle session.
-/// Catalog/icon snapshots gate the expensive decode, so an unchanged system
-/// pays only the scan itself. Keep in sync with the seed interval in
-/// `runtime.rs` (see CHANGELOG 0.0.41: 5s regressed to visible IO churn).
-const APP_RESCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// Cadence for probing `Host::input_status`. The probe issues several
 /// libinput config queries per device and builds a sorted `Vec<String>`;
 /// the result only changes on hotplug or a settings write (both of which
@@ -39,24 +31,30 @@ pub(super) struct PendingCatalog {
     pub(super) scale: u32,
 }
 
-/// Queue application discovery and icon preparation for the current appearance.
-pub(super) fn queue_app_scan_parts(
-    server: &tessera_wayland::Server,
-    host: &Host,
-    config: Option<&tessera_config::Config>,
-    scanner: &tessera_shell_catalog::Scanner,
-    next_app_scan: &mut std::time::Instant,
-) {
-    let scale = effective_icon_scale(
+/// Resolve the integer icon raster scale for the compositor's primary output
+/// geometry, falling back to the physical backend scale.
+pub(super) fn current_icon_scale(server: &tessera_wayland::Server, host: &Host) -> u32 {
+    effective_icon_scale(
         server
             .output_infos()
             .first()
             .map(|output| output.geometry.scale.as_f32()),
         host.scale(),
-    );
+    )
+}
+
+/// Queue application discovery and icon preparation for the current appearance.
+/// Subsequent filesystem changes are tracked automatically by the scanner's
+/// `inotify` watcher (ADR-0354).
+pub(super) fn queue_app_scan_parts(
+    server: &tessera_wayland::Server,
+    host: &Host,
+    config: Option<&tessera_config::Config>,
+    scanner: &tessera_shell_catalog::Scanner,
+) {
+    let scale = current_icon_scale(server, host);
     let icon_theme = effective_desktop_preferences(config).icon_theme;
     scanner.request(tessera_shell_catalog::ScanRequest { icon_theme, scale });
-    *next_app_scan = std::time::Instant::now() + APP_RESCAN_INTERVAL;
 }
 
 impl CompositorRuntime<'_> {
@@ -112,13 +110,16 @@ impl CompositorRuntime<'_> {
         true
     }
 
+    pub(super) fn current_icon_scale(&self) -> u32 {
+        current_icon_scale(self.server, self.host)
+    }
+
     pub(super) fn queue_app_scan(&mut self) {
         queue_app_scan_parts(
             self.server,
             self.host,
             self.config.as_ref(),
             &self.catalog.app_scanner,
-            &mut self.catalog.next_app_scan,
         );
     }
 
@@ -303,14 +304,6 @@ impl CompositorRuntime<'_> {
     }
 }
 
-fn app_scan_due(
-    now: std::time::Instant,
-    next_scan: std::time::Instant,
-    session_locked: bool,
-) -> bool {
-    !session_locked && now >= next_scan
-}
-
 /// User-initiated screenshots may update the clipboard and play a save cue.
 /// IPC and internal captures remain side-effect-free across the Interaction Domain boundary.
 pub(super) fn is_interactive_screenshot(origin: &tessera_protocol::Origin) -> bool {
@@ -329,19 +322,5 @@ fn local_clock_now() -> tessera_desktop::night_light::ClockTime {
         tessera_desktop::night_light::ClockTime {
             minutes: (tm.tm_hour as u32) * 60 + tm.tm_min as u32,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn periodic_app_scan_is_suppressed_while_locked() {
-        let now = std::time::Instant::now();
-        let due = now - APP_RESCAN_INTERVAL;
-        assert!(app_scan_due(now, due, false));
-        assert!(!app_scan_due(now, due, true));
-        assert!(!app_scan_due(now, now + APP_RESCAN_INTERVAL, false));
     }
 }

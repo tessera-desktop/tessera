@@ -571,7 +571,7 @@ fn prepare_ordinary_child(command: &mut Command) {
 }
 
 /// Demote an internal launcher background thread (e.g. `tessera-launch-reaper`)
-/// off `SCHED_FIFO` and onto `SCHED_OTHER nice +10` with full CPU affinity.
+/// off realtime scheduling and onto `SCHED_OTHER nice +10` with full CPU affinity.
 #[cfg(target_os = "linux")]
 fn demote_background_thread() {
     let _ = reset_inherited_scheduling();
@@ -816,20 +816,24 @@ fn reap_detached(child: std::process::Child, fallback: Option<Command>) {
                     children.retain_mut(|item| match item.child.try_wait() {
                         Ok(None) => true,
                         Ok(Some(status)) => {
-                            if !status.success()
-                                && let Some(mut fb) = item.fallback.take()
-                            {
-                                log::warn!(
-                                    "launch: app.slice scope exited with {status}; retrying with plain setsid"
-                                );
-                                match fb.spawn() {
-                                    Ok(child) => retries.push(ReapItem {
-                                        child,
-                                        fallback: None,
-                                    }),
-                                    Err(error) => {
-                                        log::warn!("launch: plain setsid fallback failed: {error}");
+                            if !status.success() {
+                                if let Some(mut fb) = item.fallback.take() {
+                                    log::warn!(
+                                        "launch: app.slice scope exited with {status}; retrying with plain setsid"
+                                    );
+                                    match fb.spawn() {
+                                        Ok(child) => retries.push(ReapItem {
+                                            child,
+                                            fallback: None,
+                                        }),
+                                        Err(error) => {
+                                            log::warn!(
+                                                "launch: plain setsid fallback failed: {error}"
+                                            );
+                                        }
                                     }
+                                } else {
+                                    log::warn!("launch: detached launcher exited with {status}");
                                 }
                             }
                             false

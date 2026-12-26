@@ -497,8 +497,8 @@ pub enum SurfaceRole {
     ProminentPanel,
     /// The dock bar.
     Dock,
-    /// A square chrome cell that holds an icon or a reading, such as a Control
-    /// Center tile.
+    /// A square chrome cell that holds an icon or a reading, such as a Dial
+    /// tile.
     Tile,
 }
 

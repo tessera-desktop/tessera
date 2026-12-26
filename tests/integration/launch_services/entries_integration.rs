@@ -2,7 +2,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use tessera_launch_services::{
-    enumerate_in, expand_exec, expand_exec_tokens, resolve_icon, xdg_data_dirs,
+    enumerate_in, expand_exec, expand_exec_tokens, resolve_entry_in, resolve_icon, xdg_data_dirs,
 };
 use tessera_test_support::env::EnvGuard;
 
@@ -149,4 +149,39 @@ fn expand_exec_preserves_argument_boundaries() {
         ["probe", "a b", "c"]
     );
     assert_eq!(expand_exec(exec, &files, None, None, None), "probe 'a b' c");
+}
+
+#[test]
+fn resolve_entry_matches_enumerate_precedence_and_reflects_live_updates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let flatpak = tmp.path().join("flatpak/exports/share");
+    let system = tmp.path().join("system");
+    fs::create_dir_all(flatpak.join("applications")).unwrap();
+    fs::create_dir_all(system.join("applications")).unwrap();
+    let flatpak_file = flatpak.join("applications/com.hihusky.wavora.desktop");
+    fs::write(
+        &flatpak_file,
+        "[Desktop Entry]\nType=Application\nName=Wavora\nExec=flatpak run com.hihusky.wavora\n",
+    )
+    .unwrap();
+    fs::write(
+        system.join("applications/com.hihusky.wavora.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Wavora\nExec=wavora %F\n",
+    )
+    .unwrap();
+    let roots = [flatpak, system];
+
+    let listed = enumerate_in(&roots);
+    let resolved = resolve_entry_in(&roots, "com.hihusky.wavora.desktop").unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(resolved.id, listed[0].id);
+    assert_eq!(resolved.exec, listed[0].exec);
+    assert_eq!(
+        resolved.exec.as_deref(),
+        Some("flatpak run com.hihusky.wavora")
+    );
+
+    fs::remove_file(&flatpak_file).unwrap();
+    let after_uninstall = resolve_entry_in(&roots, "com.hihusky.wavora.desktop").unwrap();
+    assert_eq!(after_uninstall.exec.as_deref(), Some("wavora %F"));
 }

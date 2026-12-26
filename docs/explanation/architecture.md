@@ -68,9 +68,13 @@ and audited or revoked from `tessera-settings`'s `Privacy` module over
 `org.atrium.Portal.ScreenCastPermissions`
 ([ADR-0328](../adr/0328-tiered-screencast-persistence-and-revocation.md)).
 
-Each host owns its application scanner. Dropping the scanner closes its
-request channel, cancels the remaining icon batch and joins the worker.
-This keeps SVG rasterization within the lifetime of the native libraries.
+Each host owns its event-driven application scanner (`tessera-shell-catalog`,
+backed by Linux `inotify` in `tessera-launch-services::watch`), while
+application launches resolve desktop entries authoritatively against the live
+XDG hierarchy ([ADR-0354](../adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)).
+Dropping the scanner closes its command channel, wakes the watcher thread,
+cancels any remaining icon batch, and joins the worker so SVG rasterization
+stays within the lifetime of the native libraries.
 
 ## Domain boundaries
 

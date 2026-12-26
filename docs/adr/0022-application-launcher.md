@@ -10,6 +10,7 @@ superseded_by: null
 
 - Status: Accepted
 - Date: 2026-06-20
+- Amended by: [ADR-0354](0354-event-driven-application-catalog-and-authoritative-launch-resolution.md) — *Event-driven application catalog and authoritative launch resolution*: replaces startup-only/polling discovery with OS-native watching and resolves launches directly against the live XDG hierarchy
 
 ## Context
 

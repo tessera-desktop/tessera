@@ -29,7 +29,7 @@ crates/
   tessera-idle            out-of-process idle detection and inhibition sidecar
   tessera-image           image decoding/encoding kernels (PNG/JPEG/WebP)
   tessera-ipc             Unix socket transport, framing, client, and server connection handling
-  tessera-launch-services desktop application discovery, icon lookup, process launching, and intent search (ADR-0164)
+  tessera-launch-services desktop application discovery, live resolution, inotify watching, icon lookup, launching, and search (ADR-0164, ADR-0354)
   tessera-lock            standalone session lock client
   tessera-material        frosted and liquid-glass backdrop shaders on Optics gfx (ADR-0262)
   tessera-mcp             Model Context Protocol adapter daemon
@@ -44,7 +44,7 @@ crates/
   tessera-settings        standalone desktop settings application
   tessera-shell           pure zero-feature Optics UI chrome host (`Shell`, `Chrome: Any`, shared widgets/sheets) (ADR-0021, ADR-0349)
   tessera-shell-a11y      native-free AT-SPI accessibility tree, peer auth, and D-Bus bridge (ADR-0166, ADR-0349)
-  tessera-shell-catalog   shared XDG application scanner, icon decoder, GPU `IconCache`, and built-in SVG icons (ADR-0349)
+  tessera-shell-catalog   shared event-driven XDG application scanner, icon decoder, GPU `IconCache`, and built-in SVG icons (ADR-0349, ADR-0354)
   tessera-shell-client    the supervised shell process (`tessera-shell`) hosting ordinary chrome (ADR-0297, ADR-0349)
   tessera-shell-compositor compositor-owned trusted and scene-dependent chrome surfaces (Vista, Reel, Ink, Aperture, prompts) (ADR-0349)
   tessera-shell-dial      Dial quick-settings sheet, MPRIS media deck, persona header, and SNI tray host (ADR-0347, ADR-0349)

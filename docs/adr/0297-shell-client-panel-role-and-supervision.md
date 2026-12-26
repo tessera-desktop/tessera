@@ -20,6 +20,7 @@ negative_knowledge: true
 - Amended by: [ADR-0302](0302-end-to-end-high-priority-presentation-and-slow-client-isolation.md) — *End-to-end high-priority presentation and slow-client isolation*: the shell requests a high-priority GPU queue
 - Amended by: [ADR-0304](0304-fail-closed-authorization-reaches-every-first-party-client.md) — *Fail-closed IPC authorization reaches every first-party client*: every shell link claims the shell scope; there is no anonymous fallback
 - Amended by: [ADR-0349](0349-modular-shell-chrome-crates-and-component-previews.md) — *Modular shell chrome crates and standalone per-component previews*: separates ordinary shell-client chrome, compositor chrome, catalog, and AT-SPI into independent crates enforced by `xtask check-boundaries`
+- Amended by: [ADR-0354](0354-event-driven-application-catalog-and-authoritative-launch-resolution.md) — *Event-driven application catalog and authoritative launch resolution*: replaces dual-process 30-second catalog polling with event-driven `inotify` watching in `tessera-shell-catalog::Scanner` and resolves `LaunchApp` authoritatively against live XDG desktop entries
 ---
 
 ## Context and Problem Statement

@@ -128,6 +128,7 @@ persistent compositor settings.
 | `tessera system step-volume <-100..100>` | Adjust the default audio sink by a signed percentage step. |
 | `tessera system volume <0..100>` | Set the default audio-sink volume percentage. |
 | `tessera system audio-output <name>` | Route playback to the named audio output (ADR-0215). The name is the `node.name` value `tessera system status` lists — never a node number, which the sound server reassigns when it restarts. |
+| `tessera system audio-profile <device> <profile>` | Select an audio card profile (for example switching a Bluetooth headset between A2DP and HSP/HFP) by device name and profile name from `tessera system status`. |
 | `tessera system mic-mute` | Toggle mute on the default audio source (ADR-0216). Distinct from `mute`, which addresses the sink. |
 | `tessera system mic-volume <0..100>` | Set the default audio-source capture volume percentage (ADR-0216). |
 | `tessera system audio-input <name>` | Route new capture streams to the named audio input (ADR-0216). The name is the `node.name` value `tessera system status` lists under inputs. |

@@ -3,10 +3,14 @@
 //! icon cache whose borrowed handles chrome draws from. The compositor and the
 //! shell process each own one cache on their own device.
 
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::{Duration, Instant};
+
+use tessera_launch_services::{CatalogWatcher, WatchSignal, WatchWaker};
 
 /// Decoded application-icon textures shared with chrome. `_images` owns the
 /// GPU textures; `map` keys raw pointers (borrowed from `_images`) by every
@@ -403,11 +407,12 @@ pub fn decode_icons(
     icon_theme: &str,
     icon_scale: u32,
 ) -> Vec<DecodedIcon> {
-    decode_icons_until(apps, icon_theme, icon_scale, &AtomicBool::new(false))
+    decode_icons_in_until(apps, None, icon_theme, icon_scale, &AtomicBool::new(false))
 }
 
-fn decode_icons_until(
+fn decode_icons_in_until(
     apps: &[tessera_desktop::app::Entry],
+    icon_bases: Option<&[PathBuf]>,
     icon_theme: &str,
     icon_scale: u32,
     stopping: &AtomicBool,
@@ -434,6 +439,15 @@ fn decode_icons_until(
         });
     }
 
+    // When an explicit empty slice is supplied (hermetic isolated scans), skip
+    // HUD icon-theme lookup instead of letting `resolve_icon_scaled` fall back
+    // to host-global icon directories (`[INV-ARCH-87]`).
+    let hud_bases = match icon_bases {
+        Some([]) => return decoded,
+        Some(bases) => bases,
+        None => &[],
+    };
+
     // HUD status assets come from the same icon theme as applications. Vectors
     // are rasterized at output scale (and subsequently sampled down by optics-ui),
     // avoiding the coarse single-pixel strokes of compositor glyphs while
@@ -453,7 +467,7 @@ fn decode_icons_until(
         let Some(path) = tessera_launch_services::resolve_icon_scaled(
             &name,
             Some(icon_theme),
-            &[],
+            hud_bases,
             24,
             icon_scale.max(1),
         ) else {
@@ -514,10 +528,27 @@ pub struct ScanResult {
     pub decoded: Vec<DecodedIcon>,
 }
 
-/// A worker thread that enumerates applications and decodes their icons off
-/// the render thread, reporting a result only when something changed.
+/// Quiet window used to coalesce multi-file package or Flatpak export bursts
+/// into a single scan (ADR-0354).
+const WATCH_DEBOUNCE: Duration = Duration::from_millis(200);
+/// Upper bound on coalescing delay so sustained filesystem activity cannot
+/// starve a catalog refresh indefinitely.
+const WATCH_MAX_DEBOUNCE: Duration = Duration::from_millis(1000);
+/// Degraded fallback polling interval used only when OS-native `inotify`
+/// initialization fails.
+const FALLBACK_POLL_INTERVAL: Duration = Duration::from_secs(30);
+
+enum ScannerCommand {
+    Configure(ScanRequest),
+    Refresh,
+}
+
+/// A worker thread that enumerates applications, watches XDG desktop/Flatpak/icon
+/// roots via `inotify` (ADR-0354), and decodes icons off the render thread,
+/// reporting a result only when something changed.
 pub struct Scanner {
-    requests: Option<std::sync::mpsc::Sender<ScanRequest>>,
+    commands: Option<std::sync::mpsc::Sender<ScannerCommand>>,
+    waker: WatchWaker,
     stopping: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
     results: std::sync::mpsc::Receiver<ScanResult>,
@@ -528,7 +559,8 @@ impl Drop for Scanner {
         // Native SVG rasterization must finish before process exit runs
         // Cairo/Pixman destructors. Wake an idle worker and cancel queued work.
         self.stopping.store(true, Ordering::Relaxed);
-        drop(self.requests.take());
+        drop(self.commands.take());
+        self.waker.wake();
         if let Some(worker) = self.worker.take()
             && worker.join().is_err()
         {
@@ -538,14 +570,39 @@ impl Drop for Scanner {
 }
 
 impl Scanner {
-    /// Start the worker. `on_start` runs first on the worker thread (thread
-    /// placement, priority); `wake` runs after each result is queued, so an
-    /// idle render loop learns about it.
+    /// Start the event-driven worker targeting the host's XDG data and icon
+    /// directories. `on_start` runs first on the worker thread (thread
+    /// placement, priority); `wake` runs after each changed result is queued,
+    /// so an idle render loop learns about it immediately.
     pub fn spawn(
         on_start: impl FnOnce() + Send + 'static,
         wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<Scanner> {
-        let (requests, inbox) = std::sync::mpsc::channel::<ScanRequest>();
+        let data_dirs = tessera_launch_services::xdg_data_dirs();
+        let icon_bases = tessera_launch_services::icon_search_bases();
+        Self::spawn_in(
+            data_dirs,
+            icon_bases,
+            WATCH_DEBOUNCE,
+            WATCH_MAX_DEBOUNCE,
+            on_start,
+            wake,
+        )
+    }
+
+    /// Start the event-driven worker targeting explicit XDG data directories,
+    /// icon bases, and debounce windows (used by hermetic tests and isolated
+    /// hosts).
+    pub fn spawn_in(
+        data_dirs: Vec<PathBuf>,
+        icon_bases: Vec<PathBuf>,
+        debounce: Duration,
+        max_debounce: Duration,
+        on_start: impl FnOnce() + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> std::io::Result<Scanner> {
+        let (mut watcher, waker) = CatalogWatcher::new(data_dirs.clone(), icon_bases.clone())?;
+        let (commands, inbox) = std::sync::mpsc::channel::<ScannerCommand>();
         let (results_tx, results) = std::sync::mpsc::channel();
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopping);
@@ -553,60 +610,169 @@ impl Scanner {
             .name("tessera-app-scan".into())
             .spawn(move || {
                 on_start();
+                let mut active_request: Option<ScanRequest> = None;
                 let mut last: Option<(
                     ScanRequest,
                     Vec<tessera_desktop::app::Entry>,
                     IconSnapshot,
                 )> = None;
-                while let Ok(mut request) = inbox.recv() {
+                let mut debounce_first: Option<Instant> = None;
+                let mut debounce_due: Option<Instant> = None;
+                let mut fallback_due: Option<Instant> = None;
+                let mut scan_now = false;
+
+                loop {
                     if stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    // Only the newest request matters.
-                    request = inbox.try_iter().last().unwrap_or(request);
-                    let apps = application_catalog(&request.icon_theme, request.scale);
-                    let snapshot = snapshot_icons(&apps);
-                    if last
-                        .as_ref()
-                        .is_some_and(|(previous, previous_apps, previous_snapshot)| {
-                            *previous == request
-                                && *previous_apps == apps
-                                && *previous_snapshot == snapshot
-                        })
-                    {
-                        continue;
+                    let mut disconnected = false;
+                    loop {
+                        match inbox.try_recv() {
+                            Ok(ScannerCommand::Configure(request)) => {
+                                watcher.set_icon_theme(&request.icon_theme);
+                                active_request = Some(request);
+                                scan_now = true;
+                            }
+                            Ok(ScannerCommand::Refresh) => {
+                                if active_request.is_some() {
+                                    scan_now = true;
+                                }
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                disconnected = true;
+                                break;
+                            }
+                        }
                     }
-                    let decoded =
-                        decode_icons_until(&apps, &request.icon_theme, request.scale, &stop);
+                    if disconnected || stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+
+                    let now = Instant::now();
+                    if debounce_due.is_some_and(|due| now >= due) {
+                        scan_now = true;
+                    }
+                    if fallback_due.is_some_and(|due| now >= due) {
+                        scan_now = true;
+                    }
+
+                    if scan_now {
+                        scan_now = false;
+                        debounce_first = None;
+                        debounce_due = None;
+                        if let Some(request) = active_request.as_ref() {
+                            if !watcher.is_event_driven() {
+                                fallback_due = Some(Instant::now() + FALLBACK_POLL_INTERVAL);
+                            }
+                            let apps = tessera_launch_services::enumerate_in_with_icon_bases(
+                                &data_dirs,
+                                &icon_bases,
+                                &request.icon_theme,
+                                request.scale.max(1),
+                            );
+                            watcher.set_resolved_icon_dirs(apps.iter().filter_map(|entry| {
+                                entry
+                                    .icon_path
+                                    .as_deref()
+                                    .and_then(Path::parent)
+                                    .map(Path::to_path_buf)
+                            }));
+                            let snapshot = snapshot_icons(&apps);
+                            let unchanged = last.as_ref().is_some_and(
+                                |(previous, previous_apps, previous_snapshot)| {
+                                    *previous == *request
+                                        && *previous_apps == apps
+                                        && *previous_snapshot == snapshot
+                                },
+                            );
+                            if !unchanged {
+                                let decoded = decode_icons_in_until(
+                                    &apps,
+                                    Some(&icon_bases),
+                                    &request.icon_theme,
+                                    request.scale,
+                                    &stop,
+                                );
+                                if stop.load(Ordering::Relaxed) {
+                                    break;
+                                }
+                                last = Some((request.clone(), apps.clone(), snapshot.clone()));
+                                let result = ScanResult {
+                                    icon_theme: request.icon_theme.clone(),
+                                    scale: request.scale,
+                                    apps,
+                                    snapshot,
+                                    decoded,
+                                };
+                                if results_tx.send(result).is_err() {
+                                    break;
+                                }
+                                wake();
+                            }
+                        }
+                    }
+
                     if stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    last = Some((request.clone(), apps.clone(), snapshot.clone()));
-                    let result = ScanResult {
-                        icon_theme: request.icon_theme,
-                        scale: request.scale,
-                        apps,
-                        snapshot,
-                        decoded,
+
+                    let wait_timeout = if active_request.is_none() {
+                        None
+                    } else {
+                        let now = Instant::now();
+                        debounce_due
+                            .or(fallback_due)
+                            .map(|due| due.saturating_duration_since(now))
                     };
-                    if results_tx.send(result).is_err() {
-                        break;
+
+                    match watcher.wait(wait_timeout) {
+                        Ok(signal) => {
+                            if signal.filesystem_changed() && active_request.is_some() {
+                                let now = Instant::now();
+                                let first = *debounce_first.get_or_insert(now);
+                                let cap = first + max_debounce;
+                                debounce_due = Some((now + debounce).min(cap));
+                            }
+                            if signal == WatchSignal::Timeout && active_request.is_some() {
+                                scan_now = true;
+                            }
+                        }
+                        Err(error) => {
+                            log::warn!("application scanner watch wait failed: {error}");
+                            if !watcher.is_event_driven() {
+                                fallback_due = Some(Instant::now() + FALLBACK_POLL_INTERVAL);
+                            }
+                        }
                     }
-                    wake();
                 }
             })?;
         Ok(Scanner {
-            requests: Some(requests),
+            commands: Some(commands),
+            waker,
             results,
             stopping,
             worker: Some(worker),
         })
     }
 
-    /// Ask for a scan. Unchanged results are not reported.
+    /// Configure the active `(icon_theme, scale)` and run an immediate scan.
+    /// Subsequent filesystem changes automatically re-scan under this request.
+    /// Unchanged results are not reported.
     pub fn request(&self, request: ScanRequest) {
-        if let Some(requests) = &self.requests {
-            let _ = requests.send(request);
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(ScannerCommand::Configure(request));
+            self.waker.wake();
+        }
+    }
+
+    /// Trigger an immediate re-scan under the current configuration (for
+    /// example when an authoritative launch observes a newer entry during the
+    /// watcher's debounce window). Unchanged results are not reported.
+    pub fn refresh(&self) {
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(ScannerCommand::Refresh);
+            self.waker.wake();
         }
     }
 
@@ -826,5 +992,131 @@ mod tests {
         assert_eq!(icon_raster_extent(1), 128);
         assert_eq!(icon_raster_extent(2), 256);
         assert_eq!(icon_raster_extent(9), 512);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_inv_scanner_reacts_to_desktop_and_flatpak_changes_via_inotify() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let flatpak_root = tmp.path().join("flatpak");
+        let flatpak_share = flatpak_root.join("exports/share");
+        let system_share = tmp.path().join("system");
+        fs::create_dir_all(system_share.join("applications")).unwrap();
+        fs::write(
+            system_share.join("applications/com.example.Player.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Native Player\nExec=native-player %F\n",
+        )
+        .unwrap();
+
+        let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
+        let scanner = Scanner::spawn_in(
+            vec![flatpak_share.clone(), system_share.clone()],
+            vec![flatpak_share.join("icons"), system_share.join("icons")],
+            Duration::from_millis(30),
+            Duration::from_millis(150),
+            || {},
+            move || {
+                let _ = wake_tx.send(());
+            },
+        )
+        .unwrap();
+
+        let next_result = || -> ScanResult {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                if let Some(result) = scanner.try_result() {
+                    return result;
+                }
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    !remaining.is_zero(),
+                    "timed out waiting for event-driven Scanner result"
+                );
+                let _ = wake_rx.recv_timeout(remaining);
+            }
+        };
+
+        // 1. Initial scan discovers the native entry (Flatpak dir does not exist yet).
+        scanner.request(ScanRequest {
+            icon_theme: "hicolor".into(),
+            scale: 1,
+        });
+        let initial = next_result();
+        assert_eq!(initial.apps.len(), 1);
+        assert_eq!(initial.apps[0].name, "Native Player");
+        assert_eq!(initial.apps[0].exec.as_deref(), Some("native-player %F"));
+
+        // 2. First-ever Flatpak install creates `flatpak/exports/share/applications`
+        //    and shadows the native entry via symlink — detected with zero polling.
+        let rev1 = flatpak_root.join("app/com.example.Player/rev1/export/share");
+        fs::create_dir_all(rev1.join("applications")).unwrap();
+        fs::write(
+            rev1.join("applications/com.example.Player.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Flatpak Player v1\nExec=/usr/bin/flatpak run com.example.Player\n",
+        )
+        .unwrap();
+        let active_dir = flatpak_root.join("app/com.example.Player/current");
+        fs::create_dir_all(&active_dir).unwrap();
+        let active_link = active_dir.join("active");
+        symlink(
+            flatpak_root.join("app/com.example.Player/rev1"),
+            &active_link,
+        )
+        .unwrap();
+
+        fs::create_dir_all(flatpak_share.join("applications")).unwrap();
+        let exported_desktop = flatpak_share.join("applications/com.example.Player.desktop");
+        symlink(
+            active_link.join("export/share/applications/com.example.Player.desktop"),
+            &exported_desktop,
+        )
+        .unwrap();
+        fs::write(flatpak_root.join(".changed"), "").unwrap();
+
+        let installed = next_result();
+        assert_eq!(installed.apps.len(), 1);
+        assert_eq!(installed.apps[0].name, "Flatpak Player v1");
+        assert_eq!(
+            installed.apps[0].exec.as_deref(),
+            Some("/usr/bin/flatpak run com.example.Player")
+        );
+
+        // 3. In-place `flatpak update` flips `current/active` to `rev2` without
+        //    renaming the exported `.desktop` symlink, then touches `.changed`.
+        let rev2 = flatpak_root.join("app/com.example.Player/rev2/export/share");
+        fs::create_dir_all(rev2.join("applications")).unwrap();
+        fs::write(
+            rev2.join("applications/com.example.Player.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Flatpak Player v2\nExec=/usr/bin/flatpak run com.example.Player\n",
+        )
+        .unwrap();
+        let active_tmp = active_dir.join("active.new");
+        symlink(
+            flatpak_root.join("app/com.example.Player/rev2"),
+            &active_tmp,
+        )
+        .unwrap();
+        fs::rename(&active_tmp, &active_link).unwrap();
+        fs::write(flatpak_root.join(".changed"), "v2").unwrap();
+
+        let updated = next_result();
+        assert_eq!(updated.apps.len(), 1);
+        assert_eq!(updated.apps[0].name, "Flatpak Player v2");
+
+        // 4. Flatpak uninstall removes the exported symlink and touches `.changed`;
+        //    Scanner automatically falls back to the native entry.
+        fs::remove_file(&exported_desktop).unwrap();
+        fs::write(flatpak_root.join(".changed"), "removed").unwrap();
+
+        let uninstalled = next_result();
+        assert_eq!(uninstalled.apps.len(), 1);
+        assert_eq!(uninstalled.apps[0].name, "Native Player");
+        assert_eq!(
+            uninstalled.apps[0].exec.as_deref(),
+            Some("native-player %F")
+        );
     }
 }

@@ -996,9 +996,32 @@ impl NestedHarness {
         let modal_region = self.center_modal_region();
         let deadline = Instant::now() + Duration::from_secs(12);
         let mut last_enter = Instant::now() - Duration::from_secs(2);
+        let mut sent_enter = false;
         loop {
             if let Some(reply) = ai.try_recv() {
                 assert_eq!(reply["id"], expected_id, "unexpected MCP id for {label}");
+                // When this call dismissed a modal via Enter, wait for the modal
+                // fade-out to settle so the next call's baseline capture cannot
+                // mistake the finishing fade-out for a new modal and send a
+                // stray Enter to the focused human window.
+                if sent_enter {
+                    let settle_deadline = Instant::now() + Duration::from_millis(600);
+                    let mut prev = self.host.capture_output_image().unwrap();
+                    let mut stable_polls = 0u8;
+                    while Instant::now() < settle_deadline {
+                        std::thread::sleep(Duration::from_millis(40));
+                        let next = self.host.capture_output_image().unwrap();
+                        if count_diff_pixels(&prev, &next, modal_region, 10) < 20 {
+                            stable_polls += 1;
+                            if stable_polls >= 2 {
+                                break;
+                            }
+                        } else {
+                            stable_polls = 0;
+                        }
+                        prev = next;
+                    }
+                }
                 return reply;
             }
             assert!(
@@ -1012,6 +1035,7 @@ impl NestedHarness {
             {
                 self.host.press_key(EVDEV_KEY_ENTER).unwrap();
                 last_enter = Instant::now();
+                sent_enter = true;
             }
             std::thread::sleep(Duration::from_millis(40));
         }
