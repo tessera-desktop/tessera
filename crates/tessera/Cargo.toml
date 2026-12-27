@@ -55,9 +55,9 @@ serde_json.workspace = true
 zeroize.workspace = true
 log.workspace = true
 tessera-env.workspace = true
-# Direct deps purely so this binary's build script receives DEP_OPTICS_GFX_RPATHS /
-# DEP_OPTICS_UI_RPATHS (published via the -sys crates' `links` metadata) and can
-# re-emit the rpaths — `rustc-link-arg` does not propagate across crates.
+# Direct deps so this binary's build script receives DEP_OPTICS_{GFX,UI}_LINK_PATHS
+# and DEP_OPTICS_{GFX,UI}_RPATHS (published via the -sys crates' `links` metadata)
+# to prioritize the selected Optics library directories and relay rpaths.
 optics-gfx-sys = { workspace = true }
 optics-ui-sys = { workspace = true }
 

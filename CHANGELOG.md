@@ -14,7 +14,7 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
-## [0.0.137] - 2026-12-26
+## [0.0.137] - 2026-12-27
 
 ### Removed
 
@@ -27,9 +27,11 @@ project cuts a tagged release.
 
 ### Changed
 
-- Tessera now uses Optics 0.0.128. Shell callouts use the Rust path
-  encoder. Shell, Settings and previews keep the arrow over ordinary
-  controls and honour explicit links, tool cursors and hidden pointers.
+- Tessera now uses Optics 0.0.129 (including architecture-independent Vulkan
+  device qualification and bufferless Wayland ack for unchanged same-size
+  state configures). Shell callouts use the Rust path encoder. Shell, Settings
+  and previews keep the arrow over ordinary controls and honour explicit links,
+  tool cursors and hidden pointers.
 - The new default `tessera-user` cursor follows desktop appearance. A
   rounded arrow marks the human pointer. Agents use a centered focus frame
   and a separate **AI** tag that identifies clicks, scrolling, dragging
@@ -49,6 +51,13 @@ project cuts a tagged release.
   polling timers, and `LaunchApp` / `LaunchInInteractionDomain` resolve
   desktop entries authoritatively against the live XDG hierarchy
   ([ADR-0354](docs/adr/0354-event-driven-application-catalog-and-authoritative-launch-resolution.md)).
+- Consolidated session binary Optics link/rpath setup into
+  `scripts/optics_link.rs`, switched canonical Optics discovery to
+  `OPTICS_PREBUILT_DIR` with locked metadata provenance, rejected legacy
+  `OPTICS_SOURCE_DIR` overrides in local `.cargo/config.toml` and removed the
+  Optics `0.0.125` `session.end()` compatibility fallback, expanded
+  `xtask check-boundaries` enforcement across domain, protocol, chrome and
+  shell-client packages, and pruned unused `tessera-i18n` message keys.
 
 ### Fixed
 
@@ -62,6 +71,9 @@ project cuts a tagged release.
   faint Super+Tab image from surviving subsequent local updates.
 - Vista keeps composition through the final visible frame, including after
   an interrupted swipe.
+- AT-SPI peer authentication (`tessera-shell-a11y`) now fails closed when
+  `/proc/<pid>/cgroup` is unreadable, matches canonical trusted executable
+  paths only, and rejects `tessera-interaction-domain-` cgroups.
 
 ### Added
 

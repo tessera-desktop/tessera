@@ -7,9 +7,9 @@ How to build and run tessera for development.
 | Requirement | Notes |
 |-------------|-------|
 | Rust toolchain | `rustc` and `cargo`, edition 2024 (1.89+) |
-| Optics `0.0.128` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
+| Optics `0.0.129` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
 | Git, Python 3.11+ and `readelf` | Session launchers verify the resolved source and the resulting ELF dependencies |
-| Meson, Ninja, pkg-config and a C23 compiler | To build the Optics libraries |
+| Meson, Ninja, pkg-config and a C23 compiler | To build Optics and `tessera-material` (Clang 19+ recommended, or GCC 15+ for C23 `#embed`) |
 | Slang compiler | `slangc` 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) compiles Optics and Tessera's native shaders |
 | SPIR-V validator | `spirv-val` from SPIRV-Tools; the shader toolchain validates every artifact at build time |
 | Vulkan 1.3 runtime and loader | gfx is Vulkan-first |
@@ -37,7 +37,7 @@ checkout without one forcing its setup on the other:
 
 | Concern | Canonical workflow | Local workflow |
 |---------|--------------------|----------------|
-| Rust bindings | Locked Optics `0.0.128` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
+| Rust bindings | Locked Optics `0.0.129` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
 | Native linkage | Static `liboptics_*.a` archives by default (override with `OPTICS_DYNAMIC=1`) | Shared `liboptics_*.so` from `../optics/build` via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
 | `.cargo/config.toml` | Absent | A copy of `.cargo/optics-local.toml` |
 | `Cargo.lock` | Canonical and committed | Worktree-local and excluded from commits |
@@ -147,12 +147,12 @@ for daily commits, rebases, release promotion, and merging `local` into
 ### Canonical workflow (contributor)
 
 For everyone contributing to Tessera only. You do **not** need a sibling
-`optics` checkout. Build the matching Optics `0.0.128` once so its native
+`optics` checkout. Build the matching Optics `0.0.129` once so its native
 libraries, headers, and `.pc` files land in the system paths, then drive Tessera
 with ordinary `cargo` commands against the locked bindings.
 
 Follow the [native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
-when the pinned Optics commit changes. All three modules must report `0.0.128`.
+when the pinned Optics commit changes. All three modules must report `0.0.129`.
 
 **Daily development** needs no further Optics work — just Cargo:
 
@@ -284,7 +284,7 @@ workflow or the installed libraries in the canonical workflow.
 | DRM runner rejects root | Log in as the normal seat user; do not bypass logind or seatd with `sudo` |
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | In the local workflow, build the sibling tree; in the canonical workflow, install the matching Optics release |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH`; the shader stack no longer uses `glslangValidator` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.128` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.129` validates every shader artifact |
 | `vkCreateSwapchainKHR: function pointer was NULL` | `VK_KHR_swapchain` not enabled; the backend requests it, so check the gfx device extensions |
 | `error while loading shared libraries: liboptics_gfx*.so` / `liboptics_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
 | `Interaction Domain cgroup isolation is unavailable` | Run Tessera in the packaged systemd user service; a shared terminal scope cannot satisfy controller delegation |

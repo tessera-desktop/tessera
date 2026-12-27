@@ -13,7 +13,7 @@ Run every command below from the Tessera repository root.
 |-------------|------------------|
 | Linux with a Vulkan 1.3 runtime and loader | The compositor renders through Optics `optics-gfx` |
 | Rust 1.89 or newer | The workspace uses edition 2024; `rust-toolchain.toml` pins the exact compiler, so `rustup` selects it for you |
-| Meson, Ninja, `pkg-config`, a C23 compiler, libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
+| Meson, Ninja, `pkg-config`, a C23 compiler (Clang 19+ recommended, or GCC 15+), libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
 | PipeWire 0.3.50+ development headers (libpipewire-0.3-dev) | Native system sound playback |
 | Wayland client and cursor libraries, xkbcommon, libinput, libseat | Nested-host and input integration |
 | XKB keyboard layouts and X11 locale Compose tables | Dead keys and Compose sequences in the Wayland shell and settings client |
@@ -65,7 +65,7 @@ sudo ldconfig
 pkg-config --modversion optics-gfx optics-ui optics-text
 ```
 
-Each module must report `0.0.128`. The build script checks that the Optics
+Each module must report `0.0.129`. The build script checks that the Optics
 `rev` pins in `Cargo.toml` match the commit in `Cargo.lock`. Pre-1.0 the Rust bindings and the library
 `SONAME` reject any other release instead of silently reading a different
 descriptor layout.
@@ -373,7 +373,7 @@ and exits with an error if `systemctl` is missing.
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | Install the matching Optics release, or point `PKG_CONFIG_PATH` at its `.pc` files |
 | `error while loading shared libraries: liboptics_gfx*.so` | Run `sudo ldconfig` after installing Optics, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.128` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.129` validates every shader artifact |
 | Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |
 | Black screen from a hardware session | Check the modifier intersection in the log, and on a hybrid-GPU machine select the other card with `TESSERA_DRM_DEVICE` |

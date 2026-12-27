@@ -305,10 +305,15 @@ class SessionBuildTests(unittest.TestCase):
     def test_local_config_cannot_redirect_selected_libraries(self):
         self.enable_patch()
         patch = self.config.read_text()
-        for key in ("OPTICS_PREBUILT_DIR", "OPTICS_GFX_BUILD_DIR", "OPTICS_UI_SOURCE_DIR",
-                    "OPTICS_USE_INSTALLED"):
+        for key, value in (
+            ("OPTICS_PREBUILT_DIR", '"other"'),
+            ("OPTICS_SOURCE_DIR", '{value="../optics",relative=true}'),
+            ("OPTICS_GFX_BUILD_DIR", '"other"'),
+            ("OPTICS_UI_SOURCE_DIR", '"other"'),
+            ("OPTICS_USE_INSTALLED", '"1"'),
+        ):
             with self.subTest(key=key):
-                self.config.write_text(patch + f'[env]\n{key} = "other"\n')
+                self.config.write_text(patch + f"[env]\n{key} = {value}\n")
                 with self.assertRaisesRegex(ValueError, key):
                     optics.local_checkout()
         self.assertEqual(self.calls, [])

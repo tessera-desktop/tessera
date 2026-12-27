@@ -80,20 +80,19 @@ def local_checkout():
         if not isinstance(path, str) or (ROOT / path).resolve() != local / "crates" / name:
             raise ValueError(f"incomplete Optics patch in {config}, expected {local / 'crates' / name}")
     env = config_data.get("env", {})
-    # Cargo applies [env] again when it starts build scripts. Do not let a
-    # per-library override silently replace the selected Meson installation.
+    # Cargo applies [env] again when it starts build scripts. Do not let an
+    # installation or source override replace the selected Meson build tree.
     for key in env:
-        if key in {"OPTICS_PREBUILT_DIR", "OPTICS_USE_INSTALLED"} or re.fullmatch(
+        if key in {"OPTICS_PREBUILT_DIR", "OPTICS_SOURCE_DIR", "OPTICS_USE_INSTALLED"} or re.fullmatch(
             r"OPTICS_[A-Z]+_(BUILD_DIR|SOURCE_DIR|USE_INSTALLED)", key
         ):
             raise ValueError(f"remove {key} from {config} to use the patched Optics build")
-    for key, expected in (("OPTICS_SOURCE_DIR", local), ("OPTICS_BUILD_DIR", local / "build")):
-        if key in env:
-            value = env[key]
-            if not isinstance(value, dict) or value.get("relative") is not True or (
-                ROOT / value.get("value", "")
-            ).resolve() != expected:
-                raise ValueError(f"{key} does not match the patched Optics checkout")
+    if "OPTICS_BUILD_DIR" in env:
+        value = env["OPTICS_BUILD_DIR"]
+        if not isinstance(value, dict) or value.get("relative") is not True or (
+            ROOT / value.get("value", "")
+        ).resolve() != local / "build":
+            raise ValueError("OPTICS_BUILD_DIR does not match the patched Optics checkout")
     return local
 
 
