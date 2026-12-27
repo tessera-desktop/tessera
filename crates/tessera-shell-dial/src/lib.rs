@@ -21,9 +21,7 @@ use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
-use tessera_avatar::persona::{
-    DefaultPortraitPalette, Portrait, PortraitConfig, PortraitWatcher, Profile,
-};
+use tessera_avatar::persona::{Portrait, PortraitConfig, PortraitWatcher, Profile};
 use tessera_design::motion::{EXPAND, FEEDBACK, SLIDE, SWITCH};
 use tessera_design::tokens::TypeScale;
 use tessera_design::{AvatarRole, Design, DialColors, SurfaceRole, materials, themes};
@@ -97,14 +95,8 @@ const SCROLL_GUTTER: f32 = 12.0;
 
 /// Header avatar base diameter.
 const AVATAR_SIZE: f32 = 40.0;
-/// Outer halo ring diameter around the header avatar.
-const AVATAR_RING_SIZE: f32 = AVATAR_SIZE + 6.0;
-/// Stroke width of the header avatar's outer halo ring.
-const AVATAR_RING_STROKE: f32 = 1.0;
-/// Square footprint reserved for the avatar and its outer ring, including
-/// stroke/AA clearance on all sides so the ring never clips against the
-/// controls card's inner clip boundary (`HEADER_H`).
-const AVATAR_SLOT: f32 = AVATAR_RING_SIZE + AVATAR_RING_STROKE * 2.0;
+/// Preserve the header text alignment and breathing room around the photo.
+const AVATAR_SLOT: f32 = 48.0;
 
 // dbusmenu popover geometry. Placement follows the shared shell popup policy.
 const MENU_WIDTH: f32 = 236.0;
@@ -332,12 +324,8 @@ impl Dial {
         });
         let mut panel = Self::bare(notifications);
         let portrait_config = PortraitConfig::current();
-        let avatar = match Portrait::load(
-            device,
-            &portrait_config,
-            Self::avatar_palette(&panel.design),
-        ) {
-            Ok(loaded) => Some(loaded),
+        let avatar = match Portrait::load_photo(device, &portrait_config) {
+            Ok(loaded) => loaded,
             Err(error) => {
                 log::warn!("dial: avatar load failed, using initials: {error}");
                 None
@@ -670,15 +658,6 @@ impl Dial {
             .is_some_and(PortraitWatcher::needs_poll)
     }
 
-    fn avatar_palette(design: &Design) -> DefaultPortraitPalette {
-        design
-            .avatars
-            .for_role(AvatarRole::PersonaHeader)
-            .default_portrait
-            .to_rgb_triples()
-            .into()
-    }
-
     /// Rebuild the portrait on the render thread and publish only a complete
     /// replacement; a failed decode keeps the current one and retries later.
     fn reload_avatar_if_ready(&mut self) {
@@ -697,10 +676,9 @@ impl Dial {
         let Some(device) = &self.device else {
             return;
         };
-        let palette = Self::avatar_palette(&self.design);
-        match Portrait::load_transactional(device, &self.portrait_config, palette) {
+        match Portrait::load_photo(device, &self.portrait_config) {
             Ok(replacement) => {
-                self.avatar = Some(replacement);
+                self.avatar = replacement;
                 log::info!("dial: avatar hot reloaded");
             }
             Err(error) => {
@@ -1411,20 +1389,7 @@ impl Chrome for Dial {
                 }
             }
             ChromeUpdate::Appearance(design) => {
-                let old_palette = Self::avatar_palette(&self.design);
-                let new_palette = Self::avatar_palette(design);
                 self.design = *design;
-                if old_palette != new_palette
-                    && self.avatar.as_ref().is_some_and(Portrait::is_default)
-                    && let Some(device) = &self.device
-                {
-                    match Portrait::default_styled(device, new_palette) {
-                        Ok(replacement) => self.avatar = Some(replacement),
-                        Err(error) => {
-                            log::warn!("dial: default avatar re-tint failed: {error}");
-                        }
-                    }
-                }
             }
             ChromeUpdate::HotZones(policy) => {
                 self.anchors = policy.sheet_anchors();

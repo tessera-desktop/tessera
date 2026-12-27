@@ -41,12 +41,13 @@ use wayland_protocols::wp::{
 
 use crate::actions::{self, Intent};
 use crate::dock::DockHost;
-use crate::gpu::{Graphics, PanelGeometry, PanelSurface, physical_size};
+use crate::gpu::{PanelGeometry, PanelSurface};
 use crate::input::{Keyboard, Pointer};
 use crate::link::{Link, LinkEvent};
 use crate::protocol::tessera_shell_panel_v1::TesseraShellPanelV1;
 use crate::protocol::tessera_shell_v1::TesseraShellV1;
 use crate::role::RoleState;
+use tessera_wl_client::gpu::{Gpu, physical_size};
 
 /// The retention of the compositor's notification history is the
 /// compositor's; the mirror only replaces snapshots, so its own TTL is moot.
@@ -60,7 +61,6 @@ pub struct Options {
 }
 
 pub(crate) struct App {
-    connection: Connection,
     pub(crate) qh: QueueHandle<App>,
     wl_surface: WlSurface,
     compositor: WlCompositor,
@@ -102,7 +102,7 @@ pub(crate) struct App {
     animation_callback: Option<WlCallback>,
     pub(crate) shell: Shell,
     icons: IconCache,
-    graphics: Graphics,
+    graphics: std::rc::Rc<Gpu>,
     link: Link,
     link_rx: WakeReceiver<LinkEvent>,
     /// The compositor's notification history, mirrored for Dial and Echo;
@@ -133,7 +133,11 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     // `VK_QUEUE_GLOBAL_PRIORITY_HIGH/REALTIME` when granted) and immediately
     // drop all process capabilities BEFORE spawning Link, Scanner, or tray
     // worker threads (ADR-0305).
-    let graphics = Graphics::new(&connection)?;
+    let graphics = Gpu::new(optics_gfx::DeviceFeatures::HIGH_PRIORITY_QUEUE)?;
+    log::info!(
+        "shell: Vulkan graphics queue global priority = {}",
+        graphics.device().queue_global_priority()
+    );
     tessera_env::capabilities::drop_all_and_log("shell")?;
 
     let (globals, mut event_queue) = registry_queue_init::<App>(&connection)?;
@@ -176,7 +180,7 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
 
     // SAFETY: the device is owned by `graphics`, which the App drops after
     // the shell (field order).
-    let mut shell = unsafe { Shell::new(graphics.raw_device()) }?;
+    let mut shell = unsafe { Shell::new(graphics.device().as_raw().cast()) }?;
     let notifications = Arc::new(Mutex::new(NotificationQueue::new(MIRROR_TTL_MS)));
     // Registration order is paint order: the Dock first, transient readings
     // above it, Pivot and Dial sheet above those, the battery
@@ -206,7 +210,6 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     apply_preview_request(&mut shell);
 
     let mut app = App {
-        connection: connection.clone(),
         qh: qh.clone(),
         wl_surface,
         compositor,
@@ -265,9 +268,7 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         App::poll_timeout,
     )?;
 
-    if let Some(surface) = app.surface.take() {
-        app.graphics.destroy_surface(surface);
-    }
+    drop(app.surface.take());
     match app.fatal.take() {
         Some(error) => Err(error.into()),
         None => Ok(()),
@@ -594,9 +595,7 @@ impl App {
         let physical = physical_size((size.w as u32, size.h as u32), scale);
         let result = match &mut self.surface {
             Some(surface) => surface.resize(physical),
-            None => self
-                .graphics
-                .create_surface(&self.connection, &self.wl_surface, physical)
+            None => PanelSurface::new(&self.graphics, &self.wl_surface, physical)
                 .map(|surface| self.surface = Some(surface)),
         };
         if let Err(error) = result {
@@ -698,7 +697,7 @@ impl App {
         let Some(surface) = self.surface.take() else {
             return false;
         };
-        self.graphics.destroy_surface(surface);
+        drop(surface);
         self.animation_callback = None;
         self.was_animating = false;
         self.published_backdrop_bodies = None;

@@ -174,7 +174,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pointers: Vec::new(),
         pointer_positions: HashMap::new(),
         touches: Vec::new(),
-        graphics: Graphics::new(&connection)?,
+        graphics: Graphics::new(Default::default())?,
         profile: Profile::current()?,
         lock_state: LockState::new(now),
         auth_tx,
@@ -275,9 +275,7 @@ impl AppData {
             return;
         };
         let mut removed = self.outputs.remove(index);
-        if let Some(render) = removed.render.take() {
-            self.graphics.destroy_surface(render);
-        }
+        drop(removed.render.take());
         if let Some(fractional) = removed.fractional_scale.take() {
             fractional.destroy();
         }
@@ -315,12 +313,7 @@ impl AppData {
         }
     }
 
-    fn configure_surface(
-        &mut self,
-        connection: &Connection,
-        surface: &WlSurface,
-        size: (u32, u32),
-    ) {
+    fn configure_surface(&mut self, surface: &WlSurface, size: (u32, u32)) {
         let Some(entry) = self
             .outputs
             .iter_mut()
@@ -338,7 +331,7 @@ impl AppData {
             render.resize(entry.logical_size, scale)
         } else {
             self.graphics
-                .create_surface(connection, &entry.wl_surface, entry.logical_size, scale)
+                .create_surface(&entry.wl_surface, entry.logical_size, scale)
                 .map(|render| {
                     entry.render = Some(render);
                 })
@@ -526,17 +519,6 @@ impl AppData {
     }
 }
 
-impl Drop for AppData {
-    fn drop(&mut self) {
-        let outputs = std::mem::take(&mut self.outputs);
-        for mut output in outputs {
-            if let Some(render) = output.render.take() {
-                self.graphics.destroy_surface(render);
-            }
-        }
-    }
-}
-
 impl Dispatch<WlRegistry, GlobalListContents> for AppData {
     fn event(
         state: &mut Self,
@@ -670,7 +652,7 @@ impl Dispatch<ExtSessionLockSurfaceV1, WlSurface> for AppData {
         lock_surface: &ExtSessionLockSurfaceV1,
         event: ext_session_lock_surface_v1::Event,
         wl_surface: &WlSurface,
-        connection: &Connection,
+        _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let ext_session_lock_surface_v1::Event::Configure {
@@ -680,7 +662,7 @@ impl Dispatch<ExtSessionLockSurfaceV1, WlSurface> for AppData {
         } = event
         {
             lock_surface.ack_configure(serial);
-            state.configure_surface(connection, wl_surface, (width, height));
+            state.configure_surface(wl_surface, (width, height));
         }
     }
 }

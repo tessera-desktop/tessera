@@ -86,11 +86,18 @@ pub enum Glyph {
     ChargingBolt,
     /// Uniform stroke-expanded knockout halo behind [`Glyph::ChargingBolt`].
     ChargingBoltHalo,
+    Dock,
+    HotCorners,
+    Accessibility,
+    Keyboard,
+    WindowRestore,
+    WindowMaximize,
+    WindowMinimize,
 }
 
 impl Glyph {
     /// Every glyph, in registration order.
-    pub const ALL: [Glyph; 50] = [
+    pub const ALL: [Glyph; 57] = [
         Glyph::AlertTriangle,
         Glyph::BatteryCharging,
         Glyph::Bell,
@@ -141,6 +148,13 @@ impl Glyph {
         Glyph::Battery,
         Glyph::ChargingBolt,
         Glyph::ChargingBoltHalo,
+        Glyph::Dock,
+        Glyph::HotCorners,
+        Glyph::Accessibility,
+        Glyph::Keyboard,
+        Glyph::WindowRestore,
+        Glyph::WindowMaximize,
+        Glyph::WindowMinimize,
     ];
 
     /// The Bluetooth glyph for a radio that is on (`true`) or off.
@@ -210,6 +224,13 @@ impl Glyph {
             Glyph::NetworkLock => glyphs::NETWORK_LOCK,
             Glyph::EyeOff => glyphs::EYE_OFF,
             Glyph::Battery => glyphs::BATTERY,
+            Glyph::Dock => glyphs::DOCK,
+            Glyph::HotCorners => glyphs::HOT_CORNERS,
+            Glyph::Accessibility => glyphs::ACCESSIBILITY,
+            Glyph::WindowMinimize => glyphs::WINDOW_MINIMIZE,
+            Glyph::WindowMaximize => glyphs::WINDOW_MAXIMIZE,
+            Glyph::WindowRestore => glyphs::WINDOW_RESTORE,
+            Glyph::Keyboard => glyphs::KEYBOARD,
             Glyph::ChargingBolt | Glyph::ChargingBoltHalo => glyphs::CHARGING_BOLT,
         }
     }
@@ -320,7 +341,16 @@ fn vector_icon(glyph: Glyph) -> VectorIcon {
         Glyph::Appearance => VectorIcon::new()
             .fill(build_path(commands))
             .stroke(IconPath::new().circle(12.0, 12.0, 9.0)),
-        Glyph::BellOff | Glyph::MicOff | Glyph::Coffee | Glyph::EyeOff => {
+        Glyph::HotCorners
+        | Glyph::Keyboard
+        | Glyph::Dock
+        | Glyph::Users
+        | Glyph::Info
+        | Glyph::Accessibility
+        | Glyph::BellOff
+        | Glyph::MicOff
+        | Glyph::Coffee
+        | Glyph::EyeOff => {
             // Optics strokes have flat caps. Close open ends with half-stroke
             // discs in the same foreground, including at the mute cut.
             let mut caps = IconPath::new();

@@ -17,16 +17,26 @@ pub fn root() -> PathBuf {
 }
 
 #[derive(Debug, Deserialize)]
-struct Metadata {
-    packages: Vec<Package>,
+pub struct Metadata {
+    pub packages: Vec<Package>,
+    pub workspace_default_members: Vec<String>,
 }
 
 /// One workspace member, as Cargo resolves it.
 #[derive(Debug, Deserialize)]
 pub struct Package {
+    pub id: String,
+    pub targets: Vec<Target>,
     pub name: String,
     pub manifest_path: PathBuf,
     pub dependencies: Vec<Dependency>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Target {
+    pub name: String,
+    pub kind: Vec<String>,
+    pub test: bool,
 }
 
 impl Package {
@@ -56,6 +66,10 @@ impl Dependency {
 
 /// Every workspace member, sorted by name.
 pub fn packages() -> Result<Vec<Package>> {
+    Ok(metadata()?.packages)
+}
+
+pub fn metadata() -> Result<Metadata> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args(["metadata", "--format-version", "1", "--no-deps"])
@@ -71,7 +85,7 @@ pub fn packages() -> Result<Vec<Package>> {
     let mut metadata: Metadata =
         serde_json::from_slice(&output.stdout).context("parsing `cargo metadata` output")?;
     metadata.packages.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(metadata.packages)
+    Ok(metadata)
 }
 
 /// Every `.rs` file under `dir`, sorted, recursing into subdirectories.

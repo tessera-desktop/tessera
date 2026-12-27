@@ -1,10 +1,15 @@
 # How to Configure the Wallpaper
 
 Configure the wallpaper interactively with live preview in
-**Settings → Wallpaper** (`tessera-settings wallpaper`), or edit the
+**Settings → Appearance → Wallpaper** (`tessera-settings appearance`), or edit the
 `[wallpaper]` table directly in `$XDG_CONFIG_HOME/tessera/config.toml`. A valid
 save replaces the live wallpaper; an invalid schema or an asset that cannot be
 loaded leaves the previous wallpaper visible.
+
+In Settings, select **Image** or **Video**, click **Choose file**, then
+check the desktop preview before selecting **Apply**. To restore the
+built-in image, switch to **Image** and select **Use default** if a custom
+image is selected. Canceling the file chooser leaves the selection intact.
 
 Animated wallpapers (video and animated GIF/WebP) automatically suspend
 decoding and playback while the session is locked or covered by a fullscreen

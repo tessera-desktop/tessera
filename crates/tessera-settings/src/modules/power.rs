@@ -1,6 +1,5 @@
 use optics_ui::TextBuf;
 use optics_ui::{Align, Frame, LayoutOpts};
-use tessera_design::icons::Glyph;
 use tessera_desktop::power::{PowerProfile, PowerProfiles};
 use tessera_desktop::settings::IdleSettings;
 use tessera_desktop::settings::SettingsAction;
@@ -9,7 +8,7 @@ use tessera_i18n::{Localizer, Message};
 
 use crate::kit::{self, ControlState, Group, Name, SliderSpec};
 use crate::module::{
-    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
+    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata,
     SettingsModule,
 };
 
@@ -25,6 +24,7 @@ pub(crate) struct PowerModule {
     draft: PowerProfiles,
     index: usize,
     battery: bool,
+    source_initialized: bool,
     name: TextBuf,
     custom: Option<(usize, TextBuf)>,
     conflict: bool,
@@ -37,6 +37,7 @@ impl PowerModule {
             authoritative: draft.clone(),
             index: 0,
             battery: false,
+            source_initialized: false,
             custom: None,
             conflict: false,
             name: TextBuf::new(161, &draft.active),
@@ -171,17 +172,19 @@ impl PowerModule {
                     },
                 );
                 let mut tab = usize::from(self.battery);
-                if group.choice(
-                    "power-source",
-                    i.text(Message::PowerSource),
-                    None,
-                    &mut tab,
-                    &[
-                        i.text(Message::BatteryPluggedIn),
-                        i.text(Message::MaterialOnBattery),
-                    ],
-                    true,
-                ) {
+                if kit.power.has_battery
+                    && group.choice(
+                        "power-source",
+                        i.text(Message::PowerSource),
+                        None,
+                        &mut tab,
+                        &[
+                            i.text(Message::BatteryPluggedIn),
+                            i.text(Message::MaterialOnBattery),
+                        ],
+                        true,
+                    )
+                {
                     self.custom = None;
                     self.battery = tab == 1;
                 }
@@ -220,9 +223,8 @@ impl SettingsModule for PowerModule {
             id: POWER_MODULE_ID,
             title: Message::PowerManagement,
             summary: Message::PowerManagementDescription,
-            icon: Glyph::BatteryCharging.id(),
-            tint: PageTint::Green,
-            category: ModuleCategory::System,
+            icon: tessera_design::icons::Glyph::Power,
+            category: ModuleCategory::Hardware,
             keywords: &[
                 "power", "idle", "lock", "screen", "display", "sleep", "suspend",
             ],
@@ -311,6 +313,9 @@ impl SettingsModule for PowerModule {
                     (false, Message::PowerResetSource),
                     (true, Message::PowerResetAll),
                 ] {
+                    if both && !kit.power.has_battery {
+                        continue;
+                    }
                     let label = i18n.text(title);
                     group.row(label, None, true, kit.scaled(212.), |f, k| {
                         f.push_id(label);
@@ -358,6 +363,15 @@ impl SettingsModule for PowerModule {
     }
 
     fn update_settings(&mut self, snapshot: &SettingsSnapshot) {
+        // Start on the live source. Plug changes must not switch a policy mid-edit.
+        if !self.source_initialized {
+            self.battery = snapshot.power.on_battery;
+            self.source_initialized = true;
+        }
+        if !snapshot.power.has_battery && self.battery {
+            self.custom = None;
+            self.battery = false;
+        }
         // Decide against the policy the draft was edited from: an untouched
         // draft, or one edited back to where it started, follows the new
         // snapshot; a pending edit survives it.

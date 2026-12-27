@@ -189,42 +189,6 @@ impl State {
         self.retired_ghost_damage.record(rects);
     }
 
-    pub(crate) fn persist_app_geometry(
-        &mut self,
-        app_id: &str,
-        rect: tessera_primitives::Rect,
-        workspace: Option<u32>,
-        layout_role: Option<tessera_desktop::layout::LayoutRole>,
-    ) {
-        if app_id.is_empty() {
-            return;
-        }
-        self.last_app_geometries.insert(app_id.to_owned(), rect);
-        // The persisted store prunes itself to a fixed entry ceiling, but
-        // `app_id` is client-supplied (`xdg_toplevel.set_app_id`): a client
-        // churning ids would grow the in-memory map for the session while
-        // the store stays bounded. Mirror the store's ceiling here.
-        while self.last_app_geometries.len() > MAX_APP_GEOMETRY_ENTRIES {
-            let Some(first) = self.last_app_geometries.keys().next().cloned() else {
-                break;
-            };
-            self.last_app_geometries.remove(&first);
-        }
-        self.window_state_store.update(
-            app_id.to_owned(),
-            window_state::SavedWindowState {
-                position: Some(rect.origin),
-                size: Some(rect.size),
-                workspace,
-                layout_role,
-                maximized: None,
-            },
-        );
-        let _ = self
-            .window_state_store
-            .save_to_path(&self.window_state_path);
-    }
-
     pub(crate) fn workspace_number_for_window(
         &self,
         window: tessera_desktop::window::WindowId,
@@ -291,18 +255,6 @@ impl State {
         ));
         let window_state_path = window_state::WindowStateStore::default_path();
         let window_state_store = window_state::WindowStateStore::load_from_path(&window_state_path);
-        let mut last_app_geometries = std::collections::HashMap::new();
-        for (app_id, entry) in &window_state_store.entries {
-            if let (Some(pos), Some(sz)) = (entry.position, entry.size) {
-                last_app_geometries.insert(
-                    app_id.clone(),
-                    tessera_primitives::Rect {
-                        origin: pos,
-                        size: sz,
-                    },
-                );
-            }
-        }
         State {
             snapshot_allocator: None,
             display,
@@ -424,10 +376,10 @@ impl State {
             epoch: std::time::Instant::now(),
             presentation_seq: 0,
             feedback_in_flight: false,
-            last_app_geometries,
             window_state_store,
             window_state_path,
             remember_window_positions: true,
+            remember_window_sizes: Default::default(),
             dmabuf_formats: Vec::new(),
             dmabuf_scanout_formats: Vec::new(),
             dmabuf_main_device: None,
@@ -1025,8 +977,3 @@ impl State {
             .unwrap_or(std::ptr::null_mut())
     }
 }
-
-/// Ceiling on remembered per-`app_id` floating geometries. Matches the
-/// persisted window-state store's entry ceiling so the in-memory view and
-/// the on-disk view grow and prune together.
-pub(crate) const MAX_APP_GEOMETRY_ENTRIES: usize = 500;

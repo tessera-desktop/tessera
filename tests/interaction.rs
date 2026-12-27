@@ -2,7 +2,7 @@
 //! each wash over its own resting pixels so material and theme can differ.
 
 use optics_gfx::{Canvas, CanvasPassOptions};
-use optics_ui::{Color, Input, MouseButton, Ui};
+use optics_ui::{A11yRole, Color, Input, MouseButton, Ui};
 use tessera_design::{CursorShape, Design, PointerState, interaction};
 use tessera_desktop::app::{ApplicationTarget, Entry};
 use tessera_desktop::settings::{Contrast, SettingsSnapshot};
@@ -50,10 +50,30 @@ fn settings(design: Design) -> TestResult {
     let loc = Localizer::new("en");
     let mut canvas = Canvas::new_cpu(960, 650, 1.)?;
     let size = (960., 650.);
-    // Blank trailing edge of the Input (current) and Display rows.
+    // Locate the actual sidebar rows after layout. Navigation order and
+    // category spacing can change independently of pointer feedback.
+    ui.frame(&Input::new(size, 1. / 60.), |f| host.render(f, size, &loc));
+    let snapshot = ui.snapshot()?;
+    ui.activate(&snapshot)?;
+    let nodes = snapshot.accessibility_nodes();
+    let row = |name: &str| {
+        nodes
+            .iter()
+            .filter(|n| n.role == A11yRole::Button && n.name.as_deref() == Some(name))
+            .min_by(|a, b| a.bounds.x.total_cmp(&b.bounds.x))
+            .map(|n| n.bounds)
+            .ok_or_else(|| format!("missing Settings row {name}"))
+    };
+    let input_row = row("Input")?;
+    let display_row = row("Display")?;
+    let current_y = input_row.y + input_row.h / 2.;
+    let other_y = display_row.y + display_row.h / 2.;
+    let cursor_x = input_row.x + input_row.w / 2.;
+    // Sample the blank trailing edge, away from the label and icon.
+    let sample_x = (input_row.x + input_row.w - 10.) as u32;
     let mut render = |y, pressed| {
         let mut input = Input::new(size, 1. / 60.);
-        input.set_cursor(65., y);
+        input.set_cursor(cursor_x, y);
         input.set_mouse_down(MouseButton::Left, pressed);
         input.set_mouse_pressed(MouseButton::Left, pressed);
         ui.frame(&input, |f| host.render(f, size, &loc));
@@ -70,14 +90,19 @@ fn settings(design: Design) -> TestResult {
         // SAFETY: the CPU session remains live until submission completes.
         unsafe { snap.submit(pass.as_raw().cast())? };
         pass.end()?;
-        sample(&mut canvas, size.0 as u32, 186, [138, 104])
+        sample(
+            &mut canvas,
+            size.0 as u32,
+            sample_x,
+            [current_y as u32, other_y as u32],
+        )
     };
     render(0., false)?;
     let [current, base] = render(0., false)?;
-    assert_eq!(render(138., false)?, [current, base]);
-    let [still, hover] = render(104., false)?;
+    assert_eq!(render(current_y, false)?, [current, base]);
+    let [still, hover] = render(other_y, false)?;
     assert_eq!(still, current);
-    let [_, press] = render(104., true)?;
+    let [_, press] = render(other_y, true)?;
     check_overlay(
         "Settings current",
         base,

@@ -1253,7 +1253,7 @@ pub enum OutputRoleConfig {
 
 /// The `[layout]` section. `gaps`, `master_ratio`, and `default_tiled` are
 /// retained for `schema_version = 2` config compatibility; Tessera is floating
-/// and consumes `remember_window_positions` at runtime.
+/// and applies placement and size memory independently.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutConfig {
@@ -1267,10 +1267,13 @@ pub struct LayoutConfig {
     /// Window rules can still force individual windows floating or tiled.
     #[serde(default)]
     pub default_tiled: bool,
-    /// Whether window positions, sizes, and workspaces are persisted across
+    /// Whether window positions, roles, and workspaces are persisted across
     /// restarts (default true). Window rules can override for specific apps.
     #[serde(default = "default_remember_window_positions")]
     pub remember_window_positions: bool,
+    /// Which floating sizes may be restored across launches.
+    #[serde(default)]
+    pub remember_window_sizes: tessera_desktop::window_rule::SizeMemory,
 }
 
 fn default_gaps() -> i32 {
@@ -1290,6 +1293,7 @@ impl Default for LayoutConfig {
             master_ratio: default_master_ratio(),
             default_tiled: false,
             remember_window_positions: default_remember_window_positions(),
+            remember_window_sizes: Default::default(),
         }
     }
 }

@@ -1,59 +1,149 @@
 use super::*;
 
-pub(super) fn valid_policy_size(
-    size: tessera_primitives::Size,
-) -> Option<tessera_primitives::Size> {
+use tessera_desktop::window_rule::{SizeMemory, WindowRule};
+use tessera_primitives::{Point, Size};
+
+fn valid_policy_size(size: Size) -> Option<Size> {
     (size.w >= 100 && size.h >= 100).then_some(size)
 }
 
-/// Size to advertise in the first toplevel configure.
-///
-/// At the initial no-buffer commit, xdg-shell metadata (including
-/// `set_parent`) is complete. This is the first safe point to restore a
-/// main-window size: doing it from `set_app_id` races the transient
-/// relationship, while doing it after the first buffer maps visibly resizes
-/// the window.
-pub(crate) unsafe fn initial_toplevel_size(
-    rec: *mut SurfaceRec,
-) -> Option<tessera_primitives::Size> {
-    unsafe {
-        if rec.is_null() || (*rec).state.is_null() {
-            return None;
-        }
-        if (*rec).window.state.maximized || (*rec).window.state.fullscreen {
-            return valid_policy_size((*rec).window.size);
-        }
-        let state = &*(*rec).state;
-        let rule = state
+/// Resolved once per protocol decision. Explicit rules remain applicable even
+/// when history is disabled or the window is a transient.
+#[derive(Default)]
+pub(super) struct Placement {
+    pub(super) position: Option<Point>,
+    pub(super) size: Option<Size>,
+    pub(super) workspace: Option<u32>,
+    pub(super) role: Option<tessera_desktop::layout::LayoutRole>,
+}
+
+struct MemoryPolicy<'a> {
+    rule: Option<&'a WindowRule>,
+    positions: bool,
+    sizes: SizeMemory,
+}
+
+impl State {
+    fn memory_policy(&self, rec: &SurfaceRec) -> MemoryPolicy<'_> {
+        let window = &rec.window;
+        let rule = self
             .window_rules
             .iter()
-            .find(|rule| {
-                rule.matches(
-                    (*rec).window.app_id.as_deref(),
-                    (*rec).window.title.as_deref(),
-                )
-            })
-            .cloned();
-        if let Some(size) = rule.as_ref().and_then(|rule| rule.size) {
-            return valid_policy_size(size);
+            .find(|r| r.matches(window.app_id.as_deref(), window.title.as_deref()));
+        let enabled = window.parent.is_none() && rule.and_then(|r| r.remember).unwrap_or(true);
+        MemoryPolicy {
+            rule,
+            positions: enabled && self.remember_window_positions,
+            sizes: if enabled {
+                rule.and_then(|r| r.remember_size)
+                    .unwrap_or(self.remember_window_sizes)
+            } else {
+                SizeMemory::Never
+            },
         }
-        // Application-level remembered state belongs to primary windows,
-        // never to an xdg_toplevel transient. Dialogs commonly share the
-        // exact app_id of their parent.
-        if (*rec).window.parent.is_some()
-            || !state.remember_window_positions
-            || !rule.as_ref().and_then(|rule| rule.remember).unwrap_or(true)
-        {
-            return None;
-        }
-        (*rec)
+    }
+
+    fn placement(&self, rec: &SurfaceRec) -> Placement {
+        let MemoryPolicy {
+            rule,
+            positions,
+            sizes,
+        } = self.memory_policy(rec);
+        let saved = rec
             .window
             .app_id
             .as_deref()
-            .and_then(|app_id| state.window_state_store.get(app_id))
-            .and_then(|saved| saved.size)
-            .and_then(valid_policy_size)
+            .filter(|id| !id.is_empty())
+            .and_then(|id| self.window_state_store.get(id));
+        let location = saved.filter(|_| positions);
+        let size = rule
+            .and_then(|r| r.size)
+            .or_else(|| {
+                saved.and_then(|s| match sizes {
+                    SizeMemory::Never => None,
+                    SizeMemory::UserResized => s.user_size,
+                    SizeMemory::Always => s.size.or(s.user_size),
+                })
+            })
+            .and_then(valid_policy_size);
+        Placement {
+            position: rule
+                .and_then(|r| r.position)
+                .or_else(|| location.and_then(|s| s.position)),
+            size,
+            workspace: rule
+                .and_then(|r| r.workspace)
+                .or_else(|| location.and_then(|s| s.workspace)),
+            role: rule
+                .and_then(|r| r.role)
+                .or_else(|| location.and_then(|s| s.layout_role)),
+        }
     }
+
+    /// Only completed resize operations supply an original size. An observed
+    /// rectangle (including a later close of another instance) cannot confer intent.
+    pub(crate) fn persist_app_geometry(&mut self, rec: &SurfaceRec, resize_from: Option<Size>) {
+        let Some(id) = rec.window.app_id.as_deref().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        let Some(rect) = persistable_floating_rect(rec) else {
+            return;
+        };
+        let MemoryPolicy {
+            rule,
+            positions,
+            sizes,
+        } = self.memory_policy(rec);
+        if !positions && sizes == SizeMemory::Never {
+            return;
+        }
+        let previous = self.window_state_store.get(id);
+        let mut next = previous.cloned().unwrap_or_default();
+        if positions {
+            next.position = Some(rect.origin);
+            next.workspace = self.workspace_number_for_window(rec.window.id);
+            next.layout_role = Some(rec.window.layout_role);
+        }
+        if sizes != SizeMemory::Never
+            && rec.window.layout_role != tessera_desktop::layout::LayoutRole::Tiled
+            && let Some(size) = valid_policy_size(rect.size)
+        {
+            if resize_from.is_some_and(|start| start != size) {
+                next.user_size = Some(size);
+                // No older observation should outrank a newer explicit size.
+                next.size = None;
+            } else if sizes == SizeMemory::Always && rule.and_then(|r| r.size).is_none() {
+                next.size = Some(size);
+            }
+        }
+        if previous == Some(&next) || next == window_state::SavedWindowState::default() {
+            return;
+        }
+        self.window_state_store.update(id.to_owned(), next);
+        if let Err(error) = self
+            .window_state_store
+            .save_to_path(&self.window_state_path)
+        {
+            log::warn!("could not save window state: {error}");
+        }
+    }
+}
+
+pub(super) unsafe fn resolve_placement(rec: &SurfaceRec) -> Placement {
+    // SAFETY: a registered surface's owner outlives it. Unregistered test
+    // surfaces have no state and receive client-selected dimensions.
+    unsafe { rec.state.as_ref() }
+        .map(|st| st.placement(rec))
+        .unwrap_or_default()
+}
+
+/// Metadata (including set_parent) is complete at the initial no-buffer commit.
+pub(crate) unsafe fn initial_toplevel_size(rec: *mut SurfaceRec) -> Option<Size> {
+    let rec = unsafe { rec.as_ref() }?;
+    if rec.window.state.maximized || rec.window.state.fullscreen {
+        return valid_policy_size(rec.window.size);
+    }
+    unsafe { resolve_placement(rec) }.size
 }
 
 /// Center a transient in its parent and keep it inside the output whenever
@@ -149,7 +239,7 @@ pub(crate) fn nudged_origin_if_colliding(
 /// rect still rests exactly on the nudged origin — whether read from the
 /// live position or from a `saved_floating_rect` captured there — the
 /// compositor-invented offset is removed so it is never written to the
-/// remembered-geometry store or `last_app_geometries`. Any other origin
+/// remembered-geometry store. Any other origin
 /// (the user moved the window, or it was never nudged) passes through
 /// unchanged.
 pub(crate) fn fold_nudged_origin(
@@ -165,7 +255,7 @@ pub(crate) fn fold_nudged_origin(
 }
 
 /// Resolve the authoritative floating rectangle eligible for persistence
-/// (`window_state_store` / `last_app_geometries`).
+/// (`window_state_store`).
 ///
 /// Enforces the invariant that maximized, fullscreen, and minimized dock-flight
 /// geometries are never persisted as a window's floating size:
@@ -193,47 +283,16 @@ pub(crate) fn persistable_floating_rect(rec: &SurfaceRec) -> Option<tessera_prim
     Some(fold_nudged_origin(rec, raw))
 }
 
-/// Look up a remembered floating rectangle for a primary toplevel from the
-/// persistent store or session geometry cache, respecting `remember_window_positions`
-/// and window-rule opt-outs. Used to seed `saved_floating_rect` when a client
-/// requests maximize/fullscreen before its first buffer commit (`0x0` live size).
+/// Seed the floating restore target for a pre-map maximize or fullscreen.
 pub(crate) unsafe fn remembered_floating_rect(
     rec: *mut SurfaceRec,
 ) -> Option<tessera_primitives::Rect> {
-    unsafe {
-        if rec.is_null() || (*rec).state.is_null() || (*rec).window.parent.is_some() {
-            return None;
-        }
-        let state = &*(*rec).state;
-        if !state.remember_window_positions {
-            return None;
-        }
-        let app_id = (*rec).window.app_id.as_deref()?;
-        if app_id.is_empty() {
-            return None;
-        }
-        let rule = state
-            .window_rules
-            .iter()
-            .find(|r| r.matches(Some(app_id), (*rec).window.title.as_deref()));
-        if !rule.and_then(|r| r.remember).unwrap_or(true) {
-            return None;
-        }
-        if let Some(saved) = state.window_state_store.get(app_id)
-            && let Some(size) = saved.size.and_then(valid_policy_size)
-        {
-            let origin = saved
-                .position
-                .or_else(|| state.last_app_geometries.get(app_id).map(|r| r.origin))
-                .unwrap_or((*rec).position);
-            return Some(tessera_primitives::Rect { origin, size });
-        }
-        state
-            .last_app_geometries
-            .get(app_id)
-            .copied()
-            .filter(|rect| valid_policy_size(rect.size).is_some())
-    }
+    let rec = unsafe { rec.as_ref() }?;
+    let placement = unsafe { resolve_placement(rec) };
+    Some(tessera_primitives::Rect {
+        origin: placement.position.unwrap_or(rec.position),
+        size: placement.size?,
+    })
 }
 
 /// Consume a placement nudge once the window is explicitly repositioned by

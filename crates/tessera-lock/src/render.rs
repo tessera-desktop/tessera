@@ -1,28 +1,25 @@
 //! gfx/optics-ui rendering for one or more lock-content surfaces.
 
-use std::ffi::CStr;
-use std::os::raw::c_void;
+use std::rc::Rc;
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use ash::vk::{self, Handle};
 use optics_gfx::Image;
 use optics_ui::{Input, Ui};
 use tessera_config::{LockScreenBackgroundConfig, LockScreenBackgroundMode, LockScreenStyle};
 pub(crate) use tessera_design::colors::LockColors as LockPalette;
 use tessera_design::{Design, themes};
-use wayland_client::{Connection, Proxy, protocol::wl_surface};
+use tessera_wl_client::gpu::{Gpu, Swapchain, physical_size};
+use wayland_client::protocol::wl_surface;
 
 use crate::LockState;
 use crate::profile::{Profile, clock_strings};
 use crate::style::{FramePresentation, painter_for};
 
-const INSTANCE_EXTENSIONS: [&CStr; 2] = [c"VK_KHR_surface", c"VK_KHR_wayland_surface"];
-const DEVICE_EXTENSIONS: [&CStr; 1] = [c"VK_KHR_swapchain"];
-
 #[derive(Debug)]
 pub enum RenderError {
-    Vulkan,
+    Presentation(tessera_wl_client::gpu::Error),
     Gfx(optics_gfx::Error),
     Ui(optics_ui::Error),
     Wallpaper(tessera_wallpaper::Error),
@@ -31,7 +28,7 @@ pub enum RenderError {
 impl std::fmt::Display for RenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Vulkan => f.write_str("Vulkan is unavailable"),
+            Self::Presentation(err) => write!(f, "{err}"),
             Self::Gfx(err) => write!(f, "{err}"),
             Self::Ui(err) => write!(f, "{err}"),
             Self::Wallpaper(err) => write!(f, "{err}"),
@@ -45,8 +42,14 @@ impl std::error::Error for RenderError {
             Self::Gfx(err) => Some(err),
             Self::Ui(err) => Some(err),
             Self::Wallpaper(err) => Some(err),
-            _ => None,
+            Self::Presentation(err) => Some(err),
         }
+    }
+}
+
+impl From<tessera_wl_client::gpu::Error> for RenderError {
+    fn from(err: tessera_wl_client::gpu::Error) -> Self {
+        Self::Presentation(err)
     }
 }
 
@@ -69,13 +72,12 @@ impl From<tessera_wallpaper::Error> for RenderError {
 }
 
 pub struct Graphics {
-    pub device: optics_gfx::Device,
+    gpu: Rc<Gpu>,
     background: LockBackground,
     visual: LockVisual,
     avatar: Option<tessera_avatar::persona::Portrait>,
     portrait_config: tessera_avatar::persona::PortraitConfig,
     avatar_watcher: Option<tessera_avatar::persona::PortraitWatcher>,
-    ash: AshBridge,
 }
 
 pub(crate) enum LockBackground {
@@ -100,15 +102,8 @@ pub struct GraphicsOptions {
 }
 
 impl Graphics {
-    pub fn new(connection: &Connection) -> Result<Self, RenderError> {
-        Self::new_with_options(connection, GraphicsOptions::default())
-    }
-
-    pub fn new_with_options(
-        connection: &Connection,
-        options: GraphicsOptions,
-    ) -> Result<Self, RenderError> {
-        let device = optics_gfx::Device::new(true, &INSTANCE_EXTENSIONS, &DEVICE_EXTENSIONS, 2)?;
+    pub fn new(options: GraphicsOptions) -> Result<Self, RenderError> {
+        let gpu = Gpu::new(Default::default())?;
         let resolved = resolve_lock_appearance(options);
         let background = load_background(&resolved.background, resolved.config_path.as_deref())?;
         let portrait_config = tessera_avatar::persona::PortraitConfig::current();
@@ -116,18 +111,16 @@ impl Graphics {
             // Only the centered composition owns a persona portrait. Avoid
             // decoding, uploading or watching avatar resources for
             // the deliberately typographic cinematic and bsod compositions.
-            let avatar = match tessera_avatar::persona::Portrait::load(
-                &device,
-                &portrait_config,
-                resolved.palette.default_portrait.to_rgb_triples().into(),
-            ) {
-                Ok(loaded) => Some(loaded),
-                // A bad avatar must not make the centered lock unusable.
-                Err(error) => {
-                    log::warn!("lock: avatar load failed, using initial fallback: {error}");
-                    None
-                }
-            };
+            let avatar =
+                match tessera_avatar::persona::Portrait::load_photo(gpu.device(), &portrait_config)
+                {
+                    Ok(loaded) => loaded,
+                    // A bad avatar must not make the centered lock unusable.
+                    Err(error) => {
+                        log::warn!("lock: avatar load failed, using initial fallback: {error}");
+                        None
+                    }
+                };
             let watcher = match tessera_avatar::persona::PortraitWatcher::new(&portrait_config) {
                 Ok(watcher) => Some(watcher),
                 Err(error) => {
@@ -139,9 +132,9 @@ impl Graphics {
         } else {
             (None, None)
         };
-        let ash = AshBridge::new(connection, &device)?;
+
         Ok(Self {
-            device,
+            gpu,
             background,
             visual: LockVisual {
                 style: resolved.style,
@@ -153,13 +146,11 @@ impl Graphics {
             avatar,
             portrait_config,
             avatar_watcher,
-            ash,
         })
     }
 
     pub fn create_surface(
         &self,
-        connection: &Connection,
         wl_surface: &wl_surface::WlSurface,
         logical_size: (u32, u32),
         scale: f32,
@@ -168,39 +159,14 @@ impl Graphics {
         // `wl_surface.buffer_scale` at 1 and carry the density through a
         // `wp_viewport` destination, so this code must not touch it.
         let physical_size = physical_size(logical_size, scale);
-        let vk_surface = self.ash.create_surface(connection, wl_surface)?;
-        let surface = match unsafe {
-            optics_gfx::Surface::from_vk(
-                &self.device,
-                vk_surface.as_raw() as usize as *mut c_void,
-                physical_size.0,
-                physical_size.1,
-                true,
-            )
-        } {
-            Ok(surface) => surface,
-            Err(error) => {
-                self.ash.destroy_surface(vk_surface);
-                return Err(error.into());
-            }
-        };
+        let target = self.gpu.swapchain(wl_surface, physical_size)?;
         LockRenderSurface::new(
-            &self.device,
-            surface,
-            vk_surface,
+            self.gpu.device(),
+            target,
             logical_size,
             scale,
             &self.visual.design,
         )
-    }
-
-    pub fn destroy_surface(&self, surface: LockRenderSurface) {
-        if let Err(error) = self.device.wait_idle() {
-            log::error!("GPU wait failed during surface teardown: {error}");
-        }
-        let vk_surface = surface.vk_surface;
-        drop(surface);
-        self.ash.destroy_surface(vk_surface);
     }
 
     pub fn render(
@@ -213,7 +179,7 @@ impl Graphics {
     ) -> Result<(), RenderError> {
         surface.render(
             RenderAssets {
-                device: &self.device,
+                device: self.gpu.device(),
                 background: &mut self.background,
                 avatar: self.avatar.as_ref().map(|portrait| portrait.texture()),
                 visual: self.visual,
@@ -263,13 +229,12 @@ impl Graphics {
         {
             log::warn!("lock: could not refresh avatar watches: {error}");
         }
-        match tessera_avatar::persona::Portrait::load_transactional(
-            &self.device,
+        match tessera_avatar::persona::Portrait::load_photo(
+            self.gpu.device(),
             &self.portrait_config,
-            self.visual.palette.default_portrait.to_rgb_triples().into(),
         ) {
             Ok(loaded) => {
-                self.avatar = Some(loaded);
+                self.avatar = loaded;
                 log::info!("lock: avatar hot reloaded");
                 true
             }
@@ -284,23 +249,10 @@ impl Graphics {
     }
 }
 
-/// Buffer extent for one logical size at an arbitrary (possibly fractional)
-/// output scale. Rounded to the nearest device pixel; the compositor maps the
-/// buffer onto the surface through the `wp_viewport` destination, so a
-/// fractional product does not resample beyond sub-pixel error.
-fn physical_size(logical_size: (u32, u32), scale: f32) -> (u32, u32) {
-    let scale = scale.max(0.01);
-    (
-        (logical_size.0.max(1) as f32 * scale).round().max(1.0) as u32,
-        (logical_size.1.max(1) as f32 * scale).round().max(1.0) as u32,
-    )
-}
-
 pub struct LockRenderSurface {
-    surface: optics_gfx::Surface,
-    canvas: optics_gfx::Canvas,
+    target: Swapchain,
     ui: Ui,
-    vk_surface: vk::SurfaceKHR,
+
     logical_size: (u32, u32),
     scale: f32,
 }
@@ -315,13 +267,11 @@ struct RenderAssets<'a> {
 impl LockRenderSurface {
     fn new(
         device: &optics_gfx::Device,
-        surface: optics_gfx::Surface,
-        vk_surface: vk::SurfaceKHR,
+        target: Swapchain,
         logical_size: (u32, u32),
         scale: f32,
         design: &Design,
     ) -> Result<Self, RenderError> {
-        let canvas = optics_gfx::Canvas::new(&surface)?;
         let mut ui = unsafe {
             Ui::with_device(device.as_raw().cast::<optics_ui::sys::optics_gfx_device>())
         }?;
@@ -333,10 +283,9 @@ impl LockRenderSurface {
         ui.set_scale(scale);
         ui.set_theme(themes::application(design));
         Ok(Self {
-            surface,
-            canvas,
+            target,
             ui,
-            vk_surface,
+
             logical_size,
             scale,
         })
@@ -344,9 +293,7 @@ impl LockRenderSurface {
 
     pub fn resize(&mut self, logical_size: (u32, u32), scale: f32) -> Result<(), RenderError> {
         let physical = physical_size(logical_size, scale);
-        if self.surface.size() != physical {
-            self.surface.resize(physical.0, physical.1)?;
-        }
+        self.target.resize(physical)?;
         self.logical_size = logical_size;
         self.scale = scale;
         self.ui.set_scale(scale);
@@ -361,9 +308,10 @@ impl LockRenderSurface {
         visual_progress: f32,
         now: Instant,
     ) -> Result<(), RenderError> {
-        let mut frame = self.surface.begin_frame()?;
-        let physical = self.surface.size();
-        let session = self.canvas.begin_session(
+        let (surface, canvas) = self.target.parts();
+        let mut frame = surface.begin_frame()?;
+        let physical = surface.size();
+        let session = canvas.begin_session(
             &mut frame,
             optics_gfx::CanvasPassOptions {
                 clear: Some(optics_gfx::rgba(8, 12, 24, 255)),
@@ -421,59 +369,6 @@ impl LockRenderSurface {
         session.end()?;
         frame.submit()?.present()?;
         Ok(())
-    }
-}
-
-struct AshBridge {
-    _entry: ash::Entry,
-    _instance: ash::Instance,
-    wayland: ash::khr::wayland_surface::Instance,
-    surface: ash::khr::surface::Instance,
-}
-
-impl AshBridge {
-    fn new(connection: &Connection, device: &optics_gfx::Device) -> Result<Self, RenderError> {
-        let entry = unsafe { ash::Entry::load() }.map_err(|_| RenderError::Vulkan)?;
-        let instance = unsafe {
-            ash::Instance::load(
-                entry.static_fn(),
-                vk::Instance::from_raw(device.vk_instance() as usize as u64),
-            )
-        };
-        let wayland = ash::khr::wayland_surface::Instance::new(&entry, &instance);
-        let surface = ash::khr::surface::Instance::new(&entry, &instance);
-        // Keep a system-backed connection requirement visible at the boundary.
-        if connection.backend().display_ptr().is_null() {
-            return Err(RenderError::Vulkan);
-        }
-        Ok(Self {
-            _entry: entry,
-            _instance: instance,
-            wayland,
-            surface,
-        })
-    }
-
-    fn create_surface(
-        &self,
-        connection: &Connection,
-        surface: &wl_surface::WlSurface,
-    ) -> Result<vk::SurfaceKHR, RenderError> {
-        let display = connection.backend().display_ptr();
-        let proxy = surface.id().as_ptr();
-        if display.is_null() || proxy.is_null() {
-            return Err(RenderError::Vulkan);
-        }
-        let info = vk::WaylandSurfaceCreateInfoKHR::default()
-            .display(display.cast())
-            .surface(proxy.cast());
-        unsafe { self.wayland.create_wayland_surface(&info, None) }.map_err(|_| RenderError::Vulkan)
-    }
-
-    fn destroy_surface(&self, surface: vk::SurfaceKHR) {
-        unsafe {
-            self.surface.destroy_surface(surface, None);
-        }
     }
 }
 

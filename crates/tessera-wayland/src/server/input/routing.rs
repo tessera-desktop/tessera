@@ -1479,19 +1479,7 @@ impl Server {
             }
             self.note_transition(rec, old);
             reconfigure_with_size(rec, size.w, size.h);
-            if (*rec).window.parent.is_none()
-                && let Some(app_id) = (*rec).window.app_id.as_deref()
-                && !app_id.is_empty()
-                && let Some(persisted) = persistable_floating_rect(&*rec)
-            {
-                let ws_idx = self.state.workspace_number_for_window((*rec).window.id);
-                self.state.persist_app_geometry(
-                    app_id,
-                    persisted,
-                    ws_idx,
-                    Some((*rec).window.layout_role),
-                );
-            }
+            self.state.persist_app_geometry(&*rec, Some(old.size));
             ffi::wl_display_flush_clients(self.state.display);
         }
         true

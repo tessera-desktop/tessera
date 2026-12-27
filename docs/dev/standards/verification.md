@@ -77,7 +77,7 @@ Low cost / high speed                                         High cost / broad 
 | **Playbook** | `manual-verification.md` | The scenario decision matrix and the daily-use recipes for every layer. One per repository. |
 | **Procedure** | `<area>-verification.md` | A deep, area-specific procedure too large for the playbook. |
 | **Acceptance gate** | `<area>-acceptance.md` | A pass/fail checklist that gates a release of an area on real hardware. |
-| **Preview guide** | `previews.md` | Use and authoring contract for Layer 2 previews. |
+| **Preview guide** | `previews/index.md` | Use and authoring contract for Layer 2 previews. |
 | **Support matrix** | `support-matrix.md` | The recorded verification status of every area. One per repository. |
 
 Every page other than the index opens with a breadcrumb back to the index:
@@ -142,15 +142,15 @@ An acceptance gate contains, in order:
 
    `./scripts/run-nested-session.sh` applies the full isolation set
    (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `TESSERA_IPC_SOCKET`).
-4. **Presentation toggles change presentation only.** A debug-gated
-   environment variable such as `TESSERA_PREVIEW=dial` may choose
-   what is open or seeded at startup. It never alters authentication,
-   authorization, or capture behavior. See
-   [Development Environment Variables](../internals/environment-variables.md).
+4. **Distinguish preview services from live services.** Startup routes must
+   preserve authentication, authorization and capture policy. Record
+   `TESSERA_PREVIEW` when used. Its mock host, network and Bluetooth services
+   cannot validate real device behavior. See the
+   [nested procedure](../guides/verification/nested-verification.md#2-startup-routes).
 5. **Previews are Cargo examples.** Parameterized inspection of a standalone
    surface is a `<name>-preview` example of the app's package; no production
    target carries preview code, and there is no preview feature. The contract
-   is in [Previews](../guides/verification/previews.md#3-architecture--authoring-contract-how-to-write-one).
+   is in [Previews](../guides/verification/previews/authoring.md).
    Security-sensitive surfaces take this rule absolutely: simulated
    authentication exists only in a preview.
 6. **Never real credentials.** Procedures use fake values for passwords and

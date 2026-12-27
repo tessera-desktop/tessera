@@ -12,7 +12,11 @@ image in this order.
 1. The Settings override at `$XDG_DATA_HOME/tessera/avatars/selected-portrait`.
 2. `face.png`, `face.jpg`, `face.webp`, then `face` in that same directory.
 3. `~/.face`, then `~/.face.icon`.
-4. A built-in blue disc with a light silhouette.
+
+If no photo is usable, show the first alphanumeric character of up to two
+display-name words, then fall back to the username initial. Examples include
+`JD` for Jane Doe and `明` for 明月. An unknown account with no usable name gets
+a silhouette. The account color stays the same across all three surfaces.
 
 The default data home is `~/.local/share`. Settings atomically saves a
 512-pixel square PNG. **Automatic portrait** removes only this override.
@@ -27,4 +31,4 @@ request animation frames.
 Dial and the centered lock screen watch the selection and photo
 paths. A change triggers a debounced reload. A partial write keeps the last
 usable portrait during bounded retries. Removing all photos restores the
-built-in portrait. Initials remain available if texture upload fails.
+account initials. An initial texture upload failure uses the same fallback.

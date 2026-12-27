@@ -2236,16 +2236,13 @@ pub(crate) struct State {
     /// client correlate the timestamp with a specific flip.
     pub(crate) presentation_seq: u64,
     feedback_in_flight: bool,
-    /// Last remembered floating window position and size per application ID.
-    /// Bounded to [`MAX_APP_GEOMETRY_ENTRIES`] (mirroring the persisted
-    /// store's own ceiling) because `app_id` is client-supplied.
-    pub(crate) last_app_geometries: std::collections::HashMap<String, tessera_primitives::Rect>,
     /// Persistent window state store across restarts.
     pub(crate) window_state_store: window_state::WindowStateStore,
     /// Path to persistent window state file.
     pub(crate) window_state_path: std::path::PathBuf,
     /// Global toggle for remembering window positions across restarts.
     pub(crate) remember_window_positions: bool,
+    pub(crate) remember_window_sizes: tessera_desktop::window_rule::SizeMemory,
     /// Format/modifier table advertised over `zwp_linux_dmabuf_v1`. Built by
     /// the renderer from the Vulkan device's real capabilities so clients
     /// allocate GPU-optimal (tiled/compressed) buffers instead of LINEAR.

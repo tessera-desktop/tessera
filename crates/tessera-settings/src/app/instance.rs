@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use tessera_wl_client::WakeSender as LoopSender;
+use tessera_wl_client::WakeSender;
 
 /// Longest deep-link line accepted from a peer.
 const MAX_TARGET_LEN: u64 = 128;
@@ -70,7 +70,7 @@ pub fn claim(path: &Path, target: Option<&str>) -> io::Result<Claim> {
 impl Listener {
     /// Accept forwarded targets on a background thread. An empty line means
     /// "just show the window". The returned guard owns the socket file.
-    pub fn serve(self, targets: LoopSender<String>) -> io::Result<Guard> {
+    pub fn serve(self, targets: WakeSender<String>) -> io::Result<Guard> {
         let Listener { listener, path } = self;
         thread::Builder::new()
             .name("settings-instance".into())

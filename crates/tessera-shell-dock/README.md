@@ -19,6 +19,6 @@ application context menu (`AppMenu`) for the Tessera shell
 ## Preview
 
 ```bash
-cargo run --locked -p tessera-shell-dock --example dock-preview
-cargo run --locked -p tessera-shell-dock --example dock-preview -- --edge left --png /tmp/dock.png
+cargo run --example dock-preview
+cargo run --example dock-preview -- --edge left --png /tmp/dock.png
 ```

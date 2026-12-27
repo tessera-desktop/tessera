@@ -1550,15 +1550,7 @@ unsafe extern "C" fn surface_resource_destroy(resource: *mut ffi::wl_resource) {
         // slot is nulled so the resource address is still readable.
         if !(*rec).state.is_null() {
             let state = &mut *(*rec).state;
-            if (*rec).window.parent.is_none()
-                && let Some(app_id) = (*rec).window.app_id.as_deref()
-                && !app_id.is_empty()
-                && let Some(rect) = persistable_floating_rect(&*rec)
-            {
-                let ws_idx = state.workspace_number_for_window((*rec).window.id);
-
-                state.persist_app_geometry(app_id, rect, ws_idx, Some((*rec).window.layout_role));
-            }
+            state.persist_app_geometry(&*rec, None);
             let seats = state.seat_ids();
             for seat in seats {
                 let Some(_guard) = ActiveSeatGuard::enter_existing(state, seat) else {

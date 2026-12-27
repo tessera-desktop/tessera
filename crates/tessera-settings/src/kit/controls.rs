@@ -98,7 +98,11 @@ pub(crate) fn slider(
 ) -> bool {
     let label = format!("##{id}");
     let before = *value;
-    let (_, changed) = f.row().flex(1.0).disabled(disabled).show(|f| {
+    let mut track = f.row().flex(1.0).disabled(disabled);
+    if let Some(hint) = name.description {
+        track = track.tooltip(hint);
+    }
+    let (_, changed) = track.show(|f| {
         f.flex(1.0);
         let changed = f.slider(&label, value, range.0, range.1);
         describe(f, name.title, name.description, Some(value_text));
@@ -109,6 +113,33 @@ pub(crate) fn slider(
         return false;
     }
     changed
+}
+
+/// Theme and size an anchored search popup. Optics owns editing,
+/// dismissal, list virtualization and the mapping to the source index.
+pub(crate) fn search_choice(
+    f: &mut Frame,
+    kit: &Kit,
+    combo: ComboBox,
+    items: &[ComboBoxItem],
+    selected: Option<usize>,
+) -> Option<usize> {
+    let mut index = selected.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1);
+    let old = f.theme();
+    let p = kit.palette();
+    f.set_theme(
+        old.with_surface_sunken(p.control)
+            .with_surface_elevated(p.elevated)
+            .with_fg(p.text),
+    );
+    let result = combo
+        .height(kit.control_height())
+        .item_height(kit.scaled(36.))
+        .show(f, items, &mut index);
+    f.set_theme(old);
+    usize::try_from(index)
+        .ok()
+        .filter(|&i| result.changed && i < items.len())
 }
 
 /// A pop-up choice: optics-ui's combobox pattern, which owns the disclosure
@@ -146,7 +177,6 @@ pub(crate) fn choice(
         original
             .with_surface_sunken(p.control)
             .with_surface_elevated(p.elevated)
-            .with_border(p.control_border)
             .with_fg(if disabled { p.text_tertiary } else { p.text }),
     );
     let (_, result) = f
@@ -183,8 +213,7 @@ pub(crate) fn segmented_width(f: &Frame, kit: &Kit, items: &[&str]) -> f32 {
 }
 
 /// A segmented control `width` px wide: a neutral raised thumb on a sunken
-/// track, the quiet form a settings row wants (the stock skin fills the
-/// chosen segment with the accent, which shouts in a form full of them).
+/// track. Keep the outline for high contrast.
 /// Each segment is a button named by its own label.
 pub(crate) fn segmented(
     f: &mut Frame,
@@ -197,13 +226,7 @@ pub(crate) fn segmented(
     let p = kit.palette;
     let before = *selected;
     let original = f.theme();
-    f.set_theme(
-        original
-            .with_bg(p.sunken)
-            .with_border(p.control_border)
-            .with_disabled(p.text_secondary)
-            .with_accent(p.segment_thumb),
-    );
+    f.set_theme(p.segment_theme(original));
     f.push_style(p.interaction.segment_style());
     let height = kit.control_height();
     f.size_next(width, height);

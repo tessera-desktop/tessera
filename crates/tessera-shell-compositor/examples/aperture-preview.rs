@@ -11,7 +11,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "aperture-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.AperturePreview",
     title: "Tessera Aperture Preview",
     summary: "Standalone interactive preview of Aperture region selection and pixel loupe",
@@ -80,6 +79,24 @@ impl PreviewApp for AperturePreview {
     fn mount(&mut self, host: &mut HostState) {
         host.shell.add(Box::new(Aperture::new()));
         self.activate(host);
+    }
+
+    fn export_input(&self, frame: usize, input: &mut tessera_shell::Input) {
+        let (w, h) = input.display_size();
+        match self.mode {
+            PickerMode::Pixel => {
+                input.set_cursor(w * 0.5, h * 0.5);
+            }
+            PickerMode::Region => {
+                // Before the first drag only a uniform scrim is visible.
+                let start = frame == 0;
+                let fraction = if start { 0.25 } else { 0.75 };
+                input.set_cursor(w * fraction, h * fraction);
+                input.set_mouse_pressed(optics_ui::MouseButton::Left, start);
+                input.set_mouse_down(optics_ui::MouseButton::Left, start);
+                input.set_mouse_released(optics_ui::MouseButton::Left, frame == 1);
+            }
+        }
     }
 
     fn reopen(&mut self, host: &mut HostState) {

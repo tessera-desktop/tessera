@@ -1,11 +1,12 @@
 //! The Settings window: one `xdg_toplevel`, its seat input, the compositor
 //! link, and the single-instance listener, all driven by one `poll` loop.
 
-mod accounts;
-pub mod clipboard;
+pub(crate) mod accounts;
+pub(crate) mod appearance;
+mod clipboard;
 pub(crate) mod device;
 mod frame;
-pub mod gpu;
+mod gpu;
 mod illustration;
 mod panels;
 pub(crate) mod privacy;
@@ -13,6 +14,7 @@ mod seat;
 mod selection;
 mod window;
 pub use illustration::paint_device;
+pub use panels::paint_appearance_sample;
 pub mod input;
 pub mod instance;
 pub mod link;
@@ -24,8 +26,8 @@ use std::time::{Duration, Instant};
 
 use tessera_i18n::Localizer;
 use tessera_wl_client::{
-    KeyEvent, Keysym, Modifiers, WakeReceiver, WakeSender, WakeSignal, XkbKeyboard, pipe_pair,
-    run_event_loop, wake_channel,
+    KeyEvent, Keysym, Modifiers, WakeReceiver, WakeSignal, XkbKeyboard, pipe_pair, run_event_loop,
+    wake_channel,
 };
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
@@ -56,10 +58,6 @@ use wayland_protocols::wp::{
     },
     viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
 };
-use wayland_protocols::xdg::decoration::zv1::client::{
-    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
-    zxdg_toplevel_decoration_v1::{Mode, ZxdgToplevelDecorationV1},
-};
 use wayland_protocols::xdg::shell::client::{
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, XdgToplevel},
@@ -67,9 +65,10 @@ use wayland_protocols::xdg::shell::client::{
 };
 
 use crate::SettingsHost;
-use gpu::{Graphics, RenderSurface};
+use gpu::RenderSurface;
 use input::InputState;
 use link::{Link, LinkEvent};
+use tessera_wl_client::gpu::Gpu;
 
 const DEFAULT_SIZE: (u32, u32) = (960, 680);
 const MIN_SIZE: (u32, u32) = (420, 360);
@@ -86,7 +85,6 @@ pub struct Options {
 type OfferEntry = (WlDataOffer, Arc<Mutex<Vec<String>>>);
 
 struct App {
-    connection: Connection,
     qh: QueueHandle<App>,
     _compositor: WlCompositor,
     wl_surface: WlSurface,
@@ -94,18 +92,19 @@ struct App {
     _xdg_surface: XdgSurface,
     xdg_toplevel: XdgToplevel,
     titled_page: crate::module::ModuleId,
-    _decoration: Option<ZxdgToplevelDecorationV1>,
     cursor_shapes: Option<WpCursorShapeManagerV1>,
     _viewporter: Option<WpViewporter>,
     _fractional: Option<WpFractionalScaleManagerV1>,
     viewport: Option<WpViewport>,
     _fractional_scale: Option<WpFractionalScaleV1>,
     geometry: window::Geometry,
-    graphics: Graphics,
+    graphics: std::rc::Rc<Gpu>,
+    samples: WakeReceiver<appearance::Samples>,
     images: panels::Loader,
     surface: Option<RenderSurface>,
     keyboard: Option<WlKeyboard>,
     xkb: XkbKeyboard,
+    seat: Option<WlSeat>,
     pointer: Option<WlPointer>,
     pointer_on_surface: bool,
     pointer_pos: (f64, f64),
@@ -118,13 +117,13 @@ struct App {
     selection_offer: Option<wayland_client::backend::ObjectId>,
     _copy_source: Option<WlDataSource>,
     copy_text: Option<String>,
-    clipboard_host: Box<clipboard::Host>,
-    clipboard_reads: WakeSender<clipboard::ReadFinished>,
+    clipboard_host: std::rc::Rc<clipboard::Host>,
     link_rx: WakeReceiver<LinkEvent>,
     target_rx: WakeReceiver<String>,
     clipboard_rx: WakeReceiver<clipboard::HostEvent>,
-    read_rx: WakeReceiver<clipboard::ReadFinished>,
+    privacy_rx: WakeReceiver<()>,
     input: InputState,
+    accounts: accounts::Service,
     host: SettingsHost,
     i18n: Localizer,
     link: Link,
@@ -172,15 +171,13 @@ fn run_with_device(
         None => None,
     };
     let (clipboard_tx, clipboard_rx) = wake_channel::<clipboard::HostEvent>(wake.clone());
-    let (read_tx, read_rx) = wake_channel::<clipboard::ReadFinished>(wake.clone());
     let clipboard_host = clipboard::Host::new(clipboard_tx);
 
     let i18n = Localizer::from_env();
     let compositor: WlCompositor = globals.bind(&qh, 4..=6, ())?;
     let wm_base: XdgWmBase = globals.bind(&qh, 1..=6, ())?;
     let data_device_manager: Option<WlDataDeviceManager> = globals.bind(&qh, 1..=3, ()).ok();
-    let _seat: Option<WlSeat> = globals.bind(&qh, 1..=9, ()).ok();
-    let decoration_manager: Option<ZxdgDecorationManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let seat: Option<WlSeat> = globals.bind(&qh, 1..=9, ()).ok();
 
     let wl_surface = compositor.create_surface(&qh, ());
     let xdg_surface = wm_base.get_xdg_surface(&wl_surface, &qh, ());
@@ -188,11 +185,8 @@ fn run_with_device(
     let preview_only = options.app_id != crate::APP_ID;
     xdg_toplevel.set_app_id(options.app_id);
     xdg_toplevel.set_min_size(MIN_SIZE.0 as i32, MIN_SIZE.1 as i32);
-    let decoration = decoration_manager.map(|mgr| {
-        let dec = mgr.get_toplevel_decoration(&xdg_toplevel, &qh, ());
-        dec.set_mode(Mode::ServerSide);
-        dec
-    });
+    // Settings supplies integrated controls. Leave xdg-decoration unbound
+    // so a server-side mode cannot hide them or add a second frame.
     wl_surface.commit();
 
     let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
@@ -205,18 +199,23 @@ fn run_with_device(
         _ => (None, None),
     };
 
+    let (privacy_tx, privacy_rx) = wake_channel(wake.clone());
+    let privacy = if preview_only {
+        crate::modules::PrivacyModule::preview()
+    } else {
+        crate::modules::PrivacyModule::live(privacy_tx)
+    };
+    let (resources, samples) = appearance::Resources::discover(wake.clone());
     let mut host = SettingsHost::with_modules(
-        crate::catalog::with_local_data(
-            local,
-            accounts::local(),
-            crate::modules::PrivacyModule::live(),
-        ),
+        crate::catalog::with_local_data(local, privacy, resources),
         options.target.as_deref(),
     );
     host.preview_only = preview_only;
+    host.account = preview_only.then(accounts::Account::preview);
+    host.palettes = appearance::palettes();
     xdg_toplevel.set_title(host.window_title(&i18n));
     if let Some(target) = &options.target
-        && !host.selected().as_str().eq_ignore_ascii_case(target.trim())
+        && !host.recognizes(target)
     {
         log::warn!("settings: unknown page {target:?}; opening the default page");
     }
@@ -227,7 +226,6 @@ fn run_with_device(
         .unwrap_or(DEFAULT_SIZE);
 
     let mut app = App {
-        connection: connection.clone(),
         qh: qh.clone(),
         _compositor: compositor,
         wl_surface,
@@ -235,18 +233,20 @@ fn run_with_device(
         _xdg_surface: xdg_surface,
         xdg_toplevel,
         titled_page: host.selected(),
-        _decoration: decoration,
         cursor_shapes: globals.bind(&qh, 1..=1, ()).ok(),
         _viewporter: viewporter,
         _fractional: fractional,
         viewport,
         _fractional_scale: fractional_scale,
         geometry: window::Geometry::new(initial_size),
-        graphics: Graphics::new(&connection)?,
+        graphics: Gpu::new(Default::default())?,
+        samples,
+        accounts: accounts::Service::new(wake.clone()),
         images: panels::Loader::new(wake.clone()),
         surface: None,
         keyboard: None,
         xkb: XkbKeyboard::new(),
+        seat,
         pointer: None,
         pointer_on_surface: false,
         pointer_pos: (0.0, 0.0),
@@ -260,11 +260,10 @@ fn run_with_device(
         _copy_source: None,
         copy_text: None,
         clipboard_host,
-        clipboard_reads: read_tx,
         link_rx,
         target_rx,
         clipboard_rx,
-        read_rx,
+        privacy_rx,
         input: InputState::default(),
         host,
         i18n,
@@ -283,6 +282,9 @@ fn run_with_device(
         Some(&wake),
         |app| {
             app.drain_channels();
+            if app.accounts.receive(&mut app.host) {
+                app.frames.discrete_input();
+            }
             // A single dispatch can contain several size and scale changes.
             if let Some((size, scale)) = app.geometry.take_change() {
                 app.reconfigure(size, scale);
@@ -301,13 +303,19 @@ fn run_with_device(
         |app| app.idle_timeout(),
     )?;
 
-    if let Some(surface) = app.surface.take() {
-        app.graphics.destroy_surface(surface);
-    }
     match app.fatal.take() {
         Some(error) => Err(error.into()),
         None => Ok(()),
     }
+}
+
+fn config_base_dir() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg).join("tessera"));
+    }
+    std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".config/tessera"))
 }
 
 impl App {
@@ -318,12 +326,19 @@ impl App {
     }
 
     fn drain_channels(&mut self) {
+        while self.privacy_rx.try_recv().is_ok() {
+            self.frames.discrete_input();
+        }
         if let Some(surface) = &mut self.surface {
+            if let Ok(samples) = self.samples.try_recv() {
+                surface.install_samples(&mut self.host, samples);
+                self.frames.animating = true;
+            }
             let images_updated =
                 self.images
-                    .receive(&self.graphics.device, &mut surface.panels, &mut self.host);
+                    .receive(self.graphics.device(), &mut surface.panels, &mut self.host);
             let wallpaper_updated =
-                surface.receive_wallpaper(&self.graphics.device, &mut self.host);
+                surface.receive_wallpaper(self.graphics.device(), &mut self.host);
             if images_updated || wallpaper_updated {
                 self.frames.animating = true;
             }
@@ -340,9 +355,6 @@ impl App {
         }
         while let Ok(event) = self.clipboard_rx.try_recv() {
             self.clipboard_event(event);
-        }
-        while let Ok(done) = self.read_rx.try_recv() {
-            self.clipboard_read(done);
         }
     }
 

@@ -4,26 +4,16 @@ use crate::kit::PortraitChange;
 use optics_gfx::Device;
 use std::io::Read;
 use std::path::Path;
-use tessera_avatar::persona::{DefaultPortraitPalette, PortraitConfig, default_portrait_pixels};
-use tessera_design::{AvatarRole, Design};
+use tessera_avatar::persona::PortraitConfig;
 use tessera_i18n::Message;
 use tessera_image::RgbaImage;
 use tessera_wl_client::{WakeReceiver, WakeSender, WakeSignal, wake_channel};
 
 struct Thumbnail {
-    image: RgbaImage,
-    is_default: bool,
-    palette: DefaultPortraitPalette,
+    image: Option<RgbaImage>,
     status: Option<Message>,
-}
-
-fn portrait_palette(design: &Design) -> DefaultPortraitPalette {
-    design
-        .avatars
-        .for_role(AvatarRole::PersonaHeader)
-        .default_portrait
-        .to_rgb_triples()
-        .into()
+    custom: bool,
+    editing: bool,
 }
 
 type PhotoResult = Result<Thumbnail, Message>;
@@ -119,24 +109,37 @@ impl Loader {
         let mut updated = false;
         if let Ok(result) = self.selected.try_recv() {
             host.portrait_status = match result {
+                Err(Message::Cancel) => None,
                 Err(error) => Some(error),
                 Ok(result) => {
-                    let image = result.image;
-                    let new_image = Image::from_bytes(
-                        device,
-                        image.width(),
-                        image.height(),
-                        optics_gfx::Format::Rgba8Unorm,
-                        image.as_raw(),
-                    );
-                    match new_image {
-                        Ok(texture) => {
-                            panels.portrait = Some(texture);
-                            panels.portrait_is_default = result.is_default;
-                            panels.portrait_palette = Some(result.palette);
+                    let new_image = result
+                        .image
+                        .as_ref()
+                        .map(|image| {
+                            Image::from_bytes(
+                                device,
+                                image.width(),
+                                image.height(),
+                                optics_gfx::Format::Rgba8Unorm,
+                                image.as_raw(),
+                            )
+                        })
+                        .transpose();
+                    match (new_image, result.image) {
+                        (Ok(Some(texture)), Some(raw)) if result.editing => {
+                            host.portrait_editing = Some(texture.size());
+                            panels.draft = Some((std::sync::Arc::new(raw), texture));
+                            None
+                        }
+                        (Ok(texture), _) => {
+                            panels.draft = None;
+                            host.portrait_editing = None;
+                            host.portrait_custom = result.custom;
+                            host.has_portrait_photo = texture.is_some();
+                            panels.portrait = texture;
                             result.status
                         }
-                        Err(_) => Some(Message::AccountFailed),
+                        (Err(_), _) => Some(Message::AccountFailed),
                     }
                 }
             };
@@ -161,15 +164,29 @@ impl Loader {
     }
 }
 
+fn cropped(source: &RgbaImage, crop: crate::kit::Crop) -> RgbaImage {
+    let (x, y, side) = crop.square(source.width(), source.height());
+    let mut image = RgbaImage::new(side, side);
+    for (row, bytes) in image
+        .as_mut_raw()
+        .chunks_exact_mut(side as usize * 4)
+        .enumerate()
+    {
+        let start = ((row + y as usize) * source.width() as usize + x as usize) * 4;
+        bytes.copy_from_slice(&source.as_raw()[start..start + bytes.len()]);
+    }
+    tessera_image::resize(&image, 512, 512, tessera_image::Filter::Triangle)
+}
+
 fn thumbnail(
     action: Option<PortraitChange>,
     preview: bool,
     title: &str,
-    palette: DefaultPortraitPalette,
+    config: &PortraitConfig,
+    draft: Option<&RgbaImage>,
+    crop: crate::kit::Crop,
 ) -> PhotoResult {
     use Message::AccountFailed;
-
-    let config = PortraitConfig::current();
     let status = action.as_ref().map(|_| {
         if preview {
             Message::AccountPreview
@@ -177,55 +194,60 @@ fn thumbnail(
             Message::AccountSaved
         }
     });
-    let photo = if let Some(PortraitChange::Photo(path)) = &action {
-        let path = match path {
-            Some(path) => path.clone(),
-            None => match super::chooser::choose_filtered(title, super::chooser::FileFilter::Image)
+    let (image, custom) = match action {
+        Some(PortraitChange::Choose) => {
+            let path = super::chooser::choose_filtered(title, super::chooser::FileFilter::Image)
                 .map_err(|_| AccountFailed)?
-            {
-                Some(path) => path,
-                None => return Err(Message::AccountCancelled),
-            },
-        };
-        let raw = read_image(&path).ok_or(AccountFailed)?;
-        Some(tessera_image::resize_to_fill(
-            &raw,
-            512,
-            512,
-            tessera_image::Filter::Triangle,
-        ))
-    } else {
-        None
-    };
-    let (image, is_default) = match &photo {
-        Some(image) => (PortraitConfig::photo_pixels(image), false),
-        None if matches!(action, Some(PortraitChange::Automatic)) => {
-            match PortraitConfig::new(config.candidates().to_vec()).try_user_pixels() {
-                Ok(Some(pixels)) => (pixels, false),
-                Ok(None) | Err(_) => (default_portrait_pixels(palette), true),
-            }
+                .ok_or(Message::Cancel)?;
+            let raw = read_image(&path).ok_or(AccountFailed)?;
+            let ratio = 2048. / raw.width().max(raw.height()) as f32;
+            let image = if ratio < 1. {
+                tessera_image::resize(
+                    &raw,
+                    (raw.width() as f32 * ratio).round().max(1.) as u32,
+                    (raw.height() as f32 * ratio).round().max(1.) as u32,
+                    tessera_image::Filter::Triangle,
+                )
+            } else {
+                raw
+            };
+            return Ok(Thumbnail {
+                image: Some(image),
+                custom: false,
+                editing: true,
+                status: None,
+            });
         }
-        None => match config.try_user_pixels() {
-            Ok(Some(pixels)) => (pixels, false),
-            Ok(None) | Err(_) => (default_portrait_pixels(palette), true),
-        },
-    };
-    if !preview {
-        match action {
-            Some(PortraitChange::Photo(_)) => {
-                config.save_photo(photo.as_ref().ok_or(AccountFailed)?)
+        Some(PortraitChange::Save) => {
+            let photo = cropped(draft.ok_or(AccountFailed)?, crop);
+            if !preview {
+                config.save_photo(&photo).map_err(|_| AccountFailed)?;
             }
-
-            Some(PortraitChange::Automatic) => config.reset_selection(),
-            None => Ok(()),
+            (Some(PortraitConfig::photo_pixels(&photo)), true)
         }
-        .map_err(|_| AccountFailed)?;
-    }
+        Some(PortraitChange::Automatic) => {
+            if !preview {
+                config.reset_selection().map_err(|_| AccountFailed)?;
+            }
+            (
+                PortraitConfig::new(config.candidates().to_vec())
+                    .try_user_pixels()
+                    .ok()
+                    .flatten(),
+                false,
+            )
+        }
+        None => (
+            config.try_user_pixels().ok().flatten(),
+            config.has_selection(),
+        ),
+        Some(PortraitChange::Cancel) => unreachable!("handled before spawning"),
+    };
     Ok(Thumbnail {
         image,
-        is_default,
-        palette,
         status,
+        custom,
+        editing: false,
     })
 }
 
@@ -236,63 +258,84 @@ impl Panels {
         loader: &Loader,
         i18n: &tessera_i18n::Localizer,
     ) -> bool {
-        let palette = portrait_palette(host.design());
-        let Some((_, Panel::Portrait(request))) = &mut host.panel else {
+        let Some((_, Panel::Portrait(request, crop))) = &mut host.panel else {
             return false;
         };
         let busy = matches!(
             host.portrait_status,
             Some(Message::AccountChoosing | Message::AccountLoading)
         );
-        if self.loaded && request.is_none() {
-            if !busy && self.portrait_is_default && self.portrait_palette != Some(palette) {
-                self.portrait_palette = Some(palette);
-                let _ = loader.photos.send(Ok(Thumbnail {
-                    image: default_portrait_pixels(palette),
-                    is_default: true,
-                    palette,
-                    status: host.portrait_status,
-                }));
-                return true;
-            }
-            return false;
-        }
-        if self.loaded && busy {
+        if busy || (self.loaded && request.is_none()) {
             return false;
         }
         self.loaded = true;
         let action = request.take();
+        if matches!(action, Some(PortraitChange::Cancel)) {
+            self.draft = None;
+            host.portrait_editing = None;
+            host.portrait_status = None;
+            return true;
+        }
+        let crop = *crop;
+        let draft = self.draft.as_ref().map(|(pixels, _)| pixels.clone());
         let preview = host.preview_only;
         let tx = loader.photos.clone();
-        let title = i18n.text(Message::AccountUsePhoto);
-        host.portrait_status = Some(if matches!(action, Some(PortraitChange::Photo(None))) {
+        let title = i18n.text(Message::AccountChoose);
+        host.portrait_status = Some(if matches!(action, Some(PortraitChange::Choose)) {
             Message::AccountChoosing
         } else {
             Message::AccountLoading
         });
         std::thread::spawn(move || {
-            let _ = tx.send(thumbnail(action, preview, title, palette));
+            let config = if preview {
+                PortraitConfig::new(vec![])
+            } else {
+                PortraitConfig::current()
+            };
+            let _ = tx.send(thumbnail(
+                action,
+                preview,
+                title,
+                &config,
+                draft.as_deref(),
+                crop,
+            ));
         });
         true
     }
 }
 
-#[cfg(test)]
 #[test]
-fn automatic_portrait_produces_a_masked_thumbnail_without_saving() {
-    let dark = portrait_palette(&Design::dark());
-    let light = portrait_palette(&Design::light());
-    assert_ne!(dark, light);
-    let result = thumbnail(Some(PortraitChange::Automatic), true, "", dark).unwrap();
-    let image = result.image;
-    assert_eq!(image.get_pixel(0, 0)[3], 0);
-    assert!(
-        image
-            .as_raw()
-            .chunks_exact(4)
-            .filter(|p| p[3] > 128)
-            .count()
-            > 1000
-    );
+fn crop_and_preview_use_the_same_square_without_writing() {
+    let mut image = RgbaImage::from_pixel(4, 2, [0, 0, 0, 255]);
+    image.put_pixel(3, 1, [255, 0, 0, 255]);
+    let crop = crate::kit::Crop {
+        zoom: 2.,
+        x: 1.,
+        y: 1.,
+    };
+    assert_eq!(crop.square(4, 2), (3, 1, 1));
+    assert_eq!(cropped(&image, crop).get_pixel(255, 255), [255, 0, 0, 255]);
+    let config = PortraitConfig::new(vec![]);
+    let result = thumbnail(
+        Some(PortraitChange::Save),
+        true,
+        "",
+        &config,
+        Some(&image),
+        crop,
+    )
+    .unwrap();
+    assert!(result.custom && result.image.is_some());
+    let result = thumbnail(
+        Some(PortraitChange::Automatic),
+        true,
+        "",
+        &config,
+        None,
+        crop,
+    )
+    .unwrap();
+    assert!(result.image.is_none());
     assert_eq!(result.status, Some(Message::AccountPreview));
 }

@@ -93,6 +93,20 @@ pub fn icon_search_bases() -> Vec<PathBuf> {
     out
 }
 
+/// The compositor and Settings must agree on external cursor theme precedence.
+pub fn cursor_search_bases() -> Vec<PathBuf> {
+    let roots: Vec<_> = std::env::var_os("XCURSOR_PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .filter(|p| p.is_absolute())
+        .collect();
+    if roots.is_empty() {
+        icon_search_bases()
+    } else {
+        roots
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

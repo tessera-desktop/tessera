@@ -188,7 +188,7 @@ impl Design {
                         fallback_surface: subtle,
                         fallback_foreground: accent_fg,
                         default_portrait: persona_default,
-                        initials_scale: 22.0 / 72.0,
+                        initials_scale: 0.36,
                     },
                     lock_hero: AvatarStyle {
                         ring: colors.avatars.lock_ring,
@@ -612,6 +612,11 @@ impl SurfaceStyles {
             }
             (Contrast::Normal, Material::Translucent | Material::Frosted) => (rim, hairline),
         };
+        // Nested controls have a known backdrop, independent of the outer material.
+        let (tile_border, tile_width) = match contrast {
+            Contrast::Normal => (Color::TRANSPARENT, 0.0),
+            Contrast::High => (colors.high_contrast_border, hairline),
+        };
         let (panel_border, panel_border_w) = edge(colors.panel_border);
         let (popover_border, popover_border_w) = edge(colors.popover_border);
 
@@ -679,8 +684,8 @@ impl SurfaceStyles {
             ),
             tile: SurfaceStyle::new(
                 colors.card_surface,
-                Color::TRANSPARENT,
-                0.0,
+                tile_border,
+                tile_width,
                 radii.control,
                 0.0,
                 0.0,
@@ -804,6 +809,54 @@ pub struct AvatarStyle {
 pub struct AvatarStyles {
     pub persona_header: AvatarStyle,
     pub lock_hero: AvatarStyle,
+}
+
+impl AvatarStyle {
+    /// Stable identity colours independent of the current accent or scheme.
+    #[must_use]
+    pub fn for_seed(mut self, seed: u32) -> Self {
+        (self.fallback_surface, self.fallback_foreground) = crate::colors::avatar_ink(seed);
+        self
+    }
+
+    /// Live text stays sharp at each host's scale. An empty label denotes
+    /// an unknown account and gets the generic head-and-shoulders mark.
+    pub fn render_fallback(self, f: &mut optics_ui::Frame, initials: &str, size: f32) {
+        use optics_ui::Align;
+        f.row()
+            .width(size)
+            .height(size)
+            .corner_radii(size * 0.5)
+            .bg(self.fallback_surface)
+            .align(Align::Center)
+            .cross(Align::Center)
+            .show(|f| {
+                if initials.is_empty() {
+                    f.column().cross(Align::Center).gap(size * 0.06).show(|f| {
+                        for (w, h) in [(0.32, 0.32), (0.56, 0.24)] {
+                            f.row()
+                                .width(w * size)
+                                .height(h * size)
+                                .corner_radii(h * size * 0.5)
+                                .bg(self.fallback_foreground)
+                                .empty();
+                        }
+                    });
+                } else {
+                    let theme = f.theme();
+                    f.set_theme(theme.with_fg(self.fallback_foreground));
+                    f.label_with(
+                        initials,
+                        &optics_ui::LabelOpts {
+                            size: size * self.initials_scale,
+                            weight: 600.,
+                            ..Default::default()
+                        },
+                    );
+                    f.set_theme(theme);
+                }
+            });
+    }
 }
 
 impl AvatarStyles {
@@ -1260,6 +1313,23 @@ mod tests {
                 lift: 7.0
             }
         );
+    }
+
+    #[test]
+    fn identity_colors_match_across_roles_and_keep_high_contrast() {
+        for seed in 0..5 {
+            let header = Design::dark().avatars.persona_header.for_seed(seed);
+            let lock = Design::light().avatars.lock_hero.for_seed(seed);
+            assert_eq!(header.fallback_surface, lock.fallback_surface);
+            assert_eq!(header.fallback_foreground, lock.fallback_foreground);
+            let rgb = |c: Color| {
+                let (red, green, blue, _) = c.components();
+                tessera_theme::Rgb { red, green, blue }
+            };
+            assert!(
+                rgb(header.fallback_surface).contrast_ratio(rgb(header.fallback_foreground)) >= 7.
+            );
+        }
     }
 
     #[test]

@@ -72,7 +72,7 @@ You can also press `Super+Space` again or click outside the panel.
 For development, visual inspection, and verification without input gestures or keybindings:
 
 ```bash
-TESSERA_PREVIEW=pivot cargo run -p tessera
+TESSERA_PREVIEW=pivot ./scripts/run-nested-session.sh --instance review
 ```
 
 This launches the real compositor and `tessera-shell` process directly into the

@@ -1000,7 +1000,7 @@ fn the_power_button_discloses_the_session_strip() {
 }
 
 #[test]
-fn header_avatar_ring_stays_inside_card_clip_bounds() {
+fn header_avatar_stays_inside_card_clip_bounds() {
     let mut panel = Dial::presented_for_test();
     let sheet = resolved(&mut panel);
     let inner = Rect {
@@ -1014,23 +1014,23 @@ fn header_avatar_ring_stays_inside_card_clip_bounds() {
         ..inner
     };
     let (cx, cy) = Dial::avatar_center(header);
-    let half_outer = (AVATAR_RING_SIZE + AVATAR_RING_STROKE) * 0.5;
+    let half_outer = AVATAR_SIZE * 0.5;
 
     assert!(
         cx - half_outer >= inner.x,
-        "avatar ring left edge ({}) must not extend past inner clip left ({})",
+        "avatar left edge ({}) must not extend past inner clip left ({})",
         cx - half_outer,
         inner.x
     );
     assert!(
         cy - half_outer >= inner.y,
-        "avatar ring top edge ({}) must not extend past inner clip top ({})",
+        "avatar top edge ({}) must not extend past inner clip top ({})",
         cy - half_outer,
         inner.y
     );
     assert!(
         cy + half_outer <= header.y + header.h,
-        "avatar ring bottom edge ({}) must fit inside the header row ({})",
+        "avatar bottom edge ({}) must fit inside the header row ({})",
         cy + half_outer,
         header.y + header.h
     );
@@ -3251,20 +3251,41 @@ fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
     }
 }
 
+fn tile_brightness(ui: &mut optics_ui::Ui) -> impl Fn(usize, usize) -> u16 + use<> {
+    let snap = ui.snapshot().unwrap();
+    ui.activate(&snap).unwrap();
+    let mut canvas = optics_gfx::Canvas::new_cpu(200, 120, 1.).unwrap();
+    let session = canvas
+        .begin_session(
+            (),
+            optics_gfx::CanvasPassOptions {
+                clear: Some(Color::TRANSPARENT.raw()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    // SAFETY: the CPU canvas session remains active until submit completes.
+    unsafe {
+        snap.submit(session.as_raw().cast()).unwrap();
+    }
+    session.end().unwrap();
+    let (_, _, stride, pixels) = canvas.read_pixels().unwrap();
+    move |x, y| {
+        let offset = y * stride as usize + x * 4;
+        pixels[offset..offset + 3]
+            .iter()
+            .map(|&c| u16::from(c))
+            .sum()
+    }
+}
+
 #[test]
-fn quick_toggle_tiles_keep_still_surface_on_hover_and_preserve_press_and_focus() {
+fn quick_toggle_tiles_tint_on_hover_and_press_and_keep_keyboard_focus() {
     use optics_ui::{MouseButton, Ui, key};
-    // Guard the still-surface tile aesthetic: quick-toggle tiles suppress
-    // `bg_hover` so their tonal block never flashes on hover, while leaving
-    // `bg_pressed` unset so inherited press feedback stays intact.
-    let expected_tile = optics_ui::Style::new().with_bg_hover(Color::TRANSPARENT);
-    assert_eq!(
-        format!("{:?}", tile_still_style()),
-        format!("{expected_tile:?}")
-    );
-    for hud in [DialColors::dark(), DialColors::light()] {
+    for (hud, dark) in [(DialColors::dark(), true), (DialColors::light(), false)] {
         for active in [false, true] {
             let mut ui = Ui::headless().unwrap();
+            tessera_design::icons::install(&mut ui).unwrap();
             ui.set_reduced_motion(true);
             let mut draw = |input: &Input| {
                 let result = ui.frame(input, |f| {
@@ -3284,34 +3305,107 @@ fn quick_toggle_tiles_keep_still_surface_on_hover_and_preserve_press_and_focus()
                     f.pop_style();
                     response
                 });
-                let snap = ui.snapshot().unwrap();
-                ui.activate(&snap).unwrap();
-                result
+                // Sample the fill away from the glyph, border and pointer.
+                (result, tile_brightness(&mut ui)(85, 29))
             };
             let mut input = Input::new((200.0, 120.0), 0.016);
             input.set_cursor(180.0, 100.0);
             draw(&input);
-            let rest = draw(&input);
+            let (rest, base) = draw(&input);
             assert!(!rest.hovered);
             input.set_cursor(rest.rect.x + 12.0, rest.rect.y + 12.0);
-            let hover = draw(&input);
+            let (hover, tint) = draw(&input);
             assert!(hover.hovered);
             input.set_mouse_down(MouseButton::Left, true);
             input.set_mouse_pressed(MouseButton::Left, true);
-            draw(&input);
+            let (_, press) = draw(&input);
+            assert!(
+                if dark {
+                    base < tint && tint < press
+                } else {
+                    base > tint && tint > press
+                },
+                "dark={dark} active={active}: {base} -> {tint} -> {press}"
+            );
             input.set_mouse_down(MouseButton::Left, false);
             input.set_mouse_pressed(MouseButton::Left, false);
             input.set_mouse_released(MouseButton::Left, true);
-            assert!(draw(&input).clicked);
+            assert!(draw(&input).0.clicked);
             let mut keyboard = Input::new((200.0, 120.0), 0.016);
             keyboard.set_cursor(180.0, 100.0);
-            draw(&keyboard);
+            assert_eq!(draw(&keyboard).1, base);
             keyboard.push_key(key::TAB, true, false);
             draw(&keyboard);
             keyboard = Input::new((200.0, 120.0), 0.016);
             keyboard.set_cursor(180.0, 100.0);
-            assert!(draw(&keyboard).focus_visible);
+            assert!(draw(&keyboard).0.focus_visible);
         }
+    }
+}
+
+#[test]
+fn quick_toggle_disclosure_has_local_feedback_and_a_separate_click() {
+    use optics_ui::{MouseButton, Ui};
+    let hud = DialColors::dark();
+    let mut ui = Ui::headless().unwrap();
+    tessera_design::icons::install(&mut ui).unwrap();
+    ui.set_reduced_motion(true);
+    let mut draw = |input: &Input| {
+        let actions = ui.frame(input, |f| {
+            f.set_theme(themes::hud(&hud));
+            render_expandable_quick_toggle_tile(
+                f,
+                "test-wifi",
+                "Wi-Fi",
+                "Studio",
+                tessera_design::icons::Glyph::Wifi.id(),
+                true,
+                (180., TILE_H),
+                hud,
+                tessera_design::Design::default().typography,
+            )
+        });
+        let brightness = tile_brightness(&mut ui);
+        // Compare the gap after the label with the fill just above the chevron.
+        (
+            actions,
+            brightness(138, 17),
+            brightness(156, 17),
+            brightness(156, 13),
+        )
+    };
+    let mut input = Input::new((200., 120.), 0.016);
+    input.set_cursor(190., 100.);
+    draw(&input);
+    let (_, rest, _, _) = draw(&input);
+    // The last click is inside the hit target but above the circular tint.
+    for (x, y, expected) in [
+        (70., 29., (true, false)),
+        (156., 29., (false, true)),
+        (156., 13., (false, true)),
+    ] {
+        let mut input = Input::new((200., 120.), 0.016);
+        input.set_cursor(x, y);
+        let (_, body, arrow, edge) = draw(&input);
+        assert_eq!(body, edge);
+        if expected.0 {
+            assert!(body > rest);
+            assert_eq!(body, arrow);
+        } else {
+            assert_eq!(body, rest);
+            assert!(arrow > body, "body={body}, arrow={arrow}");
+        }
+        input.set_mouse_down(MouseButton::Left, true);
+        input.set_mouse_pressed(MouseButton::Left, true);
+        let (_, pressed_body, pressed_arrow, _) = draw(&input);
+        if expected.1 {
+            assert_eq!(pressed_body, rest);
+            assert!(pressed_arrow > arrow);
+        }
+        input.set_mouse_down(MouseButton::Left, false);
+        input.set_mouse_pressed(MouseButton::Left, false);
+        input.set_mouse_released(MouseButton::Left, true);
+        assert_eq!(draw(&input).0, expected);
     }
 }
 

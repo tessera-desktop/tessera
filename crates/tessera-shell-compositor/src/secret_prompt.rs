@@ -297,14 +297,7 @@ impl Chrome for SecretPrompt {
             "tessera-secret-prompt-field",
             &materials::chrome_place(
                 layout.field,
-                LayoutOpts {
-                    bg: design.colors.card_surface,
-                    border: design.colors.application_border,
-                    border_width: design.strokes.hairline,
-                    corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
-                    padding: optics_ui::Insets::ZERO,
-                    ..materials::surface_layout()
-                },
+                materials::surface(&design, tessera_design::SurfaceRole::Tile),
             ),
             |frame| {
                 frame

@@ -100,32 +100,6 @@ fn decode_png_cursor(
     })
 }
 
-/// Cursor theme search roots, in XDG priority order.
-fn search_roots() -> Vec<PathBuf> {
-    if let Some(path) = std::env::var_os("XCURSOR_PATH") {
-        let roots = std::env::split_paths(&path).collect::<Vec<_>>();
-        if !roots.is_empty() {
-            return roots;
-        }
-    }
-
-    let mut roots = Vec::new();
-    if let Some(home) = std::env::var_os("HOME") {
-        roots.push(PathBuf::from(&home).join(".icons"));
-        let data_home = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(&home).join(".local/share"));
-        roots.push(data_home.join("icons"));
-    }
-    let data_dirs = std::env::var("XDG_DATA_DIRS")
-        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
-    for dir in data_dirs.split(':').filter(|d| !d.is_empty()) {
-        roots.push(PathBuf::from(dir).join("icons"));
-    }
-    roots.push(PathBuf::from("/usr/share/pixmaps"));
-    roots
-}
-
 /// Read a theme's `Inherits=` list from its `index.theme`, if present.
 fn theme_inherits(theme_dir: &Path) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(theme_dir.join("index.theme")) else {
@@ -197,7 +171,7 @@ impl CursorTheme {
         let mut chain = Vec::new();
         let mut queue = std::collections::VecDeque::from([name.to_owned()]);
         let mut seen = std::collections::HashSet::new();
-        let roots = std::cell::LazyCell::new(search_roots);
+        let roots = std::cell::LazyCell::new(tessera_launch_services::icons::cursor_search_bases);
         while let Some(theme) = queue.pop_front() {
             if !seen.insert(theme.clone()) {
                 continue;

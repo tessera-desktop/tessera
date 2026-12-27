@@ -319,7 +319,7 @@ static const struct wl_registry_listener registry_listener = {
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: popup_probe menu|tooltip|fullscreen [X Y]\n");
+        fprintf(stderr, "usage: popup_probe menu|tooltip|fullscreen|placement [X Y]\n");
         return 2;
     }
     mode = argv[1];
@@ -344,6 +344,12 @@ int main(int argc, char **argv) {
     tl_toplevel = xdg_surface_get_toplevel(tl_xdg);
     xdg_toplevel_add_listener(tl_toplevel, &tl_listener, NULL);
     xdg_toplevel_set_title(tl_toplevel, "popup-probe");
+    if (strcmp(mode, "placement") == 0 && argc == 4) {
+        alarm(15);
+        tl_w = atoi(argv[2]);
+        tl_h = atoi(argv[3]);
+        xdg_toplevel_set_app_id(tl_toplevel, "test.placement");
+    }
     wl_surface_commit(tl_surface);
     wl_display_flush(g_display);
 

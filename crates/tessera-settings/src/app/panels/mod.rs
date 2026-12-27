@@ -1,6 +1,7 @@
 //! Native previews occupy normal layout nodes. Use the same geometry for
 //! painting and hit testing, and keep the compositor menu above every panel.
 mod chooser;
+mod desktop;
 mod dock;
 mod images;
 mod wallpaper;
@@ -8,6 +9,7 @@ mod zones;
 
 use super::illustration::{canvas_slot, visible_regions};
 use crate::{SettingsHost, kit::Panel};
+pub use desktop::paint_appearance_sample;
 pub(super) use images::Loader;
 use optics_gfx::{CanvasCommands, Image, ImageDrawOpts, rgba};
 use optics_ui::{Input, Rect, Snapshot, Ui};
@@ -16,12 +18,12 @@ use optics_ui::{Input, Rect, Snapshot, Ui};
 pub(super) struct Panels {
     pub(super) wallpaper: Option<Image>,
     portrait: Option<Image>,
-    portrait_is_default: bool,
-    portrait_palette: Option<tessera_avatar::persona::DefaultPortraitPalette>,
+    draft: Option<(std::sync::Arc<tessera_image::RgbaImage>, Image)>,
     wallpaper_preview: Option<wallpaper::WallpaperPreview>,
     loaded: bool,
     zones: zones::Editor,
     dock: dock::Demo,
+    desktop: desktop::Desktop,
 }
 
 impl Panels {
@@ -32,13 +34,23 @@ impl Panels {
         wake: &tessera_wl_client::WakeSignal,
         i18n: &tessera_i18n::Localizer,
     ) -> bool {
-        if matches!(host.panel, Some((_, Panel::Wallpaper { .. }))) {
+        if let Some((
+            _,
+            Panel::Desktop {
+                preferences,
+                on_battery,
+                ..
+            },
+        )) = &host.panel
+        {
+            self.desktop.step(host, preferences, *on_battery, wake);
             let preview = self
                 .wallpaper_preview
                 .get_or_insert_with(|| wallpaper::WallpaperPreview::new(wake.clone()));
             preview.step(device, host, i18n)
         } else if let Some(mut preview) = self.wallpaper_preview.take() {
             preview.clear(device, host);
+            self.desktop = Default::default();
             false
         } else {
             false
@@ -56,9 +68,11 @@ impl Panels {
         device: &optics_gfx::Device,
         host: &mut SettingsHost,
     ) -> bool {
+        let ready = self.desktop.receive(device);
         self.wallpaper_preview
             .as_mut()
             .is_some_and(|preview| preview.receive(device, host))
+            || ready
     }
 
     pub(super) fn prepare_wallpaper_frame(
@@ -69,10 +83,26 @@ impl Panels {
         surface_format: optics_gfx::Format,
         host: &SettingsHost,
     ) {
-        if matches!(host.panel, Some((_, Panel::Wallpaper { .. })))
+        if let Some((
+            _,
+            Panel::Desktop {
+                preferences,
+                on_battery,
+                draft,
+                ..
+            },
+        )) = &host.panel
             && let Some(preview) = self.wallpaper_preview.as_mut()
         {
-            preview.prepare_frame(device, canvas, frame, surface_format, host.reduced_motion());
+            preview.prepare_frame(
+                device,
+                canvas,
+                frame,
+                surface_format,
+                preferences.reduced_motion,
+                (*on_battery || host.snapshot().is_some_and(|s| s.power.power_saver))
+                    && draft.pause_on_battery,
+            );
         }
     }
     pub(super) fn route_zones(&mut self, host: &mut SettingsHost, input: &Input) -> bool {
@@ -124,9 +154,10 @@ impl Panels {
                 host.reduced_motion(),
             );
         }
-        if matches!(panel, Panel::Wallpaper { .. })
+        if let Panel::Desktop { preferences, .. } = panel
             && let Some(preview) = self.wallpaper_preview.as_ref()
         {
+            animate |= self.desktop.advance(input.dt(), preferences.reduced_motion);
             animate |= preview.needs_immediate_frame();
         }
         for region in visible_regions(slot, menu) {
@@ -156,7 +187,7 @@ impl Panels {
                     self.wallpaper.as_ref(),
                 ),
                 Panel::Dock { style, .. } => self.dock.paint(c, r, *style, self.wallpaper.as_ref()),
-                Panel::Wallpaper { .. } => {
+                Panel::Desktop { .. } => {
                     let target = self
                         .wallpaper_preview
                         .as_ref()
@@ -171,36 +202,30 @@ impl Panels {
                         },
                         target,
                     );
+                    self.desktop.paint(c, r);
                 }
-                Panel::Portrait(_) => {
+                Panel::Portrait(_, crop) => {
                     let d = r.h.min(r.w);
                     let x = (r.w - d) * 0.5;
-                    if let Some(p) = &self.portrait {
+                    if let Some((_, texture)) = &self.draft {
+                        let (w, h) = texture.size();
+                        let (left, top, side) = crop.square(w, h);
+                        c.draw_image_with(
+                            texture,
+                            (x, 0., d, d),
+                            &ImageDrawOpts {
+                                src: Some((
+                                    left as f32 / w as f32,
+                                    top as f32 / h as f32,
+                                    side as f32 / w as f32,
+                                    side as f32 / h as f32,
+                                )),
+                                radii: (d * 0.5).into(),
+                                ..Default::default()
+                            },
+                        );
+                    } else if let Some(p) = &self.portrait {
                         c.draw_image(p, x, 0., d, d);
-                    } else {
-                        let style = host
-                            .design()
-                            .avatars
-                            .for_role(tessera_design::AvatarRole::PersonaHeader);
-                        c.fill_rrect(x, 0., d, d, d / 2., 0., style.fallback_surface.raw());
-                        c.fill_rrect(
-                            x + d * 0.33,
-                            d * 0.18,
-                            d * 0.34,
-                            d * 0.34,
-                            d * 0.17,
-                            0.,
-                            style.fallback_foreground.raw(),
-                        );
-                        c.fill_rrect(
-                            x + d * 0.2,
-                            d * 0.57,
-                            d * 0.6,
-                            d * 0.27,
-                            d * 0.135,
-                            0.,
-                            style.fallback_foreground.raw(),
-                        );
                     }
                 }
             }
@@ -298,7 +323,7 @@ mod tests {
                     ));
                 }
                 Panel::Dock { replay, .. } => assert!(replay),
-                Panel::Portrait(Some(crate::kit::PortraitChange::Photo(None))) => {
+                Panel::Portrait(Some(crate::kit::PortraitChange::Choose), _) => {
                     assert_eq!(page, "users")
                 }
                 _ => panic!("unexpected preview action"),

@@ -2624,3 +2624,31 @@ fn archived_cast_tables_survive_unrelated_edits_without_enabling_casting() {
     assert!(Config::parse("schema_version = 2\n[casts]\n").is_err());
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn size_memory_is_typed_and_independent_of_position_memory() {
+    use tessera_desktop::window_rule::SizeMemory;
+    let base = Config::parse("schema_version = 2").unwrap();
+    assert_eq!(base.layout.remember_window_sizes, SizeMemory::UserResized);
+    for (name, policy) in [
+        ("never", SizeMemory::Never),
+        ("user-resized", SizeMemory::UserResized),
+        ("always", SizeMemory::Always),
+    ] {
+        let text = format!(
+            r#"schema_version = 2
+[layout]
+remember_window_positions = false
+remember_window_sizes = "{name}"
+[[window_rule]]
+app_id = "viewer"
+remember_size = "{name}"
+"#
+        );
+        let cfg = Config::parse(&text).unwrap();
+        assert!(!cfg.layout.remember_window_positions);
+        assert_eq!(cfg.layout.remember_window_sizes, policy);
+        assert_eq!(cfg.window_rules[0].remember_size, Some(policy));
+        assert!(Config::parse(&text.replacen(name, "invalid", 1)).is_err());
+    }
+}

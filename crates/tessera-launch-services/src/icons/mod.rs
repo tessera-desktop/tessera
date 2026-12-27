@@ -12,7 +12,7 @@ mod icon;
 mod xdg;
 
 pub use icon::{ICON_EXTENSIONS, resolve_icon, resolve_icon_scaled};
-pub use xdg::{icon_search_bases, xdg_data_dirs};
+pub use xdg::{cursor_search_bases, icon_search_bases, xdg_data_dirs};
 
 /// Default requested icon size. Large enough for a 72 logical-pixel launcher
 /// icon on HiDPI outputs without visibly upscaling a 48-pixel source.

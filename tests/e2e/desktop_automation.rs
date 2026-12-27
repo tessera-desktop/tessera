@@ -460,6 +460,13 @@ fn nested_show_desktop_hot_corner_clears_and_restores_windows() {
             persistent: false,
         })
         .unwrap();
+    // The solid startup clear can remain unchanged for several captures
+    // while the built-in wallpaper decodes. Require image content in the
+    // interior of each output before recording its empty-desktop pixels.
+    let wallpaper_visible = |img: &tessera_image::RgbaImage, x: i32, y: i32, w: i32, h: i32| {
+        let sample = |i: i32| img.get_pixel((x + w * i / 8) as u32, (y + h / 2) as u32);
+        (2..8).any(|i| sample(i) != sample(1))
+    };
     // Wait out the host's opening animation before taking the reference.
     let region = (x + 8, y + 8, x + w - 8, y + 360);
     let mut previous = host.capture_output_image().unwrap();
@@ -469,7 +476,9 @@ fn nested_show_desktop_hot_corner_clears_and_restores_windows() {
             let img = d.capture_output_image()?;
             // Under load, consecutive captures may observe the same opening
             // animation frame. Check every reference pixel over several refreshes.
-            if count_diff_pixels(d, &previous, &img, region, 1) != 0 {
+            if !wallpaper_visible(&img, x, y, w, h)
+                || count_diff_pixels(d, &previous, &img, region, 1) != 0
+            {
                 unchanged_since = std::time::Instant::now();
             }
             previous = img;
@@ -478,7 +487,12 @@ fn nested_show_desktop_hot_corner_clears_and_restores_windows() {
         .unwrap();
     // Virtual output creation can precede the first wallpaper frame.
     // Take both references after the desktop has settled.
-    let secondary_empty = desktop.capture_connector_frame(secondary).unwrap();
+    let secondary_empty = desktop
+        .wait_for(timeout, "extended output wallpaper", |d| {
+            let img = d.capture_connector_frame(secondary)?;
+            Ok(wallpaper_visible(&img, 0, 0, 800, 600).then_some(img))
+        })
+        .unwrap();
     let mut apps = Vec::new();
     let mut windows = Vec::new();
     for left in [100, w - 420, w + 100] {

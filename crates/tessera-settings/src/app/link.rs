@@ -11,7 +11,7 @@
 //!   reach the open window.
 //!
 //! Both reconnect with a bounded backoff. Outcomes reach the UI through a
-//! calloop channel, which wakes the event loop.
+//! wake channel, which wakes the event loop.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use tessera_desktop::settings::{SettingsAction, SettingsSnapshot};
 use tessera_ipc::{Client, is_transport_failure};
 use tessera_protocol::{ConnectionCapabilities, Event};
-use tessera_wl_client::WakeSender as LoopSender;
+use tessera_wl_client::WakeSender;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -64,7 +64,7 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn spawn(socket: PathBuf, events: LoopSender<LinkEvent>) -> io::Result<Link> {
+    pub fn spawn(socket: PathBuf, events: WakeSender<LinkEvent>) -> io::Result<Link> {
         let (requests, inbox) = mpsc::sync_channel(LINK_REQUEST_QUEUE_CAPACITY);
         let command_socket = socket.clone();
         thread::Builder::new()
@@ -147,7 +147,7 @@ fn is_privilege_refusal(error: &io::Error) -> bool {
         || error.to_string().contains("not available to this process")
 }
 
-fn command_loop(socket: &Path, inbox: &mpsc::Receiver<Request>, events: &LoopSender<LinkEvent>) {
+fn command_loop(socket: &Path, inbox: &mpsc::Receiver<Request>, events: &WakeSender<LinkEvent>) {
     let mut backoff = Backoff::new();
     loop {
         let mut read_only: Option<String> = None;
@@ -203,7 +203,7 @@ fn serve(
     client: &mut Client,
     read_only: Option<&str>,
     inbox: &mpsc::Receiver<Request>,
-    events: &LoopSender<LinkEvent>,
+    events: &WakeSender<LinkEvent>,
 ) -> Served {
     let mut renew_at = lease_deadline(client);
     loop {
@@ -272,7 +272,7 @@ fn serve(
     }
 }
 
-fn refresh(client: &mut Client, events: &LoopSender<LinkEvent>) -> io::Result<()> {
+fn refresh(client: &mut Client, events: &WakeSender<LinkEvent>) -> io::Result<()> {
     let snapshot = client.settings()?;
     let _ = events.send(LinkEvent::Snapshot(snapshot));
     Ok(())

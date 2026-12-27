@@ -4,7 +4,17 @@ use super::*;
 impl App {
     pub(super) fn clipboard_event(&mut self, event: clipboard::HostEvent) {
         match event {
-            clipboard::HostEvent::Paste => self.paste_from_clipboard(),
+            clipboard::HostEvent::Paste(id) if self.clipboard_host.current(id) => {
+                if let Err(error) = self.paste_from_clipboard(id) {
+                    log::debug!("settings: cannot paste: {error}");
+                    self.finish_paste("");
+                }
+            }
+            clipboard::HostEvent::ReadFinished(id, text) if self.clipboard_host.current(id) => {
+                self.finish_paste(text.as_deref().unwrap_or_default());
+            }
+            // A superseded read must never become a direct paste into a new editor.
+            clipboard::HostEvent::Paste(_) | clipboard::HostEvent::ReadFinished(..) => {}
             clipboard::HostEvent::Copy(text) => self.set_clipboard_text(text),
         }
     }
@@ -32,44 +42,28 @@ impl App {
         self.copy_text = Some(text);
     }
 
-    fn paste_from_clipboard(&mut self) {
-        let Some(offer_id) = self.selection_offer.as_ref() else {
-            log::debug!("settings: paste requested with no selection offer");
-            return;
-        };
-        let Some((offer, mimes)) = self.offers.get(offer_id) else {
-            log::debug!("settings: paste requested with no selection offer");
-            return;
-        };
+    fn paste_from_clipboard(&self, id: u64) -> std::io::Result<()> {
+        use std::os::fd::AsFd;
+        let (offer, mimes) = self
+            .selection_offer
+            .as_ref()
+            .and_then(|key| self.offers.get(key))
+            .ok_or_else(|| std::io::Error::other("no selection offer"))?;
         let mime = {
             let guard = mimes.lock().unwrap_or_else(|e| e.into_inner());
             clipboard::pick_text_mime(&guard)
-        };
-        let Some(mime) = mime else {
-            log::warn!("settings: the clipboard offers no text MIME type");
-            return;
-        };
-        log::debug!("settings: reading clipboard as {mime}");
-        match pipe_pair() {
-            Ok((read_fd, write_fd)) => {
-                use std::os::fd::AsFd;
-                offer.receive(mime, write_fd.as_fd());
-                clipboard::spawn_read(read_fd, self.clipboard_reads.clone());
-            }
-            Err(error) => log::warn!("settings: could not read the clipboard: {error}"),
         }
+        .ok_or_else(|| std::io::Error::other("no text MIME type"))?;
+        let (read_fd, write_fd) = pipe_pair()?;
+        offer.receive(mime, write_fd.as_fd());
+        self.clipboard_host.spawn_read(read_fd, id)
     }
 
-    pub(super) fn clipboard_read(&mut self, done: clipboard::ReadFinished) {
-        match done.0 {
-            Some(text) => {
-                log::debug!("settings: pasting {} clipboard bytes", text.len());
-                if let Some(surface) = &mut self.surface {
-                    surface.paste(&text);
-                    self.frames.immediate = true;
-                }
-            }
-            None => log::debug!("settings: clipboard read produced no text"),
+    fn finish_paste(&mut self, text: &str) {
+        if let Some(surface) = &mut self.surface {
+            // An empty delivery cancels Optics' outstanding request.
+            surface.paste(text);
+            self.frames.immediate |= !text.is_empty();
         }
     }
 }

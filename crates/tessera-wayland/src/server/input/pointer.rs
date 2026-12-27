@@ -1102,12 +1102,9 @@ impl Server {
     /// End an interactive move/resize, clearing the protocol resizing state
     /// and notifying the client once after the final geometry.
     pub(crate) fn finish_interactive(&mut self) {
-        let interactive = self.state.interactive;
-        if let Some(interactive_grab) = interactive {
-            let window_id = match interactive_grab {
-                tessera_desktop::window::Interactive::Move { window_id, .. } => window_id,
-                tessera_desktop::window::Interactive::Resize { window_id, .. } => window_id,
-            };
+        use tessera_desktop::window::Interactive;
+        if let Some(interactive_grab) = self.state.interactive {
+            let window_id = interactive_grab.window_id();
             let rec = self.find_surface_by_window_id(window_id);
             if !rec.is_null() {
                 unsafe {
@@ -1117,32 +1114,18 @@ impl Server {
                     // only make the client rebuild once more for a size it never
                     // displays.
                     (*rec).pending_configure_size = None;
-                    if matches!(
-                        interactive_grab,
-                        tessera_desktop::window::Interactive::Resize { .. }
-                    ) {
-                        (*rec).window.state.resizing = false;
-                        reconfigure_with_state(rec);
-                    } else if matches!(
-                        interactive_grab,
-                        tessera_desktop::window::Interactive::Move { .. }
-                    ) {
-                        self.rehome_window_to_containing_output(window_id);
-                    }
-                    if (*rec).window.parent.is_none()
-                        && let Some(app_id) = (*rec).window.app_id.as_deref()
-                        && !app_id.is_empty()
-                        && let Some(rect) = persistable_floating_rect(&*rec)
-                    {
-                        let ws_idx = self.state.workspace_number_for_window((*rec).window.id);
-
-                        self.state.persist_app_geometry(
-                            app_id,
-                            rect,
-                            ws_idx,
-                            Some((*rec).window.layout_role),
-                        );
-                    }
+                    let resize_from = match interactive_grab {
+                        Interactive::Resize { start_size, .. } => {
+                            (*rec).window.state.resizing = false;
+                            reconfigure_with_state(rec);
+                            Some(start_size)
+                        }
+                        Interactive::Move { .. } => {
+                            self.rehome_window_to_containing_output(window_id);
+                            None
+                        }
+                    };
+                    self.state.persist_app_geometry(&*rec, resize_from);
                 }
             }
         }

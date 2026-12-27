@@ -15,6 +15,6 @@ banner stack (`EchoToast`) for the Tessera shell
 ## Preview
 
 ```bash
-cargo run --locked -p tessera-shell-echo --example echo-preview
-cargo run --locked -p tessera-shell-echo --example echo-preview -- --count 3 --png /tmp/echo.png
+cargo run --example echo-preview
+cargo run --example echo-preview -- --count 3 --png /tmp/echo.png
 ```

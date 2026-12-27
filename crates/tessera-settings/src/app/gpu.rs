@@ -1,24 +1,21 @@
 //! gfx/optics-ui rendering for the Settings window's single surface.
 
-use std::ffi::CStr;
-use std::os::raw::c_void;
+use std::rc::Rc;
+
 use std::ptr;
 
-use ash::vk::{self, Handle};
 use optics_ui::{Input, Ui};
 use tessera_design::{CursorShape, Design, themes};
 use tessera_i18n::Localizer;
-use wayland_client::{Connection, Proxy, protocol::wl_surface};
+use tessera_wl_client::gpu::{Gpu, Swapchain, physical_size};
+use wayland_client::protocol::wl_surface;
 
 use super::clipboard;
 use crate::SettingsHost;
 
-const INSTANCE_EXTENSIONS: [&CStr; 2] = [c"VK_KHR_surface", c"VK_KHR_wayland_surface"];
-const DEVICE_EXTENSIONS: [&CStr; 1] = [c"VK_KHR_swapchain"];
-
 #[derive(Debug)]
 pub enum RenderError {
-    Vulkan,
+    Presentation(tessera_wl_client::gpu::Error),
     Gfx(optics_gfx::Error),
     Ui(optics_ui::Error),
 }
@@ -26,7 +23,7 @@ pub enum RenderError {
 impl std::fmt::Display for RenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Vulkan => f.write_str("Vulkan is unavailable"),
+            Self::Presentation(err) => write!(f, "{err}"),
             Self::Gfx(err) => write!(f, "{err}"),
             Self::Ui(err) => write!(f, "{err}"),
         }
@@ -38,8 +35,14 @@ impl std::error::Error for RenderError {
         match self {
             Self::Gfx(err) => Some(err),
             Self::Ui(err) => Some(err),
-            Self::Vulkan => None,
+            Self::Presentation(err) => Some(err),
         }
+    }
+}
+
+impl From<tessera_wl_client::gpu::Error> for RenderError {
+    fn from(err: tessera_wl_client::gpu::Error) -> Self {
+        Self::Presentation(err)
     }
 }
 
@@ -62,85 +65,25 @@ pub struct FrameOutcome {
     pub cursor: CursorShape,
 }
 
-pub struct Graphics {
-    pub(super) device: optics_gfx::Device,
-    ash: AshBridge,
-}
-
-impl Graphics {
-    pub fn new(connection: &Connection) -> Result<Self, RenderError> {
-        let device = optics_gfx::Device::new(true, &INSTANCE_EXTENSIONS, &DEVICE_EXTENSIONS, 2)?;
-        let ash = AshBridge::new(connection, &device)?;
-        Ok(Self { device, ash })
-    }
-
-    pub fn create_surface(
-        &self,
-        connection: &Connection,
+impl RenderSurface {
+    pub fn new(
+        gpu: &Rc<Gpu>,
         wl_surface: &wl_surface::WlSurface,
         logical_size: (u32, u32),
         scale: f32,
-        clipboard_user: *mut c_void,
+        clipboard: &Rc<clipboard::Host>,
     ) -> Result<RenderSurface, RenderError> {
-        let physical = physical_size(logical_size, scale);
-        let vk_surface = self.ash.create_surface(connection, wl_surface)?;
-        // SAFETY: `vk_surface` was created on this device's instance and lives
-        // until `destroy_surface`, which drops the gfx surface first.
-        let surface = match unsafe {
-            optics_gfx::Surface::from_vk(
-                &self.device,
-                vk_surface.as_raw() as usize as *mut c_void,
-                physical.0,
-                physical.1,
-                true,
-            )
-        } {
-            Ok(surface) => surface,
-            Err(error) => {
-                self.ash.destroy_surface(vk_surface);
-                return Err(error.into());
-            }
-        };
-        let canvas = optics_gfx::Canvas::new(&surface)?;
-        // SAFETY: the device outlives the Ui; both are owned by `Graphics`'
-        // caller in drop order (surface before graphics). The clipboard
-        // pointer is the boxed `clipboard::Host` owned by `App`; it outlives
-        // this surface and is stable across resizes.
-        let mut raw = ptr::null_mut();
-        let desc = optics_ui::sys::optics_ui_desc {
-            size: std::mem::size_of::<optics_ui::sys::optics_ui_desc>() as u32,
-            device: self
-                .device
-                .as_raw()
-                .cast::<optics_ui::sys::optics_gfx_device>(),
-            theme: optics_ui::Theme::dark().raw(),
-            clipboard: optics_ui::sys::optics_ui_clipboard {
-                request_text: Some(clipboard::request_text),
-                set_text: Some(clipboard::set_text),
-                user: clipboard_user,
-            },
-            ..unsafe { std::mem::zeroed() }
-        };
-        let result = unsafe { optics_ui::sys::optics_ui_create(&desc, &mut raw) };
-        if result != optics_ui::sys::optics_gfx_result::OPTICS_GFX_OK || raw.is_null() {
-            return Err(RenderError::Ui(optics_ui::Error::Create(
-                optics_ui::GfxDiagnostic::for_test(result),
-            )));
-        }
-        let owned_ui = OwnedUi(raw);
-        let mut ui = unsafe { Ui::borrow_raw(raw) };
+        let target = gpu.swapchain(wl_surface, physical_size(logical_size, scale))?;
+        let mut context = Context::new(Some(gpu.device()), scale, clipboard)?;
+        let ui = &mut context.ui;
         ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
         // Glyphs are host-registered per context since Optics v0.0.88.
-        if let Err(error) = tessera_design::icons::install(&mut ui) {
+        if let Err(error) = tessera_design::icons::install(ui) {
             log::error!("settings: glyphs unavailable: {error}");
         }
-        ui.set_scale(scale);
         Ok(RenderSurface {
-            surface,
-            canvas,
-            ui,
-            _ui: owned_ui,
-            vk_surface,
+            target,
+            context,
             logical_size,
             scale,
             design: None,
@@ -148,36 +91,64 @@ impl Graphics {
             panels: Default::default(),
         })
     }
+}
 
-    pub fn destroy_surface(&self, surface: RenderSurface) {
-        if let Err(error) = self.device.wait_idle() {
-            log::error!("GPU wait failed during surface teardown: {error}");
+// The Rust constructor has no clipboard parameter. Keep the borrowed
+// view and its C owner together, in drop order.
+struct Context {
+    ui: Ui,
+    _owner: OwnedUi,
+}
+
+impl Context {
+    fn new(
+        device: Option<&optics_gfx::Device>,
+        scale: f32,
+        clipboard: &Rc<clipboard::Host>,
+    ) -> Result<Self, optics_ui::Error> {
+        // Use the engine default until the first frame installs the application theme.
+        let desc = optics_ui::sys::optics_ui_desc {
+            device: device.map_or(ptr::null_mut(), |d| d.as_raw().cast()),
+            scale,
+            clipboard: clipboard.descriptor(),
+            ..Default::default()
+        };
+        let mut raw = ptr::null_mut();
+        // SAFETY: Optics copies the descriptor and retains the device. The
+        // context holds the clipboard callback data through release.
+        let result = unsafe { optics_ui::sys::optics_ui_create(&desc, &mut raw) };
+        if result != optics_ui::sys::optics_gfx_result::OPTICS_GFX_OK || raw.is_null() {
+            return Err(optics_ui::Error::Create(
+                optics_ui::GfxDiagnostic::for_test(result),
+            ));
         }
-        let vk_surface = surface.vk_surface;
-        drop(surface);
-        self.ash.destroy_surface(vk_surface);
+        let owner = OwnedUi {
+            raw,
+            _clipboard: Rc::clone(clipboard),
+        };
+        // SAFETY: owner outlives this unique borrowed view.
+        let ui = unsafe { Ui::borrow_raw(raw) };
+        Ok(Self { ui, _owner: owner })
     }
 }
 
-/// Owns a raw Optics UI context created with the host clipboard descriptor.
-/// [`Ui::borrow_raw`] does not release a borrowed context, so this guard is
-/// the single owner and drops after `ui` in declaration order.
-struct OwnedUi(*mut optics_ui::sys::optics_ui);
+struct OwnedUi {
+    raw: *mut optics_ui::sys::optics_ui,
+    _clipboard: Rc<clipboard::Host>,
+}
 
 impl Drop for OwnedUi {
     fn drop(&mut self) {
         // SAFETY: `optics_ui_create` returned this context and this guard has not
         // released it; the borrowed `Ui` is dropped first.
-        unsafe { optics_ui::sys::optics_ui_release(self.0) };
+        unsafe { optics_ui::sys::optics_ui_release(self.raw) };
     }
 }
 
 pub struct RenderSurface {
-    surface: optics_gfx::Surface,
-    canvas: optics_gfx::Canvas,
-    ui: Ui,
-    _ui: OwnedUi,
-    vk_surface: vk::SurfaceKHR,
+    target: Swapchain,
+    context: Context,
+
     logical_size: (u32, u32),
     scale: f32,
     /// The design the optics-ui base theme was last set from.
@@ -187,6 +158,17 @@ pub struct RenderSurface {
 }
 
 impl RenderSurface {
+    pub(super) fn install_samples(
+        &mut self,
+        host: &mut SettingsHost,
+        samples: super::appearance::Samples,
+    ) {
+        host.font_samples = samples
+            .into_iter()
+            .filter_map(|(name, icon)| Some((name, self.context.ui.register_icon(&icon)?)))
+            .collect();
+    }
+
     fn cursor(&self, input: &Input) -> CursorShape {
         // The device illustration is a separate canvas pass with its own hit test.
         if self.preview.dragging() {
@@ -194,7 +176,7 @@ impl RenderSurface {
         } else if self.preview.hit(input.cursor()) {
             CursorShape::Grab
         } else {
-            self.ui.cursor_hint().into()
+            self.context.ui.cursor_hint().into()
         }
     }
 
@@ -204,19 +186,16 @@ impl RenderSurface {
 
     pub fn resize(&mut self, logical_size: (u32, u32), scale: f32) -> Result<(), RenderError> {
         let physical = physical_size(logical_size, scale);
-        if self.surface.size() != physical {
-            self.surface.resize(physical.0, physical.1)?;
-        }
+        self.target.resize(physical)?;
         self.logical_size = logical_size;
         self.scale = scale;
-        self.ui.set_scale(scale);
+        self.context.ui.set_scale(scale);
         Ok(())
     }
 
-    /// Deliver clipboard text to the focused optics-ui text widget. The payload is
-    /// consumed by the next frame's build.
+    /// Complete the pending paste. Optics checks the original editor on the next frame.
     pub fn paste(&mut self, text: &str) {
-        self.ui.paste(text);
+        self.context.ui.paste(text);
     }
 
     pub(super) fn receive_wallpaper(
@@ -227,26 +206,8 @@ impl RenderSurface {
         self.panels.receive_wallpaper(device, host)
     }
 
-    pub fn render(
-        &mut self,
-        device: &optics_gfx::Device,
-        host: &mut SettingsHost,
-        i18n: &Localizer,
-        input: &mut Input,
-    ) -> Result<FrameOutcome, RenderError> {
-        self.render_if_needed(
-            device,
-            host,
-            i18n,
-            input,
-            true,
-            &mut super::frame::Trace::default(),
-            || {},
-        )
-    }
-
     pub(super) fn caret_live(&self) -> bool {
-        self.ui.caret_clock_live()
+        self.context.ui.caret_clock_live()
     }
 
     pub(super) fn render_if_needed(
@@ -261,11 +222,11 @@ impl RenderSurface {
     ) -> Result<FrameOutcome, RenderError> {
         let design = *host.design();
         if self.design != Some(design) {
-            self.ui.set_theme(themes::application_base(&design));
+            self.context.ui.set_theme(themes::application_base(&design));
             self.design = Some(design);
         }
-        self.ui.set_text_scale(host.text_scale());
-        tessera_design::interaction::configure_motion(&mut self.ui, host.reduced_motion());
+        self.context.ui.set_text_scale(host.text_scale());
+        tessera_design::interaction::configure_motion(&mut self.context.ui, host.reduced_motion());
 
         let size = (self.logical_size.0 as f32, self.logical_size.1 as f32);
         // The device is a separate canvas pass, outside Optics' damage tree.
@@ -276,8 +237,8 @@ impl RenderSurface {
         // Finish this frame with the original canvas and schedule the new
         // palette even when the pointer stops moving or motion is reduced.
         let background = host.background();
-        self.ui.frame(input, |f| host.render(f, size, i18n));
-        let preview_changed = *host.design() != design;
+        self.context.ui.frame(input, |f| host.render(f, size, i18n));
+        let preview_changed = host.redraw || *host.design() != design;
 
         trace.built = trace.mark();
         if !force
@@ -285,7 +246,7 @@ impl RenderSurface {
             && !self.preview.dragging()
             && !self.panels.zones_dragging()
             && !gesture
-            && self.ui.stats().damage_rects == 0
+            && self.context.ui.stats().damage_rects == 0
         {
             return Ok(FrameOutcome {
                 animating: false,
@@ -295,120 +256,87 @@ impl RenderSurface {
 
         // Only request a compositor callback for a frame we will commit.
         before_present();
-        let mut frame = self.surface.begin_frame()?;
+        let (surface, canvas) = self.target.parts();
+        let mut frame = surface.begin_frame()?;
         trace.acquired = trace.mark();
-        self.panels.prepare_wallpaper_frame(
-            device,
-            &mut self.canvas,
-            &mut frame,
-            self.surface.format(),
-            host,
-        );
-        let session = self.canvas.begin_session(
+        self.panels
+            .prepare_wallpaper_frame(device, canvas, &mut frame, surface.format(), host);
+        let session = canvas.begin_session(
             &mut frame,
             optics_gfx::CanvasPassOptions {
                 clear: Some(background.with_alpha(255).raw()),
                 ..Default::default()
             },
         )?;
-        let snapshot = self.ui.snapshot()?;
+        let snapshot = self.context.ui.snapshot()?;
         // SAFETY: the canvas session is live until `end` below.
         unsafe {
             snapshot.submit(session.as_raw().cast::<optics_ui::sys::optics_gfx_canvas>())?;
         }
         let animating = self
             .preview
-            .render(&mut self.ui, &snapshot, host, input, &session, self.scale)
+            .render(
+                &mut self.context.ui,
+                &snapshot,
+                host,
+                input,
+                &session,
+                self.scale,
+            )
             .unwrap_or_else(|error| {
                 // A scratch path failure must not close the Settings window.
                 log::warn!("settings: device illustration unavailable: {error}");
                 false
             });
-        let panel_active =
-            self.panels
-                .paint(&mut self.ui, &snapshot, host, input, &session, self.scale);
+        let panel_active = self.panels.paint(
+            &mut self.context.ui,
+            &snapshot,
+            host,
+            input,
+            &session,
+            self.scale,
+        );
         session.end()?;
         trace.recorded = trace.mark();
         let submitted = frame.submit()?;
         trace.submitted = trace.mark();
         submitted.present()?;
-        self.ui.activate(&snapshot)?;
+        self.context.ui.activate(&snapshot)?;
         Ok(FrameOutcome {
-            animating: preview_changed || animating || panel_active || self.ui.anim_pending(),
+            animating: preview_changed
+                || animating
+                || panel_active
+                || self.context.ui.anim_pending(),
             cursor: self.cursor(input),
         })
     }
 }
 
-/// Buffer extent for a logical size at a (possibly fractional) scale.
-fn physical_size(logical_size: (u32, u32), scale: f32) -> (u32, u32) {
-    let scale = scale.max(0.01);
-    (
-        (logical_size.0.max(1) as f32 * scale).round().max(1.0) as u32,
-        (logical_size.1.max(1) as f32 * scale).round().max(1.0) as u32,
-    )
-}
-
-struct AshBridge {
-    _entry: ash::Entry,
-    _instance: ash::Instance,
-    wayland: ash::khr::wayland_surface::Instance,
-    surface: ash::khr::surface::Instance,
-}
-
-impl AshBridge {
-    fn new(connection: &Connection, device: &optics_gfx::Device) -> Result<Self, RenderError> {
-        // SAFETY: loading the system Vulkan loader has no preconditions.
-        let entry = unsafe { ash::Entry::load() }.map_err(|_| RenderError::Vulkan)?;
-        // SAFETY: gfx created this instance and keeps it alive with the device.
-        let instance = unsafe {
-            ash::Instance::load(
-                entry.static_fn(),
-                vk::Instance::from_raw(device.vk_instance() as usize as u64),
-            )
-        };
-        let wayland = ash::khr::wayland_surface::Instance::new(&entry, &instance);
-        let surface = ash::khr::surface::Instance::new(&entry, &instance);
-        if connection.backend().display_ptr().is_null() {
-            return Err(RenderError::Vulkan);
-        }
-        Ok(Self {
-            _entry: entry,
-            _instance: instance,
-            wayland,
-            surface,
-        })
-    }
-
-    fn create_surface(
-        &self,
-        connection: &Connection,
-        surface: &wl_surface::WlSurface,
-    ) -> Result<vk::SurfaceKHR, RenderError> {
-        let display = connection.backend().display_ptr();
-        let proxy = surface.id().as_ptr();
-        if display.is_null() || proxy.is_null() {
-            return Err(RenderError::Vulkan);
-        }
-        let info = vk::WaylandSurfaceCreateInfoKHR::default()
-            .display(display.cast())
-            .surface(proxy.cast());
-        // SAFETY: display and surface are live proxies of this connection.
-        unsafe { self.wayland.create_wayland_surface(&info, None) }.map_err(|_| RenderError::Vulkan)
-    }
-
-    fn destroy_surface(&self, surface: vk::SurfaceKHR) {
-        // SAFETY: callers destroy the gfx surface built on it first.
-        unsafe {
-            self.surface.destroy_surface(surface, None);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Input, Localizer, SettingsHost, Ui, physical_size};
+    use super::{Input, Localizer, SettingsHost, Ui};
     use tessera_desktop::settings::SettingsSnapshot;
+
+    #[test]
+    fn optics_retains_clipboard_callbacks_until_context_release() {
+        use super::{Context, clipboard};
+        let wake = tessera_wl_client::WakeSignal::new().unwrap();
+        let (tx, rx) = tessera_wl_client::wake_channel(wake);
+        let host = clipboard::Host::new(tx);
+        let weak = std::rc::Rc::downgrade(&host);
+        let mut context = Context::new(None, 1.25, &host).unwrap();
+        drop(host);
+        context.ui.request_paste();
+        assert_eq!(rx.try_recv().unwrap(), clipboard::HostEvent::Paste(1));
+        context.ui.paste("");
+        context.ui.copy("你好");
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            clipboard::HostEvent::Copy("你好".into())
+        );
+        drop(context);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn motion_over_an_unchanged_page_can_skip_presentation_then_resume() {
@@ -482,12 +410,5 @@ mod tests {
             flips >= 2 && skipped > 0,
             "flips={flips}, skipped={skipped}"
         );
-    }
-
-    #[test]
-    fn fractional_scales_round_to_whole_device_pixels() {
-        assert_eq!(physical_size((960, 640), 1.25), (1200, 800));
-        assert_eq!(physical_size((101, 33), 1.5), (152, 50));
-        assert_eq!(physical_size((0, 0), 2.0), (2, 2));
     }
 }

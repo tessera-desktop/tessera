@@ -1,11 +1,9 @@
 //! Persistent desktop feedback. Device routing stays in Dial.
 use crate::kit::{ControlState, SliderSpec};
 use crate::module::{
-    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
-    SettingsModule,
+    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
 use optics_ui::Frame;
-use tessera_design::icons::Glyph;
 use tessera_desktop::settings::{SettingsAction, SettingsSnapshot, SoundConfig, SoundTheme};
 use tessera_i18n::Message;
 
@@ -18,8 +16,7 @@ impl SettingsModule for SoundModule {
             id: ModuleId::new("sound"),
             title: Message::Sound,
             summary: Message::SoundDescription,
-            icon: Glyph::Volume2.id(),
-            tint: PageTint::Teal,
+            icon: tessera_design::icons::Glyph::Volume2,
             category: ModuleCategory::Personalization,
             keywords: &[
                 "audio",
@@ -104,6 +101,9 @@ impl SettingsModule for SoundModule {
                         &mut s.workspaces,
                     ),
                 ] {
+                    if label == Message::SoundBattery && !kit.power.has_battery {
+                        continue;
+                    }
                     g.switch(id, i.text(label), None, flag, s.enabled);
                 }
             },

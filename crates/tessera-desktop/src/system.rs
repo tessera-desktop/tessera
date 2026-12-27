@@ -334,6 +334,8 @@ impl BatteryStatus {
 #[serde(default)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PowerState {
+    /// A present system battery, independent of charge telemetry and AC state.
+    pub has_battery: bool,
     /// A battery is present and no mains or USB power supply is online. A
     /// machine with no battery, or whose supplies cannot be read, is on mains.
     pub on_battery: bool,

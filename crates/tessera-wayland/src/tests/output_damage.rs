@@ -830,18 +830,19 @@ fn test_persist_app_geometry_saves_state() {
         size: tessera_primitives::Size { w: 900, h: 600 },
     };
 
-    state.persist_app_geometry(
-        app_id,
-        rect,
-        Some(2),
-        Some(tessera_desktop::layout::LayoutRole::Floating),
-    );
+    state.window_state_store = Default::default();
+    let mut rec = SurfaceRec::new(std::ptr::null_mut());
+    rec.window.app_id = Some(app_id.to_owned());
+    rec.position = rect.origin;
+    rec.window.size = rect.size;
+    let workspace = state.workspaces.current_workspace(state.output).unwrap();
+    state.workspaces.place_toplevel(workspace, rec.window.id);
+    state.persist_app_geometry(&rec, Some(tessera_primitives::Size { w: 640, h: 480 }));
 
-    assert_eq!(state.last_app_geometries.get(app_id), Some(&rect));
     let store_entry = state.window_state_store.get(app_id).unwrap();
     assert_eq!(store_entry.position, Some(rect.origin));
-    assert_eq!(store_entry.size, Some(rect.size));
-    assert_eq!(store_entry.workspace, Some(2));
+    assert_eq!(store_entry.user_size, Some(rect.size));
+    assert_eq!(store_entry.workspace, Some(1));
     assert_eq!(
         store_entry.layout_role,
         Some(tessera_desktop::layout::LayoutRole::Floating)
@@ -899,40 +900,6 @@ fn wl_region_accumulator_is_bounded_and_conservative() {
             .fully_covered_by(&rects)
     );
     assert!(rects[0].contains(tessera_primitives::Point { x: 1, y: 7 }));
-}
-
-#[test]
-fn app_geometry_memory_is_bounded_like_the_persisted_store() {
-    // Client-churned app ids must not grow the in-memory geometry map past
-    // the store's own entry ceiling. The state path must be redirected to a
-    // scratch file before any persist call: `persist_app_geometry` writes
-    // the store through `State::window_state_path`, which otherwise points
-    // at the developer's real session state.
-    let temp_dir = std::env::temp_dir().join(format!(
-        "tessera_test_geometry_bound_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&temp_dir).unwrap();
-    let mut state = State::new(std::ptr::null_mut());
-    state.window_state_path = temp_dir.join("window_state.json");
-    for index in 0..(crate::state::MAX_APP_GEOMETRY_ENTRIES + 25) {
-        state.persist_app_geometry(
-            &format!("com.example.churn-{index}"),
-            tessera_primitives::Rect::new(index as i32, 0, 10, 10),
-            None,
-            None,
-        );
-    }
-    assert!(
-        state.last_app_geometries.len() <= crate::state::MAX_APP_GEOMETRY_ENTRIES,
-        "in-memory map grew to {}",
-        state.last_app_geometries.len()
-    );
-    let _ = std::fs::remove_dir_all(temp_dir);
 }
 
 #[test]

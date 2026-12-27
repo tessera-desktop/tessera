@@ -11,11 +11,11 @@
 //! in-process `.so`; the metadata and state model here are what such a
 //! protocol would carry.
 
-use optics_ui::{Frame, IconId};
+use optics_ui::Frame;
 use tessera_desktop::settings::{SettingsAction, SettingsSnapshot};
 use tessera_i18n::{Localizer, Message};
 
-pub use crate::kit::{Kit, PageTint};
+pub use crate::kit::Kit;
 
 /// Stable identifier for a settings module; also the deep-link segment
 /// (`tessera-settings display`).
@@ -44,8 +44,8 @@ pub enum ModuleCategory {
 impl ModuleCategory {
     /// Sidebar order.
     pub const ALL: [ModuleCategory; 3] = [
-        ModuleCategory::Hardware,
         ModuleCategory::Personalization,
+        ModuleCategory::Hardware,
         ModuleCategory::System,
     ];
 
@@ -74,6 +74,8 @@ pub enum ApplyPolicy {
 pub enum DraftState {
     /// Nothing to apply.
     Clean,
+    /// A nested editor owns Save and Cancel until it closes.
+    Editing(Message),
     /// Edited and ready to apply.
     Dirty,
     /// Edited, but the draft cannot be applied as it stands; the message
@@ -88,10 +90,8 @@ pub struct ModuleMetadata {
     pub title: Message,
     /// One sentence under the page title saying what the page governs.
     pub summary: Message,
-    pub icon: IconId,
-    /// Identity hue of the page's icon tile.
-    pub tint: PageTint,
     pub category: ModuleCategory,
+    pub icon: tessera_design::icons::Glyph,
     /// Lower-case search terms beyond the localized title.
     pub keywords: &'static [&'static str],
     pub apply_policy: ApplyPolicy,
@@ -100,13 +100,15 @@ pub struct ModuleMetadata {
 impl ModuleMetadata {
     /// Whether this module answers a search query. Matching is a
     /// case-insensitive substring test over the localized title, the stable
-    /// id, and the keywords; an empty query matches everything.
+    /// id, and the keywords. Exact category names match a group.
+    /// An empty query matches everything.
     pub fn matches(&self, query: &str, i18n: &Localizer) -> bool {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
             return true;
         }
         i18n.text(self.title).to_lowercase().contains(&query)
+            || i18n.text(self.category.title()).to_lowercase() == query
             || self.id.as_str().contains(&query)
             || self.keywords.iter().any(|keyword| keyword.contains(&query))
     }
@@ -116,12 +118,21 @@ impl ModuleMetadata {
 /// decides how they travel; modules never touch a transport.
 #[derive(Debug, Default)]
 pub struct ModuleEvents {
+    /// Follow a local link to a related Settings page.
+    pub navigate: Option<ModuleId>,
+    /// A control changed content already drawn earlier in this frame.
+    pub redraw: bool,
     pub actions: Vec<SettingsAction>,
 }
 
 /// One independently stateful settings page.
 pub trait SettingsModule {
     fn metadata(&self) -> ModuleMetadata;
+
+    /// Return true when the module supplied a fixed header above its scrolling body.
+    fn pinned_header(&mut self, _frame: &mut Frame, _kit: &Kit, _height: f32) -> bool {
+        false
+    }
 
     /// Build the page body. The host has already drawn the page header from
     /// [`ModuleMetadata`]; the module adds its groups through `kit`.
@@ -197,6 +208,14 @@ impl ModuleRegistry {
         self.metadata()
             .find(|module| module.id.as_str().eq_ignore_ascii_case(id))
             .map(|module| module.id)
+            .or_else(|| {
+                // Preserve links issued before Wallpaper moved into Appearance.
+                if id.eq_ignore_ascii_case("wallpaper") {
+                    self.get(ModuleId::new("appearance")).map(|page| page.id)
+                } else {
+                    None
+                }
+            })
     }
 
     /// The module registered under `id`.

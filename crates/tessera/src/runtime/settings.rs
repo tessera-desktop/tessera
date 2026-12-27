@@ -592,6 +592,8 @@ pub(super) fn publish_settings_parts(
         wallpaper: config
             .map(|config| tessera_desktop::settings::WallpaperSettings::from(&config.wallpaper))
             .unwrap_or_default(),
+        power: status.power,
+        battery: status.battery,
         material: shell.material_resolution(),
     };
     live.set_settings(snapshot.clone());

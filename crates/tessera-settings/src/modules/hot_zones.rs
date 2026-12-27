@@ -3,11 +3,10 @@
 
 use crate::kit::{self, ControlState, Group, SliderSpec, Tone, ZoneEvent};
 use crate::module::{
-    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
+    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata,
     SettingsModule,
 };
 use optics_ui::Frame;
-use tessera_design::icons::Glyph;
 use tessera_desktop::dock::DockPosition;
 use tessera_desktop::hot_zone::{
     Corner, EdgeOffset, HotZoneBinding as Binding, HotZonePlace as Place, HotZonePolicy as Policy,
@@ -376,8 +375,7 @@ impl SettingsModule for HotZonesModule {
             id: ModuleId::new("hot-zones"),
             title: Message::HotZones,
             summary: Message::HotZonesDescription,
-            icon: Glyph::MousePointer.id(),
-            tint: PageTint::Teal,
+            icon: tessera_design::icons::Glyph::HotCorners,
             category: ModuleCategory::Personalization,
             keywords: &[
                 "hot zones",

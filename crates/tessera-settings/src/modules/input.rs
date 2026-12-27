@@ -1,5 +1,4 @@
 use optics_ui::{Align, CornerRadii, Frame, Insets, LayoutOpts};
-use tessera_design::icons::Glyph;
 use tessera_desktop::settings::SettingsAction;
 use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::Message;
@@ -10,8 +9,7 @@ use tessera_primitives::input::TouchpadStatus;
 
 use crate::kit::{Callout, ControlState, Group, SliderSpec, Tone, metrics, weight};
 use crate::module::{
-    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
-    SettingsModule,
+    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
 
 pub(crate) const INPUT_MODULE_ID: ModuleId = ModuleId::new("input");
@@ -51,8 +49,7 @@ impl SettingsModule for InputModule {
             id: INPUT_MODULE_ID,
             title: Message::Input,
             summary: Message::InputDescription,
-            icon: Glyph::MousePointer.id(),
-            tint: PageTint::Graphite,
+            icon: tessera_design::icons::Glyph::Keyboard,
             category: ModuleCategory::Hardware,
             keywords: &[
                 "input", "keyboard", "repeat", "mouse", "pointer", "speed", "scroll", "touchpad",
@@ -351,8 +348,8 @@ fn device_pills(frame: &mut Frame, kit: &Kit, devices: &[String]) {
                         gap: 6.0,
                         cross: Align::Center,
                         bg: p.card,
-                        border: p.card_border,
-                        border_width: kit.design.strokes.hairline,
+                        border: p.border,
+                        border_width: p.border_width,
                         corner_radii: CornerRadii::uniform(kit.scaled(24.0) * 0.5),
                         ..Default::default()
                     })

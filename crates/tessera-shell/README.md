@@ -44,4 +44,4 @@ ordinary chrome crates) ([ADR-0021](../../docs/adr/0021-chrome-component-trait.m
 - [ADR-0021: Chrome component trait](../../docs/adr/0021-chrome-component-trait.md)
 - [ADR-0297: Shell client panel role and supervision](../../docs/adr/0297-shell-client-panel-role-and-supervision.md)
 - [ADR-0349: Modular shell chrome crates and component previews](../../docs/adr/0349-modular-shell-chrome-crates-and-component-previews.md)
-- [Previews authoring & usage guide](../../docs/dev/guides/verification/previews.md)
+- [Previews authoring & usage guide](../../docs/dev/guides/verification/previews/index.md)

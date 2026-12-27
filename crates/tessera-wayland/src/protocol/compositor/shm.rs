@@ -553,73 +553,32 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
     unsafe {
         if (*rec).mapped && !was_mapped && !(*rec).xdg_toplevel.is_null() {
             let app_id = (*rec).window.app_id.clone();
-            let title = (*rec).window.title.clone();
-            let rule = if !(*rec).state.is_null() {
-                let st = &mut *(*rec).state;
-                st.window_rules
-                    .iter()
-                    .find(|r| r.matches(app_id.as_deref(), title.as_deref()))
-                    .cloned()
-            } else {
-                None
-            };
-
-            let rule_pos = rule.as_ref().and_then(|r| r.position);
-            let rule_size = rule.as_ref().and_then(|r| r.size);
-            let rule_remember = rule.as_ref().and_then(|r| r.remember);
             let is_transient = (*rec).window.parent.is_some();
-
-            let allow_remember = !is_transient
-                && rule_remember.unwrap_or(true)
-                && if !(*rec).state.is_null() {
-                    (*(*rec).state).remember_window_positions
-                } else {
-                    true
-                };
-
-            let remembered_store_entry = if allow_remember && !(*rec).state.is_null() {
-                app_id
-                    .as_deref()
-                    .and_then(|id| (*(*rec).state).window_state_store.get(id).cloned())
-            } else {
-                None
-            };
-            let last_app_rect = if allow_remember {
-                app_id.as_deref().and_then(|id| {
-                    if !(*rec).state.is_null() {
-                        (*(*rec).state).last_app_geometries.get(id).copied()
-                    } else {
-                        None
-                    }
-                })
-            } else {
-                None
-            };
+            let Placement {
+                position: target_pos,
+                size: target_size,
+                workspace: target_workspace,
+                role: rule_role,
+            } = resolve_placement(&*rec);
             let parent_rect = transient_parent_rect(rec);
             // The live, mapped transient parent, if any. Computed here, before
             // `st` is borrowed below, because the guard re-dereferences state.
             let transient_parent_id = live_transient_parent(rec).map(|parent| (*parent).window.id);
 
             // Resolve the placement origin (ADR-0131): rule position or
-            // remembered position, then the session's last geometry for this
-            // app, then the fallback diagonal cascade. Whatever origin this
+            // remembered position, then the fallback diagonal cascade. Whatever origin this
             // chain produces is the *base*; if it exactly collides with a
             // live window's origin, nudge diagonally to a free origin. The
             // nudge is session-scoped and never persisted (see
             // `placement_nudge`).
-            let target_size =
-                rule_size.or_else(|| remembered_store_entry.as_ref().and_then(|s| s.size));
             let mapped_size = (*rec)
                 .window_geometry
                 .map(|geometry| geometry.size)
                 .unwrap_or_else(|| surface_logical_size(&*rec));
-            let target_pos =
-                rule_pos.or_else(|| remembered_store_entry.as_ref().and_then(|s| s.position));
             // Explicit and remembered positions can be intentionally partly
             // offscreen. For an automatic cascade, fit the entire window and
             // keep the same constraint when resolving origin collisions.
-            let automatic =
-                target_pos.is_none() && last_app_rect.is_none() && parent_rect.is_none();
+            let automatic = target_pos.is_none() && parent_rect.is_none();
             let output = if (*rec).state.is_null() {
                 tessera_primitives::Rect::new(0, 0, 1920, 1080)
             } else if automatic {
@@ -628,39 +587,36 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                 (*(*rec).state).output_rect_for_window((*rec).window.id)
             };
             let footprint = if automatic {
-                target_size
-                    .and_then(valid_policy_size)
-                    .unwrap_or(mapped_size)
+                target_size.unwrap_or(mapped_size)
             } else {
                 tessera_primitives::Size { w: 100, h: 100 }
             };
-            let base_pos =
-                if let Some(pos) = target_pos.or_else(|| last_app_rect.map(|rect| rect.origin)) {
-                    clamped_origin(pos, footprint, output)
-                } else if parent_rect.is_none() {
-                    let count = if (*rec).state.is_null() {
-                        0
-                    } else {
-                        (*(*rec).state)
-                            .live_surfaces()
-                            .filter(|p| !(**p).xdg_toplevel.is_null() && (**p).mapped)
-                            .count()
-                    };
-                    let idx = count.min(8) as i32;
-                    let offset = 60 + idx * PLACEMENT_NUDGE_STEP;
-                    clamped_origin(
-                        tessera_primitives::Point {
-                            x: output.origin.x.saturating_add(offset),
-                            y: output.origin.y.saturating_add(offset),
-                        },
-                        footprint,
-                        output,
-                    )
+            let base_pos = if let Some(pos) = target_pos {
+                clamped_origin(pos, footprint, output)
+            } else if parent_rect.is_none() {
+                let count = if (*rec).state.is_null() {
+                    0
                 } else {
-                    // Transients keep their eventual centered position; the
-                    // parent-centering pass below owns them.
-                    (*rec).position
+                    (*(*rec).state)
+                        .live_surfaces()
+                        .filter(|p| !(**p).xdg_toplevel.is_null() && (**p).mapped)
+                        .count()
                 };
+                let idx = count.min(8) as i32;
+                let offset = 60 + idx * PLACEMENT_NUDGE_STEP;
+                clamped_origin(
+                    tessera_primitives::Point {
+                        x: output.origin.x.saturating_add(offset),
+                        y: output.origin.y.saturating_add(offset),
+                    },
+                    footprint,
+                    output,
+                )
+            } else {
+                // Transients keep their eventual centered position; the
+                // parent-centering pass below owns them.
+                (*rec).position
+            };
             let pre_map_layout_state =
                 (*rec).window.state.maximized || (*rec).window.state.fullscreen;
             if pre_map_layout_state {
@@ -669,7 +625,7 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                 // and seed `saved_floating_rect` with the remembered/rule
                 // floating rect so unmaximizing restores the floating size.
                 if (*rec).saved_floating_rect.is_none()
-                    && let Some(size) = target_size.and_then(valid_policy_size)
+                    && let Some(size) = target_size
                 {
                     (*rec).saved_floating_rect = Some(tessera_primitives::Rect {
                         origin: base_pos,
@@ -717,7 +673,7 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                     }
                 }
 
-                if let Some(size) = target_size.and_then(valid_policy_size) {
+                if let Some(size) = target_size {
                     (*rec).window.size = size;
                     // Normally this was already advertised in the initial
                     // configure. Only correct a client that mapped a different
@@ -731,7 +687,7 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                 }
             }
 
-            if rule_pos.is_none()
+            if target_pos.is_none()
                 && let Some(parent) = parent_rect
             {
                 let output = if !(*rec).state.is_null() {
@@ -819,31 +775,14 @@ pub(super) unsafe fn handle_toplevel_mapping(rec: *mut SurfaceRec, was_mapped: b
                         _ => false,
                     }
                 };
-                if !launch_placement_applied {
-                    let target_workspace = rule.as_ref().and_then(|r| r.workspace).or_else(|| {
-                        if allow_remember {
-                            remembered_store_entry.as_ref().and_then(|s| s.workspace)
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(ws_idx1) = target_workspace {
-                        let idx = (ws_idx1 as usize).saturating_sub(1);
-                        if let Some(o) = st.workspaces.output(st.output)
-                            && let Some(&target) = o.workspaces.get(idx)
-                        {
-                            st.workspaces.move_toplevel(id, target);
-                        }
+                if !launch_placement_applied && let Some(ws_idx1) = target_workspace {
+                    let idx = (ws_idx1 as usize).saturating_sub(1);
+                    if let Some(o) = st.workspaces.output(st.output)
+                        && let Some(&target) = o.workspaces.get(idx)
+                    {
+                        st.workspaces.move_toplevel(id, target);
                     }
                 }
-
-                let rule_role = rule.as_ref().and_then(|r| r.role).or_else(|| {
-                    if allow_remember {
-                        remembered_store_entry.as_ref().and_then(|s| s.layout_role)
-                    } else {
-                        None
-                    }
-                });
 
                 let workspace_tiled = st
                     .workspaces

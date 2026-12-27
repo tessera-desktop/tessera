@@ -101,10 +101,11 @@ The current role-to-component mapping:
   shader.
 - `Translucent` and `Frosted` carry a quiet `1 px` hairline rim because neither
   draws a shader edge. `Contrast::High` restores strong `1 px` borders across
-  all floating chrome and nested Dial tiles.
-- Nested tiles (`Tile`, Dial tiles/faders/cards) never draw borders
-  in normal contrast; they separate purely through tonal hierarchy and
-  concentric radii.
+  all floating chrome and nested tiles.
+- Nested tiles share the [edge policy](foundations/shape-and-border.md).
+  Dial, Settings, preview drawers and prompt fields use tone and spacing
+  for grouping in normal contrast. Settings keeps its opaque canvas even
+  when the desktop uses glass.
 - Every floating chrome body — including context menus and tray popovers — is
   placed with `materials::place_floating`, which attaches its analytic shadow
   and reports its backdrop geometry in one call.

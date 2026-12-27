@@ -521,7 +521,6 @@ impl Dock {
                     } else {
                         // Vector squircle fallback when no GPU icon texture is bound
                         // (e.g., headless CPU previews or before an async icon upload).
-                        let palette = tessera_design::SettingsColors::for_design(&self.design);
                         let (bg, fg) = if t.launchpad {
                             (
                                 self.design.dial_colors().selection_surface,
@@ -531,16 +530,7 @@ impl Dock {
                             let hash = t.key.bytes().fold(0usize, |acc, b| {
                                 acc.wrapping_mul(31).wrapping_add(b as usize)
                             });
-                            let tints = [
-                                tessera_design::PageTint::Blue,
-                                tessera_design::PageTint::Indigo,
-                                tessera_design::PageTint::Purple,
-                                tessera_design::PageTint::Pink,
-                                tessera_design::PageTint::Orange,
-                                tessera_design::PageTint::Green,
-                                tessera_design::PageTint::Teal,
-                            ];
-                            (palette.tint(tints[hash % tints.len()]), palette.on_tint)
+                            self.design.dock_icon_fallback(hash)
                         };
                         let opts = LayoutOpts {
                             bg,

@@ -81,14 +81,15 @@ impl CompositorRuntime<'_> {
                 // the low line or a profile change can move what is drawn.
                 // Settings shows the outcome, so a change republishes it; the
                 // revision stays, since no setting changed.
-                if power_moved
-                    && apply_appearance(
+                if power_moved {
+                    if apply_appearance(
                         &mut self.shell,
                         &effective_desktop_preferences(self.config.as_ref()),
                         self.config.as_ref(),
-                    )
-                {
-                    self.mark_compositor_chrome_dirty();
+                    ) {
+                        self.mark_compositor_chrome_dirty();
+                    }
+                    // A source change matters even if no ceiling binds.
                     self.publish_settings();
                 }
                 if let Some(description) = moved_to {

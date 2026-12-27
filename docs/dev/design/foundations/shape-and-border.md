@@ -48,12 +48,17 @@ treatment follows one pure policy on `(Material, Contrast)` in
   Neither material renders an optical shader edge, so a subtle low-alpha
   hairline keeps the cut edge crisp over arbitrary content.
 - **`Contrast::High` (any material; capped to `Opaque`):** Explicit high-contrast
-  `1 px` borders across every floating chrome body and every nested Dial
-   tile/control, honoring "Increase contrast".
-- **Nested tiles and controls (`Tile`, Dial tiles/faders/cards):**
-  Borderless in normal contrast — separation comes purely from tonal contrast,
-  concentric corner radii, and spacing. Borders appear only under
-  `Contrast::High`.
+  `1 px` borders on floating bodies and nested controls.
+- **Nested surfaces** use `SurfaceRole::Tile` regardless of the outer
+  material. In normal contrast, separate content with spacing, tonal steps
+  and concentric radii. Dial tiles, Settings groups, preview controls and
+  prompt fields share this rule. In high contrast, draw the tile edge and
+  inset any row separators equally on both sides.
+
+Use the fewest boundaries needed to explain the interaction. A group fill
+and aligned labels already show which controls belong together. Keep
+keyboard focus, errors, empty checkboxes and precision selections visible
+independently of the resting edge.
 
 ## Geometry rules
 

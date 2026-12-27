@@ -23,16 +23,16 @@ pub const INSPECTOR_BOTTOM_HEIGHT: u32 = 280;
 /// Which edge of the Inspector drawer touches the pure preview stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeamEdge {
-    /// Drawer is docked on the right side of the stage (1px hairline on left).
+    /// Drawer is docked on the right side of the stage (high-contrast edge on left).
     Left,
-    /// Drawer is docked below the stage (1px hairline on top).
+    /// Drawer is docked below the stage (high-contrast edge on top).
     Top,
 }
 
 /// One declarative control rendered inside the attached Inspector drawer.
 #[derive(Debug, Clone)]
 pub enum Control {
-    /// Section heading starting a new hairline-bordered card group.
+    /// Section heading starting a new tonal card group.
     Section(&'static str),
     /// One-shot trigger action row (e.g. "Post Sample Notification").
     Action {
@@ -283,7 +283,7 @@ fn render_drawer(
     status_line: Option<&str>,
 ) -> Option<ControlEvent> {
     f.set_theme(p.theme(design));
-    let hairline = design.strokes.hairline;
+    let hairline = p.border_width;
     let total_w = size.0.max(1.0);
     let total_h = size.1.max(1.0);
     let mut triggered: Option<ControlEvent> = None;
@@ -299,14 +299,16 @@ fn render_drawer(
                     ..Default::default()
                 })
                 .show(|f| {
-                    f.column()
-                        .with_opts(&LayoutOpts {
-                            width: hairline,
-                            height: total_h,
-                            bg: p.divider,
-                            ..Default::default()
-                        })
-                        .show(|_| {});
+                    if hairline > 0.0 {
+                        f.column()
+                            .with_opts(&LayoutOpts {
+                                width: hairline,
+                                height: total_h,
+                                bg: p.border,
+                                ..Default::default()
+                            })
+                            .show(|_| {});
+                    }
                     render_drawer_column(
                         f,
                         design,
@@ -331,7 +333,7 @@ fn render_drawer(
                     ..Default::default()
                 })
                 .show(|f| {
-                    render_h_rule(f, total_w, hairline, p.divider);
+                    render_h_rule(f, total_w, hairline, p.border);
                     render_drawer_column(
                         f,
                         design,
@@ -362,7 +364,7 @@ fn render_drawer_column(
     status_line: Option<&str>,
     triggered: &mut Option<ControlEvent>,
 ) {
-    let hairline = design.strokes.hairline;
+    let hairline = p.border_width;
     let avail_w = (content_w - OUTER_PAD * 2.0 - 6.0).max(160.0);
     let two_cols = avail_w >= TWO_COL_BREAKPOINT;
 
@@ -375,7 +377,7 @@ fn render_drawer_column(
         })
         .show(|f| {
             render_header(f, design, p, content_w, surface_visible, triggered);
-            render_h_rule(f, content_w, hairline, p.divider);
+            render_h_rule(f, content_w, hairline, p.border);
 
             if !surface_visible {
                 render_reopen_callout(f, design, p, content_w, triggered);
@@ -448,12 +450,15 @@ fn render_drawer_column(
                     }
                 });
 
-            render_h_rule(f, content_w, hairline, p.divider);
+            render_h_rule(f, content_w, hairline, p.border);
             render_footer(f, design, p, content_w, status_line);
         });
 }
 
 fn render_h_rule(f: &mut Frame, width: f32, height: f32, color: Color) {
+    if height <= 0.0 {
+        return;
+    }
     f.row()
         .with_opts(&LayoutOpts {
             width,
@@ -548,9 +553,9 @@ fn render_reopen_callout(
                     padding: Insets::xy(10.0, 6.0),
                     gap: 8.0,
                     cross: Align::Center,
-                    bg: p.wash(p.accent, false),
-                    border: p.wash(p.accent, true),
-                    border_width: design.strokes.hairline,
+                    bg: p.wash(p.accent),
+                    border: p.border,
+                    border_width: p.border_width,
                     corner_radii: CornerRadii::uniform(10.0),
                     ..Default::default()
                 })
@@ -613,7 +618,7 @@ fn render_group(
     card_w: f32,
     triggered: &mut Option<ControlEvent>,
 ) {
-    let hairline = design.strokes.hairline;
+    let hairline = p.border_width;
     f.push_id_int(group_idx as i64);
     f.column()
         .with_opts(&LayoutOpts {
@@ -642,7 +647,7 @@ fn render_group(
                 .with_opts(&LayoutOpts {
                     width: card_w,
                     bg: p.card,
-                    border: p.card_border,
+                    border: p.border,
                     border_width: hairline,
                     corner_radii: CornerRadii::uniform(CARD_RADIUS),
                     cross: Align::Stretch,
@@ -653,11 +658,11 @@ fn render_group(
                     let inner_w = (row_w - ROW_PAD_X * 2.0).max(80.0);
 
                     for (item_idx, control) in group.items.iter().enumerate() {
-                        if item_idx > 0 {
+                        if item_idx > 0 && hairline > 0.0 {
                             f.row()
                                 .with_opts(&LayoutOpts {
                                     height: hairline,
-                                    padding: Insets::trbl(0.0, 0.0, 0.0, ROW_PAD_X),
+                                    padding: Insets::xy(ROW_PAD_X, 0.0),
                                     ..Default::default()
                                 })
                                 .show(|f| {
@@ -665,7 +670,7 @@ fn render_group(
                                         .with_opts(&LayoutOpts {
                                             flex: 1.0,
                                             height: hairline,
-                                            bg: p.divider,
+                                            bg: p.border,
                                             ..Default::default()
                                         })
                                         .show(|_| {});
@@ -799,13 +804,7 @@ fn render_choice_row(
                     .unwrap_or(0);
                 let before = current;
                 let original = f.theme();
-                f.set_theme(
-                    original
-                        .with_bg(p.sunken)
-                        .with_border(p.control_border)
-                        .with_disabled(p.text_secondary)
-                        .with_accent(p.segment_thumb),
-                );
+                f.set_theme(p.segment_theme(original));
                 f.push_style(p.interaction.segment_style());
                 f.size_next(inner_w, CONTROL_H);
                 SegmentedControl::new(id)
@@ -830,14 +829,14 @@ fn render_choice_row(
                         padding: Insets::all(pad),
                         gap,
                         bg: p.sunken,
-                        border: p.control_border,
-                        border_width: design.strokes.hairline,
+                        border: p.border,
+                        border_width: p.border_width,
                         corner_radii: CornerRadii::uniform(CONTROL_RADIUS),
                         cross: Align::Stretch,
                         ..Default::default()
                     })
                     .show_flat(|f| {
-                        let avail = (inner_w - pad * 2.0 - design.strokes.hairline * 2.0).max(60.0);
+                        let avail = (inner_w - pad * 2.0 - p.border_width * 2.0).max(60.0);
                         for (row_idx, chunk) in options.chunks(cols).enumerate() {
                             f.push_id_int(row_idx as i64);
                             f.row()
@@ -1001,13 +1000,13 @@ fn render_stepper_row(
                 .color(p.text_secondary)
                 .show();
 
-            let hairline = design.strokes.hairline;
+            let hairline = p.border_width;
             f.row()
                 .with_opts(&LayoutOpts {
                     height: CONTROL_H - 2.0,
                     padding: Insets::all(1.0),
                     bg: p.sunken,
-                    border: p.control_border,
+                    border: p.border,
                     border_width: hairline,
                     corner_radii: CornerRadii::uniform(CONTROL_RADIUS),
                     cross: Align::Center,
@@ -1044,14 +1043,16 @@ fn render_stepper_row(
                             Some(ControlEvent::Stepper(id, (value - step).clamp(min, max)));
                     }
 
-                    f.column()
-                        .with_opts(&LayoutOpts {
-                            width: hairline,
-                            height: 14.0,
-                            bg: p.divider,
-                            ..Default::default()
-                        })
-                        .show(|_| {});
+                    if hairline > 0.0 {
+                        f.column()
+                            .with_opts(&LayoutOpts {
+                                width: hairline,
+                                height: 14.0,
+                                bg: p.border,
+                                ..Default::default()
+                            })
+                            .show(|_| {});
+                    }
 
                     let (inc_resp, ()) = f
                         .row()

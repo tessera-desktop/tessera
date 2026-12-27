@@ -199,7 +199,7 @@ The change applies the next time `tessera-lock` starts.
 ## Set a Lock-Screen Avatar
 
 The centered layout displays your [account photo](../reference/persona.md)
-or the built-in silhouette. Change it in **Settings → User Accounts**.
+or your initials. Change it in **Settings → User Accounts**.
 The cinematic and BSOD layouts remain typographic.
 
 See [How to Configure Locking and Idle](lock-and-idle.md) for automatic

@@ -70,7 +70,7 @@ not written back to TOML.
 | `TESSERA_BACKEND` | `auto` | Presentation backend target: `auto`, `drm`, `nested`, or `headless`. When `auto`, automatically selects `nested` if `$WAYLAND_DISPLAY` is present, or `drm` on bare-metal virtual terminals. `headless` runs an offscreen virtual output (`VIRTUAL-headless`) with full Vulkan rendering and IPC capture for automated testing and CI. |
 | `TESSERA_HEADLESS_OUTPUT` | `1280x720@60@1.0` | Virtual output geometry, refresh rate, and scale (`WxH[@Hz[@scale]]`) when `TESSERA_BACKEND=headless`. |
 | `TESSERA_IPC_SOCKET` | `$XDG_RUNTIME_DIR/tessera.sock` | Session IPC socket path. The compositor binds it, and `tessera-shell`, `tessera-idle`, the `tessera` CLI, `tessera-settings`, `tessera-mcp`, and `tessera-nora` connect to it when no `--socket` flag is given. It must be an absolute path: the compositor refuses to start on an empty or relative value, and clients refuse to connect. It selects only the endpoint: scope executable checks and lock-screen refusal still apply. The compositor passes it on to the applications it launches. See [IPC](ipc.md). |
-| `TESSERA_PREVIEW` | unset | Direct component preview routing: `pivot`, `dial` (legacy aliases `control-center`, `control_center`), `echo`, `skylight`, `vista`, or `reel` (also accepts `switcher`). Opens directly into the requested surface on startup and isolates state in a temporary disposable sandbox directory. |
+| `TESSERA_PREVIEW` | unset | Opens `dial` (aliases `control-center`, `control_center`), `echo`, `skylight`, `vista`, `pivot` or `reel` (alias `switcher`). Its presence enables mock host, network and Bluetooth services even for unknown values. The nested launcher defaults to Dial and removes the variable when passed an empty value. Unset it for normal direct execution. |
 | `TESSERA_PRESENTATION_MODE` | `auto` | Unified hardware presentation bypass policy (ADR-0291): `auto` (default, enables Direct Scanout -> Overlay -> Underlay with atomic `TEST_ONLY` proof and fail-closed GPU composition) or `composite` (forces GPU composition on Primary for diagnostics). Replaces the legacy `TESSERA_OVERLAY_OFFLOAD` and `TESSERA_UNDERLAY_OFFLOAD` gates. |
 | `TESSERA_COLOR_SCHEME` | `[appearance] color_scheme`, then `system` | Process-start appearance scheme override: `dark`, `light`, or `system`. Overrides persistent configuration for the session and exports to toolkit portals without mutating configuration. Also accepts `TESSERA_THEME` as an alias. |
 
@@ -132,8 +132,7 @@ Lock images use the shared wallpaper image decoder but retain their own
 source and lifecycle. A missing or undecodable custom image logs a warning and
 falls back to the bundled lock artwork so presentation failure cannot prevent
 locking. The cinematic style is typographic. The centered style displays a
-photo or the built-in silhouette, with initials if the texture cannot be
-uploaded. A rejected credential briefly shakes its rail and holds it red
+photo or [account initials](persona.md). A rejected credential briefly shakes its rail and holds it red
 instead of showing an error sentence.
 `[ui] reduced_motion = true` disables the shake while retaining the color.
 The neutral cinematic rail has no empty password slots, so it does not imply a
@@ -162,7 +161,8 @@ model rather than driving an active tiling sweep.
 | `gaps` | integer | `8` | Gap in logical pixels between tiles and around the work-area edge. |
 | `master_ratio` | float | `0.5` | Fraction of the work-area width (0.0–1.0) for the master column. |
 | `default_tiled` | boolean | `false` | Whether newly created workspaces start in tiled mode. |
-| `remember_window_positions` | boolean | `true` | Whether window positions, sizes, and workspaces are persisted across restarts. Window rules can override for specific apps. |
+| `remember_window_positions` | boolean | `true` | Remember positions, workspaces and layout roles independently of size. |
+| `remember_window_sizes` | string | `"user-resized"` | Restore explicit floating resizes only. Use `"never"` to delegate size to clients or `"always"` to include observed floating sizes. |
 
 ```toml
 [layout]
@@ -170,6 +170,14 @@ gaps = 16
 master_ratio = 0.6
 default_tiled = true
 ```
+
+The default size policy records a completed resize or a compositor
+`set-geometry` command that changes the effective dimensions. Moving or
+closing a window leaves that preference intact. Records from older releases
+have no resize history and supply dimensions only in `"always"` mode.
+To disable both kinds of memory, set `remember_window_positions = false`
+and `remember_window_sizes = "never"`. Reloading changes subsequent placement
+and recording decisions without resizing open windows or deleting old entries.
 
 The work area is the focused output's logical rectangle minus reserved shell
 chrome, including the dock. Negative gaps and master ratios outside
@@ -678,11 +686,12 @@ text_scale = 1.0
 
 Set `theme = "forest"` or `theme = "ocean"` in the existing `[appearance]`
 table. Both ship with Tessera. Remove `theme` and `accent_color` to return to
-the standard palette. Settings → Appearance lists built-in themes and the
-active custom theme. Selecting a theme or changing the accent, scheme
-or contrast previews the change in the Settings window. Apply publishes
-the change to the desktop. Revert discards the draft. Clear the accent
-field to follow the selected theme again.
+the standard palette. Settings → Appearance lists built-in themes, valid
+files in the user themes directory and the active custom theme. Select a
+card to preview it. Use **+** to create a named copy with separate dark
+and light colors. Saving a palette creates a new file without overwriting
+another theme. Applying it switches the desktop and clears the previous
+explicit accent override.
 
 For a custom theme, save a file such as `themes/pine.toml` beside
 `config.toml` and set `theme = "pine"`. Use 1–64 ASCII letters, digits,
@@ -1028,6 +1037,21 @@ no matchers matches nothing.
 | `title` | string | — | Match if the toplevel's `title` contains this, case-insensitively. |
 | `workspace` | integer | — | Move the window to this 1-based workspace index on the focused output. Applied only if that workspace exists. |
 | `role` | string | — | Force the layout role: `floating` or `tiled`. A `floating` window is exempt from tiling. |
+| `position` | table | — | Explicit logical coordinates, e.g. `{ x = 120, y = 80 }`. |
+| `size` | table | — | Explicit floating dimensions, e.g. `{ w = 800, h = 600 }`. Both axes must be at least 100 logical pixels. |
+| `remember` | boolean | `true` | Set to `false` to disable all history reads and writes for matching windows. Explicit rules still apply. |
+| `remember_size` | string | Inherit from layout | Select `"never"`, `"user-resized"` or `"always"` for this application. |
+
+To let an image viewer choose its size on every launch while keeping its position, use a size-only override.
+
+```toml
+[[window_rule]]
+app_id = "ai.opencode.unframed"
+remember_size = "never"
+```
+
+Explicit dimensions take precedence over history. A transient dialog does
+not inherit its parent's memory. See [ADR-0355](../adr/0355-floating-window-size-memory.md).
 
 When both `app_id` and `title` are set, both must match (AND). Rules apply at
 first map; an `app_id`/`title` set after mapping is not re-evaluated yet.

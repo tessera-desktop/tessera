@@ -22,10 +22,10 @@ by the `tessera` compositor binary
 ## Previews
 
 ```bash
-cargo run --locked -p tessera-shell-compositor --example prompts-preview -- --kind capability
-cargo run --locked -p tessera-shell-compositor --example vista-preview -- --pick window
-cargo run --locked -p tessera-shell-compositor --example reel-preview -- --windows 5
-cargo run --locked -p tessera-shell-compositor --example ink-preview
-cargo run --locked -p tessera-shell-compositor --example aperture-preview -- --mode region
-cargo run --locked -p tessera-shell-compositor --example overlays-preview
+cargo run --example prompts-preview -- --kind capability
+cargo run --example vista-preview -- --pick window
+cargo run --example reel-preview -- --windows 5
+cargo run --example ink-preview
+cargo run --example aperture-preview -- --mode region
+cargo run --example overlays-preview
 ```

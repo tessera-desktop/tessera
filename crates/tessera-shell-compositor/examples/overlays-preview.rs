@@ -18,7 +18,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "overlays-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.OverlaysPreview",
     title: "Tessera Compositor Overlays Preview",
     summary: "Standalone preview of PrivacyIndicator, ControlledWindowGuard, HotZones, and AgentFeedback",

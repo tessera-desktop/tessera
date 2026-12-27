@@ -576,7 +576,7 @@ fn initial_size_restores_main_windows_but_not_same_app_transients() {
     state.window_state_store.update(
         "com.example.App".to_owned(),
         window_state::SavedWindowState {
-            size: Some(tessera_primitives::Size { w: 960, h: 720 }),
+            user_size: Some(tessera_primitives::Size { w: 960, h: 720 }),
             ..Default::default()
         },
     );
@@ -1001,10 +1001,10 @@ fn pre_map_maximize_seeds_saved_floating_rect_from_window_state_store() {
         "org.example.premap".into(),
         window_state::SavedWindowState {
             position: Some(tessera_primitives::Point { x: 120, y: 80 }),
-            size: Some(tessera_primitives::Size { w: 900, h: 600 }),
+            user_size: Some(tessera_primitives::Size { w: 900, h: 600 }),
+            size: None,
             workspace: None,
             layout_role: Some(tessera_desktop::layout::LayoutRole::Floating),
-            maximized: None,
         },
     );
 
@@ -3325,4 +3325,147 @@ fn resize_at_minimum_width_preserves_super_tab_routing() {
     assert_eq!(server.depressed_modifiers().0, 0);
     assert!(server.state.client_pressed_keys.is_empty());
     assert!(server.state.suppressed_shortcut_keys.is_empty());
+}
+
+#[test]
+fn only_completed_size_changes_survive_a_passive_close_and_restart() {
+    use tessera_desktop::window::{Interactive, ResizeEdges, WindowId};
+    use tessera_primitives::Size;
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Server::new_without_listener().unwrap();
+    server.state.window_state_path = directory.path().join("window_state.json");
+    server.state.window_state_store = Default::default();
+    let id = WindowId(77);
+    let mut rec = Box::new(SurfaceRec::new(std::ptr::null_mut()));
+    rec.state = &mut *server.state;
+    rec.window.id = id;
+    rec.window.app_id = Some("viewer".into());
+    rec.window.size = Size { w: 480, h: 320 };
+    let resize = Interactive::Resize {
+        window_id: id,
+        edges: ResizeEdges::RIGHT,
+        origin: (480., 150.),
+        start_position: rec.position,
+        start_size: rec.window.size,
+    };
+    server.state.surfaces.push(Box::into_raw(rec));
+    let mut other = SurfaceRec::new(std::ptr::null_mut());
+    other.state = &mut *server.state;
+    other.window.app_id = Some("viewer".into());
+    other.window.size = Size { w: 800, h: 640 };
+    server.state.persist_app_geometry(&other, None);
+    assert_eq!(unsafe { initial_toplevel_size(&mut other) }, None);
+    server.state.interactive = Some(resize);
+    server.finish_interactive();
+    assert_eq!(unsafe { initial_toplevel_size(&mut other) }, None);
+    server.state.interactive = Some(resize);
+    assert!(server.apply_interactive_motion(640., 150.));
+    server.finish_interactive();
+    let explicit = Size { w: 640, h: 320 };
+    assert_eq!(unsafe { initial_toplevel_size(&mut other) }, Some(explicit));
+    // A different instance closes later at a client-selected size.
+    other.position.x = 75;
+    server.state.persist_app_geometry(&other, None);
+    server.state.window_state_store =
+        window_state::WindowStateStore::load_from_path(&server.state.window_state_path);
+    assert_eq!(unsafe { initial_toplevel_size(&mut other) }, Some(explicit));
+    assert_eq!(
+        unsafe { remembered_floating_rect(&mut other) }
+            .unwrap()
+            .origin
+            .x,
+        75
+    );
+}
+
+#[test]
+fn historical_size_is_an_observation_and_rules_can_override_size_alone() {
+    use tessera_desktop::window_rule::SizeMemory;
+    use tessera_primitives::Size;
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Server::new_without_listener().unwrap();
+    server.state.window_state_path = directory.path().join("window_state.json");
+    let old_store = r#"{"version":2,"entries":{"viewer":{
+        "position":{"x":11,"y":22},"size":{"w":800,"h":600},"workspace":2
+    }}}"#;
+    std::fs::write(&server.state.window_state_path, old_store).unwrap();
+    server.state.window_state_store =
+        window_state::WindowStateStore::load_from_path(&server.state.window_state_path);
+    let mut rec = SurfaceRec::new(std::ptr::null_mut());
+    rec.state = &mut *server.state;
+    rec.window.app_id = Some("viewer".into());
+    rec.window.size = Size { w: 300, h: 200 };
+    let mut size = || unsafe { initial_toplevel_size(&mut rec) };
+    assert_eq!(size(), None);
+    server.set_window_memory(false, SizeMemory::Always);
+    assert_eq!(size(), Some(Size { w: 800, h: 600 }));
+    server.set_window_rules(vec![
+        serde_json::from_str(r#"{"app_id":"viewer","remember_size":"never"}"#).unwrap(),
+    ]);
+    assert_eq!(size(), None);
+    server.set_window_memory(true, SizeMemory::UserResized);
+    server
+        .state
+        .persist_app_geometry(&rec, Some(Size { w: 200, h: 200 }));
+    let entry = server.state.window_state_store.get("viewer").unwrap();
+    assert_eq!(entry.position, Some(rec.position));
+    assert_eq!(entry.user_size, None);
+    let rule = r#"{"app_id":"viewer","remember":false,
+        "remember_size":"always","size":{"w":900,"h":700}}"#;
+    server.set_window_rules(vec![serde_json::from_str(rule).unwrap()]);
+    let before = server.state.window_state_store.clone();
+    rec.position.x = 44;
+    server
+        .state
+        .persist_app_geometry(&rec, Some(Size { w: 200, h: 200 }));
+    assert_eq!(server.state.window_state_store, before);
+    assert_eq!(
+        unsafe { initial_toplevel_size(&mut rec) },
+        Some(Size { w: 900, h: 700 })
+    );
+    rec.window.state.fullscreen = true;
+    assert_eq!(
+        unsafe { initial_toplevel_size(&mut rec) },
+        Some(rec.window.size)
+    );
+}
+
+#[test]
+fn passive_history_does_not_relabel_or_replace_user_sizes() {
+    use tessera_desktop::window_rule::SizeMemory;
+    use tessera_primitives::Size;
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Server::new_without_listener().unwrap();
+    server.state.window_state_path = directory.path().join("window_state.json");
+    server.state.window_state_store = Default::default();
+    let mut rec = SurfaceRec::new(std::ptr::null_mut());
+    rec.state = &mut *server.state;
+    rec.window.app_id = Some("viewer".into());
+    let explicit = Size { w: 320, h: 240 };
+    let observed = Size { w: 960, h: 640 };
+    server.set_window_memory(false, SizeMemory::UserResized);
+    rec.window.size = explicit;
+    server.state.persist_app_geometry(&rec, Some(observed));
+    server.set_window_memory(false, SizeMemory::Always);
+    rec.window.size = observed;
+    server.state.persist_app_geometry(&rec, None);
+    assert_eq!(unsafe { initial_toplevel_size(&mut rec) }, Some(observed));
+    assert_eq!(
+        server
+            .state
+            .window_state_store
+            .get("viewer")
+            .unwrap()
+            .position,
+        None
+    );
+    server.set_window_memory(true, SizeMemory::UserResized);
+    assert_eq!(unsafe { initial_toplevel_size(&mut rec) }, Some(explicit));
+    rec.window.parent = Some(23);
+    server.state.persist_app_geometry(&rec, Some(explicit));
+    assert_eq!(unsafe { initial_toplevel_size(&mut rec) }, None);
+    rec.window.parent = None;
+    assert_eq!(unsafe { initial_toplevel_size(&mut rec) }, Some(explicit));
+    server.set_window_memory(true, SizeMemory::Never);
+    assert_eq!(unsafe { remembered_floating_rect(&mut rec) }, None);
 }

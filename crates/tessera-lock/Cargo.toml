@@ -27,7 +27,6 @@ tessera-config.workspace = true
 tessera-design.workspace = true
 tessera-avatar = { workspace = true, features = ["persona"] }
 tessera-wallpaper = { workspace = true, features = ["renderer"] }
-ash.workspace = true
 tessera-env.workspace = true
 optics-gfx.workspace = true
 optics-gfx-sys.workspace = true
@@ -35,7 +34,7 @@ optics-ui.workspace = true
 optics-ui-sys.workspace = true
 libc.workspace = true
 log.workspace = true
-tessera-wl-client.workspace = true
+tessera-wl-client = { workspace = true, features = ["gpu"] }
 # wayland-backend stays out of the manifest: wayland-client's "system"
 # feature already enables wayland-backend/client_system.
 wayland-client.workspace = true

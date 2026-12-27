@@ -1,8 +1,12 @@
-use optics_ui::{Align, CornerRadii, Frame, LayoutOpts, TextBuf};
-use tessera_design::icons::Glyph;
-use tessera_desktop::settings::AccentColor;
+mod fonts;
+mod palette;
+mod picker;
+mod wallpaper;
+
+use crate::app::appearance::Resources;
+use optics_ui::Frame;
 use tessera_desktop::settings::ColorScheme;
-use tessera_desktop::settings::Contrast;
+use tessera_desktop::settings::DEFAULT_CURSOR_THEME;
 use tessera_desktop::settings::DesktopPreferences;
 use tessera_desktop::settings::Material;
 use tessera_desktop::settings::MaterialCeilingReason;
@@ -11,27 +15,29 @@ use tessera_desktop::settings::SettingsAction;
 use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::{Localizer, Message};
 
-use crate::kit::{self, ControlState, Name, SliderSpec, Tone, metrics};
+use crate::kit::{self, Group, Tone};
 use crate::module::{
-    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
+    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata,
     SettingsModule,
 };
 
 pub(crate) const APPEARANCE_MODULE_ID: ModuleId = ModuleId::new("appearance");
 
 /// Explicit-apply editor for the complete compositor-owned desktop preference
-/// profile. Drafts remain local until the user applies them as one atomic IPC
-/// settings transaction.
+/// profile and wallpaper. Apply validates both before emitting either action.
 pub(crate) struct AppearanceModule {
     authoritative: DesktopPreferences,
     draft: DesktopPreferences,
-    accent_color: TextBuf,
+    resources: Resources,
+    wallpaper: wallpaper::WallpaperEditor,
+    node: u64,
+    on_battery: bool,
+    source: Option<bool>,
     preview: Option<tessera_design::Design>,
+    palette_editor: Option<palette::Editor>,
+    paused_palette: Option<palette::Editor>,
+    selected_palette: Option<tessera_theme::ColorTheme>,
     loaded_theme: Option<tessera_desktop::settings::ColorTheme>,
-    font_name: TextBuf,
-    monospace_font_name: TextBuf,
-    icon_theme: TextBuf,
-    cursor_theme: TextBuf,
     /// What the shell draws right now, from the snapshot (ADR-0252). Live
     /// state: it is shown, never drafted.
     resolution: Option<ResolvedMaterial>,
@@ -42,17 +48,24 @@ pub(crate) struct AppearanceModule {
 
 impl AppearanceModule {
     pub(crate) fn new() -> Self {
+        Self::with_resources(Resources::default())
+    }
+
+    pub(crate) fn with_resources(resources: Resources) -> Self {
         let preferences = DesktopPreferences::default();
         let mut module = Self {
             authoritative: preferences.clone(),
             draft: preferences,
-            accent_color: TextBuf::new(16, ""),
+            resources,
+            wallpaper: wallpaper::WallpaperEditor::new(),
+            node: 0,
+            on_battery: false,
+            source: None,
             preview: None,
+            palette_editor: None,
+            paused_palette: None,
+            selected_palette: None,
             loaded_theme: None,
-            font_name: TextBuf::new(256, ""),
-            monospace_font_name: TextBuf::new(256, ""),
-            icon_theme: TextBuf::new(256, ""),
-            cursor_theme: TextBuf::new(256, ""),
             resolution: None,
             touched: false,
         };
@@ -61,51 +74,38 @@ impl AppearanceModule {
     }
 
     fn reset_editor(&mut self) {
+        self.palette_editor = None;
+        self.selected_palette = None;
         self.preview = None;
         self.draft = self.authoritative.clone();
-        self.accent_color.set(
-            &self
-                .authoritative
-                .accent_color
-                .map(AccentColor::to_hex)
-                .unwrap_or_default(),
-        );
-        self.font_name.set(&self.authoritative.font_name);
-        self.monospace_font_name
-            .set(&self.authoritative.monospace_font_name);
-        self.icon_theme.set(&self.authoritative.icon_theme);
-        self.cursor_theme.set(&self.authoritative.cursor_theme);
         self.touched = false;
     }
 
     fn refresh_preview(&mut self) {
-        // Leave the last valid preview in place while a hex value is incomplete.
+        // Retain the last valid preview while a font field is incomplete.
         if let Ok(candidate) = self.candidate() {
-            self.preview = (candidate != self.authoritative).then(|| {
-                tessera_design::Design::from_theme(
-                    &candidate,
-                    if candidate.theme == self.authoritative.theme {
-                        self.loaded_theme
-                    } else {
-                        None
-                    },
-                )
-            });
+            self.preview =
+                (self.palette_editor.is_some() || candidate != self.authoritative).then(|| {
+                    if let Some(editor) = &self.palette_editor {
+                        let mut custom = candidate.clone();
+                        custom.accent_color = None;
+                        return tessera_design::Design::from_theme(&custom, Some(editor.preview));
+                    }
+                    tessera_design::Design::from_theme(
+                        &candidate,
+                        if candidate.theme == self.authoritative.theme {
+                            self.loaded_theme
+                        } else {
+                            self.selected_palette
+                        },
+                    )
+                });
         }
     }
 
     fn candidate(&self) -> Result<DesktopPreferences, &'static str> {
-        let mut preferences = self.draft.clone();
-        preferences.accent_color = match self.accent_color.as_str().trim() {
-            "" => None,
-            value => Some(AccentColor::parse_hex(value)?),
-        };
-        preferences.font_name = self.font_name.as_str().trim().to_owned();
-        preferences.monospace_font_name = self.monospace_font_name.as_str().trim().to_owned();
-        preferences.icon_theme = self.icon_theme.as_str().trim().to_owned();
-        preferences.cursor_theme = self.cursor_theme.as_str().trim().to_owned();
-        preferences.validate()?;
-        Ok(preferences)
+        self.draft.validate()?;
+        Ok(self.draft.clone())
     }
 
     /// Whether the draft differs from the authoritative profile. A draft that
@@ -116,6 +116,152 @@ impl AppearanceModule {
                 .candidate()
                 .map_or(true, |preferences| preferences != self.authoritative)
     }
+}
+
+/// Retain a configured external theme even when it is no longer installed.
+/// Keep the original available when temporarily choosing a different one.
+fn resource_choice(
+    group: &mut Group,
+    title: Message,
+    installed: &[String],
+    original: &str,
+    current: &mut String,
+    i18n: &Localizer,
+) -> bool {
+    let mut names: Vec<_> = installed.iter().map(String::as_str).collect();
+    for value in [original, current.as_str()] {
+        if !names.contains(&value) {
+            names.push(value);
+        }
+    }
+    let mut index = names
+        .iter()
+        .position(|name| *name == current)
+        .unwrap_or_default();
+    let labels: Vec<_> = names
+        .iter()
+        .map(|&name| match (title, name) {
+            (Message::IconTheme, tessera_launch_services::icons::DEFAULT_ICON_THEME) => {
+                i18n.text(Message::SystemDefault)
+            }
+            (Message::CursorTheme, DEFAULT_CURSOR_THEME) => i18n.text(Message::Automatic),
+            (Message::CursorTheme, "tessera-user-light") => i18n.text(Message::PreferLight),
+            (Message::CursorTheme, "tessera-user-dark") => i18n.text(Message::PreferDark),
+            _ => name,
+        })
+        .collect();
+    if labels.len() == 1 {
+        group.value(i18n.text(title), None, labels[0]);
+        return false;
+    }
+    let changed = if title == Message::CursorTheme
+        && names.iter().all(|v| {
+            matches!(
+                *v,
+                DEFAULT_CURSOR_THEME | "tessera-user-light" | "tessera-user-dark"
+            )
+        }) {
+        group.segmented("resource", i18n.text(title), None, &mut index, &labels)
+    } else if labels.len() > 5 {
+        use optics_ui::patterns::{ComboBox, ComboBoxItem};
+        let width = group.choice_width(240.);
+        let name = i18n.text(title);
+        group.row(name, None, true, width, |f, k| {
+            let items: Vec<_> = labels.iter().map(|s| ComboBoxItem::new(*s)).collect();
+            let combo = ComboBox::new("resource").width(width).searchable(
+                name,
+                i18n.text(Message::SearchThemes),
+                i18n.text(Message::NoMatchingThemes),
+                tessera_design::icons::Glyph::Search,
+            );
+            if let Some(next) = kit::search_choice(f, k, combo, &items, Some(index)) {
+                index = next;
+                true
+            } else {
+                false
+            }
+        })
+    } else {
+        group.choice(
+            "resource",
+            i18n.text(title),
+            None,
+            &mut index,
+            &labels,
+            true,
+        )
+    };
+    if changed {
+        *current = names[index].to_owned();
+        return true;
+    }
+    false
+}
+
+/// Drag to preview intermediate sizes, or pick an exact common value.
+/// Include the current value so opening the menu never rounds a custom size.
+fn size_row(
+    group: &mut Group,
+    title: &str,
+    current: u32,
+    presets: &[u32],
+    step: u32,
+    unit: &str,
+) -> Option<u32> {
+    let menu_width = group.choice_width(90.);
+    let mut result = None;
+    group.slider_row(title, true, menu_width, |f, k, width| {
+        let mut values = presets.to_vec();
+        let mut index = values.binary_search(&current).unwrap_or_else(|pos| {
+            values.insert(pos, current);
+            pos
+        });
+        let labels: Vec<_> = values.iter().map(|n| format!("{n}{unit}")).collect();
+        let labels: Vec<_> = labels.iter().map(String::as_str).collect();
+        let stacked = width - menu_width < 100.;
+        let controls = |f: &mut Frame| {
+            f.row()
+                .width(if stacked {
+                    width
+                } else {
+                    (width - menu_width - kit::metrics().space_md).max(1.)
+                })
+                .show(|f| {
+                    let mut value = current as f32;
+                    let range = (presets[0] as f32, presets[presets.len() - 1] as f32);
+                    if kit::slider(
+                        f,
+                        "size",
+                        kit::Name {
+                            title,
+                            description: None,
+                        },
+                        labels[index],
+                        &mut value,
+                        range,
+                        false,
+                    ) {
+                        result = Some((value / step as f32).round() as u32 * step);
+                    }
+                });
+            if kit::choice(f, k, "preset", &mut index, &labels, menu_width, false) {
+                result = Some(values[index]);
+            }
+        };
+        if stacked {
+            f.column()
+                .width(width)
+                .gap(kit::metrics().space_sm)
+                .show(controls);
+        } else {
+            f.row()
+                .width(width)
+                .gap(kit::metrics().space_md)
+                .cross(optics_ui::Align::Center)
+                .show(controls);
+        }
+    });
+    result
 }
 
 /// The localized name of `material`, as the dropdown lists it.
@@ -177,13 +323,17 @@ impl SettingsModule for AppearanceModule {
             id: APPEARANCE_MODULE_ID,
             title: Message::Appearance,
             summary: Message::AppearanceDescription,
-            icon: Glyph::Image.id(),
-            tint: PageTint::Indigo,
+            icon: tessera_design::icons::Glyph::Appearance,
             category: ModuleCategory::Personalization,
             keywords: &[
                 "theme",
+                "wallpaper",
+                "image",
+                "video",
+                "background",
+                "壁纸",
+                "背景",
                 "appearance",
-                "contrast",
                 "material",
                 "glass",
                 "blur",
@@ -197,140 +347,14 @@ impl SettingsModule for AppearanceModule {
         }
     }
 
-    fn render(&mut self, frame: &mut Frame, kit: &Kit, _out: &mut ModuleEvents) {
+    fn pinned_header(&mut self, frame: &mut Frame, kit: &Kit, height: f32) -> bool {
+        self.header(frame, kit, height);
+        true
+    }
+
+    fn render(&mut self, frame: &mut Frame, kit: &Kit, out: &mut ModuleEvents) {
         let i18n = kit.i18n();
         let mut edited = false;
-
-        kit.group(
-            frame,
-            "appearance-theme",
-            Some(i18n.text(Message::AppearanceTheme)),
-            None,
-            |group| {
-                let presets = tessera_design::themes::PRESETS;
-                let custom = self
-                    .authoritative
-                    .theme
-                    .as_deref()
-                    .filter(|s| *s != "default" && !presets.iter().any(|(id, _)| id == s));
-                let mut labels = vec![i18n.text(Message::SystemDefault)];
-                labels.extend(presets.iter().map(|(_, label)| *label));
-                if let Some(name) = custom {
-                    labels.push(name);
-                }
-                let mut selected = match self.draft.theme.as_deref() {
-                    None | Some("default") => 0,
-                    Some(id) => presets
-                        .iter()
-                        .position(|(name, _)| *name == id)
-                        .map_or(labels.len() - 1, |i| i + 1),
-                };
-                if group.segmented(
-                    "appearance-palette",
-                    i18n.text(Message::AppearanceTheme),
-                    None,
-                    &mut selected,
-                    &labels,
-                ) {
-                    self.draft.theme = selected
-                        .checked_sub(1)
-                        .and_then(|index| presets.get(index).map(|(id, _)| *id).or(custom))
-                        .map(str::to_owned);
-                    edited = true;
-                }
-                let mut scheme = match self.draft.color_scheme {
-                    ColorScheme::System => 0,
-                    ColorScheme::Dark => 1,
-                    ColorScheme::Light => 2,
-                };
-                if group.segmented(
-                    "appearance-color-scheme",
-                    i18n.text(Message::AppearanceColorScheme),
-                    None,
-                    &mut scheme,
-                    &[
-                        i18n.text(Message::SystemDefault),
-                        i18n.text(Message::PreferDark),
-                        i18n.text(Message::PreferLight),
-                    ],
-                ) {
-                    self.draft.color_scheme = match scheme {
-                        1 => ColorScheme::Dark,
-                        2 => ColorScheme::Light,
-                        _ => ColorScheme::System,
-                    };
-                    edited = true;
-                }
-
-                // Show the resolved ink including contrast adjustment and fallback.
-                let accent_title = i18n.text(Message::AccentColor);
-                let field_w = group.choice_width(metrics().field_width);
-                edited |= group.row(accent_title, None, true, field_w, |f, kit| {
-                    let gap = metrics().space_sm;
-                    let swatch_d = kit.scaled(22.0);
-                    f.row()
-                        .with_opts(&LayoutOpts {
-                            gap,
-                            cross: Align::Center,
-                            ..Default::default()
-                        })
-                        .show(|f| {
-                            let p = kit.palette();
-                            f.row()
-                                .with_opts(&LayoutOpts {
-                                    width: swatch_d,
-                                    height: swatch_d,
-                                    bg: p.accent,
-                                    border: p.control_border,
-                                    border_width: kit.design.strokes.hairline,
-                                    corner_radii: CornerRadii::uniform(swatch_d * 0.5),
-                                    ..Default::default()
-                                })
-                                .show(|_| {});
-                            kit::field(
-                                f,
-                                kit,
-                                "appearance-accent-color",
-                                Name {
-                                    title: accent_title,
-                                    description: None,
-                                },
-                                &mut self.accent_color,
-                                Some(i18n.text(Message::AccentColorPlaceholder)),
-                                field_w - swatch_d - gap,
-                            )
-                        })
-                        .1
-                });
-
-                let mut contrast = usize::from(self.draft.contrast == Contrast::High);
-                if group.segmented(
-                    "appearance-contrast",
-                    i18n.text(Message::Contrast),
-                    None,
-                    &mut contrast,
-                    &[
-                        i18n.text(Message::NormalContrast),
-                        i18n.text(Message::HighContrast),
-                    ],
-                ) {
-                    self.draft.contrast = if contrast == 1 {
-                        Contrast::High
-                    } else {
-                        Contrast::Normal
-                    };
-                    edited = true;
-                }
-
-                edited |= group.switch(
-                    "appearance-reduced-motion",
-                    i18n.text(Message::ReducedMotion),
-                    Some(i18n.text(Message::ReducedMotionDescription)),
-                    &mut self.draft.reduced_motion,
-                    true,
-                );
-            },
-        );
 
         let materials = [
             i18n.text(Message::MaterialOpaque),
@@ -338,34 +362,48 @@ impl SettingsModule for AppearanceModule {
             i18n.text(Message::MaterialFrosted),
             i18n.text(Message::MaterialLiquidGlass),
         ];
-        kit.group(
-            frame,
-            "appearance-material",
-            Some(i18n.text(Message::Material)),
-            Some(i18n.text(Message::MaterialDescription)),
-            |group| {
-                let mut material = material_index(self.draft.material);
-                if group.choice(
-                    "appearance-material",
-                    i18n.text(Message::Material),
-                    None,
-                    &mut material,
-                    &materials,
-                    true,
-                ) {
-                    self.draft.material = material_at(material);
-                    edited = true;
-                }
-                // The preference is what is edited; when a ceiling lowered
-                // it, say what is drawn and why instead of letting the two
-                // differ silently.
-                if let Some(note) =
-                    drawn_as_note(self.resolution, self.authoritative.material, i18n)
-                {
-                    group.note(Some(Tone::Warning), &note);
-                }
-                let mut on_battery = material_index(self.draft.material_power.on_battery);
-                if group.choice(
+        kit.group(frame, "appearance-style", None, None, |group| {
+            edited |= self.pick_theme(group, kit);
+            let mut scheme = usize::from(self.draft.color_scheme.or_dark() == ColorScheme::Light);
+            if group.segmented(
+                "appearance-color-scheme",
+                i18n.text(Message::AppearanceColorScheme),
+                None,
+                &mut scheme,
+                &[
+                    i18n.text(Message::PreferDark),
+                    i18n.text(Message::PreferLight),
+                ],
+            ) {
+                self.draft.color_scheme = if scheme == 1 {
+                    ColorScheme::Light
+                } else {
+                    ColorScheme::Dark
+                };
+                edited = true;
+            }
+            edited |= self.edit_palette(group, kit);
+            let mut material = material_index(self.draft.material);
+            if group.choice(
+                "appearance-material",
+                i18n.text(Message::Material),
+                Some(i18n.text(Message::MaterialDescription)),
+                &mut material,
+                &materials,
+                true,
+            ) {
+                self.draft.material = material_at(material);
+                edited = true;
+            }
+            // The preference is what is edited; when a ceiling lowered
+            // it, say what is drawn and why instead of letting the two
+            // differ silently.
+            if let Some(note) = drawn_as_note(self.resolution, self.draft.material, i18n) {
+                group.note(Some(Tone::Warning), &note);
+            }
+            let mut on_battery = material_index(self.draft.material_power.on_battery);
+            if kit.power.has_battery
+                && group.choice(
                     "appearance-material-on-battery",
                     i18n.text(Message::MaterialOnBattery),
                     Some(i18n.text(Message::MaterialPowerDescription)),
@@ -377,47 +415,50 @@ impl SettingsModule for AppearanceModule {
                         i18n.text(Message::MaterialNoLimit),
                     ],
                     true,
-                ) {
-                    self.draft.material_power.on_battery = material_at(on_battery);
-                    edited = true;
-                }
-            },
-        );
+                )
+            {
+                self.draft.material_power.on_battery = material_at(on_battery);
+                edited = true;
+            }
+            edited |= group.switch(
+                "appearance-reduced-motion",
+                i18n.text(Message::ReducedMotion),
+                Some(i18n.text(Message::ReducedMotionDescription)),
+                &mut self.draft.reduced_motion,
+                true,
+            );
+        });
 
+        let pick = self.wallpaper.render(frame, kit);
         kit.group(
             frame,
             "appearance-fonts",
             Some(i18n.text(Message::AppearanceFonts)),
             None,
             |group| {
-                edited |= group.field(
-                    "appearance-interface-font",
-                    i18n.text(Message::InterfaceFont),
-                    None,
-                    &mut self.font_name,
-                    None,
+                edited |= fonts::row(
+                    group,
+                    Message::InterfaceFont,
+                    &mut self.draft.font_name,
+                    &self.resources.fonts,
+                    i18n,
                 );
-                edited |= group.field(
-                    "appearance-monospace-font",
-                    i18n.text(Message::MonospaceFont),
-                    None,
-                    &mut self.monospace_font_name,
-                    None,
+                edited |= fonts::row(
+                    group,
+                    Message::MonospaceFont,
+                    &mut self.draft.monospace_font_name,
+                    &self.resources.mono,
+                    i18n,
                 );
-                let mut scale = self.draft.text_scale as f32;
-                let reading = format!("{:.0}%", self.draft.text_scale * 100.0);
-                if group.slider(
-                    &SliderSpec {
-                        id: "appearance-text-scale",
-                        title: i18n.text(Message::TextScale),
-                        value_text: &reading,
-                        range: (0.5, 3.0),
-                        ends: Some(("50%", "300%")),
-                        state: ControlState::Enabled,
-                    },
-                    &mut scale,
+                if let Some(scale) = size_row(
+                    group,
+                    i18n.text(Message::TextScale),
+                    (self.draft.text_scale * 100.).round() as u32,
+                    &[50, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300],
+                    5,
+                    "%",
                 ) {
-                    self.draft.text_scale = f64::from((scale * 20.0).round() / 20.0);
+                    self.draft.text_scale = f64::from(scale) / 100.;
                     edited = true;
                 }
             },
@@ -429,44 +470,51 @@ impl SettingsModule for AppearanceModule {
             Some(i18n.text(Message::AppearanceIconsAndCursor)),
             None,
             |group| {
-                edited |= group.field(
-                    "appearance-icon-theme",
-                    i18n.text(Message::IconTheme),
-                    None,
-                    &mut self.icon_theme,
-                    None,
+                edited |= resource_choice(
+                    group,
+                    Message::IconTheme,
+                    &self.resources.icons,
+                    &self.authoritative.icon_theme,
+                    &mut self.draft.icon_theme,
+                    i18n,
                 );
-                edited |= group.field(
-                    "appearance-cursor-theme",
-                    i18n.text(Message::CursorTheme),
-                    None,
-                    &mut self.cursor_theme,
-                    None,
+                edited |= resource_choice(
+                    group,
+                    Message::CursorTheme,
+                    &self.resources.cursors,
+                    &self.authoritative.cursor_theme,
+                    &mut self.draft.cursor_theme,
+                    i18n,
                 );
-                let mut size = self.draft.cursor_size as f32;
-                let reading = format!("{} px", self.draft.cursor_size);
-                if group.slider(
-                    &SliderSpec {
-                        id: "appearance-cursor-size",
-                        title: i18n.text(Message::CursorSize),
-                        value_text: &reading,
-                        range: (8.0, 128.0),
-                        ends: None,
-                        state: ControlState::Enabled,
-                    },
-                    &mut size,
+                if let Some(size) = size_row(
+                    group,
+                    i18n.text(Message::CursorSize),
+                    self.draft.cursor_size,
+                    &[8, 16, 24, 32, 40, 48, 64, 96, 128],
+                    1,
+                    " px",
                 ) {
-                    self.draft.cursor_size = size.round() as u32;
+                    self.draft.cursor_size = size;
                     edited = true;
                 }
             },
         );
 
-        kit.footnote(frame, i18n.text(Message::AppearanceApplyHint));
         self.touched |= edited;
         if edited {
+            // The picker is drawn before the editor processes its input.
+            out.redraw = true;
             self.refresh_preview();
         }
+        kit.panel.set(Some((
+            self.node,
+            crate::kit::Panel::Desktop {
+                preferences: Box::new(self.candidate().unwrap_or_else(|_| self.draft.clone())),
+                draft: self.wallpaper.candidate(),
+                on_battery: self.on_battery,
+                pick,
+            },
+        )));
     }
 
     fn preview_design(&self) -> Option<&tessera_design::Design> {
@@ -474,12 +522,15 @@ impl SettingsModule for AppearanceModule {
     }
 
     fn draft_state(&self) -> DraftState {
-        if !self.edited() {
-            DraftState::Clean
-        } else if self.candidate().is_err() {
-            DraftState::Invalid(Message::InvalidAppearanceSettings)
-        } else {
-            DraftState::Dirty
+        if self.palette_editor.is_some() {
+            return DraftState::Editing(Message::PaletteFinish);
+        }
+        if self.candidate().is_err() {
+            return DraftState::Invalid(Message::InvalidAppearanceSettings);
+        }
+        match self.wallpaper.draft_state() {
+            DraftState::Clean if self.edited() => DraftState::Dirty,
+            state => state,
         }
     }
 
@@ -500,13 +551,15 @@ impl SettingsModule for AppearanceModule {
         // The loaded palette belongs to the previous identifier. Until
         // confirmation, resolve the new preset directly from the catalog.
         if preferences.theme != self.authoritative.theme {
-            self.loaded_theme = None;
+            self.loaded_theme = self.selected_palette;
         }
+        self.wallpaper.apply(out);
         self.authoritative = preferences;
         self.touched = false;
     }
 
     fn revert(&mut self) {
+        self.wallpaper.revert();
         self.reset_editor();
     }
 
@@ -514,11 +567,23 @@ impl SettingsModule for AppearanceModule {
         // Decide against the profile the draft was edited from: an untouched
         // draft, or one edited back to where it started, follows the new
         // snapshot; a pending edit survives it.
-        let pending = self.edited();
+        let pending = self.edited() || self.palette_editor.is_some();
+        let source = snapshot
+            .power
+            .has_battery
+            .then_some(snapshot.power.on_battery);
+        if self.source != source {
+            self.source = source;
+            self.on_battery = source.unwrap_or(false);
+        }
+        self.wallpaper.update_settings(snapshot);
         self.authoritative = snapshot.preferences.clone();
         self.loaded_theme = snapshot.color_theme;
         self.resolution = snapshot.material;
         if pending {
+            // Accessibility owns contrast and can publish while this page has a draft.
+            self.draft.accessibility = self.authoritative.accessibility;
+            self.draft.contrast = self.authoritative.contrast;
             self.refresh_preview();
         } else {
             self.reset_editor();
@@ -533,16 +598,13 @@ mod tests {
     #[test]
     fn preview_is_local_until_apply_and_revert_restores_the_snapshot() {
         let mut module = AppearanceModule::new();
-        module.accent_color.set("#FFEE00");
+        module.draft.color_scheme = ColorScheme::Light;
         module.touched = true;
         module.refresh_preview();
         let preview = *module.preview_design().unwrap();
-        assert_eq!(
-            preview.colors.application_accent.components(),
-            (255, 238, 0, 255)
-        );
-        assert_eq!(module.authoritative.accent_color, None);
-        module.accent_color.set("#F");
+        assert!(preview.is_light());
+        assert_ne!(module.authoritative.color_scheme, ColorScheme::Light);
+        module.draft.font_name.clear();
         module.refresh_preview();
         assert_eq!(module.preview_design(), Some(&preview));
         module.revert();
@@ -570,13 +632,29 @@ mod tests {
     }
 
     #[test]
-    fn candidate_parses_accent_and_trims_names() {
+    fn changing_scheme_preserves_explicit_theme_overrides() {
         let mut module = AppearanceModule::new();
-        module.accent_color.set("#3366FF");
-        module.icon_theme.set(" Papirus ");
-        let preferences = module.candidate().unwrap();
-        assert_eq!(preferences.accent_color.unwrap().to_hex(), "#3366FF");
-        assert_eq!(preferences.icon_theme, "Papirus");
+        let mut snapshot = SettingsSnapshot::default();
+        snapshot.preferences.accent_color =
+            Some(tessera_desktop::settings::AccentColor::parse_hex("#3366FF").unwrap());
+        module.update_settings(&snapshot);
+        module.draft.color_scheme = ColorScheme::Light;
+        assert_eq!(
+            module.candidate().unwrap().accent_color,
+            snapshot.preferences.accent_color
+        );
+        module.select_theme(Some("forest".into()));
+        module.refresh_preview();
+        assert_eq!(
+            module.preview_design().unwrap().colors.application_accent,
+            tessera_design::Design::for_preferences(&DesktopPreferences {
+                theme: Some("forest".into()),
+                color_scheme: ColorScheme::Light,
+                ..Default::default()
+            })
+            .colors
+            .application_accent
+        );
     }
 
     #[test]
@@ -632,10 +710,10 @@ mod tests {
     }
 
     #[test]
-    fn a_draft_with_a_partial_accent_is_reported_invalid_before_apply() {
+    fn a_draft_with_an_empty_font_is_reported_invalid_before_apply() {
         let mut module = AppearanceModule::new();
         assert_eq!(module.draft_state(), DraftState::Clean);
-        module.accent_color.set("#33");
+        module.draft.font_name.clear();
         module.touched = true;
         assert_eq!(
             module.draft_state(),
@@ -644,11 +722,30 @@ mod tests {
         let mut out = ModuleEvents::default();
         module.apply(&mut out);
         assert!(out.actions.is_empty(), "an invalid draft never leaves");
-        module.accent_color.set("#3366FF");
+        module.draft.font_name = "Sans 12".into();
         assert_eq!(module.draft_state(), DraftState::Dirty);
         module.apply(&mut out);
         assert_eq!(out.actions.len(), 1);
         assert_eq!(module.draft_state(), DraftState::Clean);
+    }
+
+    #[test]
+    fn applying_a_draft_keeps_newer_accessibility_preferences() {
+        let mut module = AppearanceModule::new();
+        module.draft.theme = Some("forest".into());
+        module.touched = true;
+        let mut external = SettingsSnapshot::default();
+        external.preferences.accessibility.visual.high_contrast = true;
+        module.update_settings(&external);
+        assert_eq!(
+            module.candidate().unwrap().effective_contrast(),
+            tessera_desktop::settings::Contrast::High
+        );
+        let mut out = ModuleEvents::default();
+        module.apply(&mut out);
+        assert!(
+            matches!(&out.actions[..], [SettingsAction::SetDesktopPreferences {preferences}] if preferences.accessibility.visual.high_contrast && preferences.theme.as_deref()==Some("forest"))
+        );
     }
 
     #[test]
@@ -673,24 +770,17 @@ mod tests {
         );
         assert_eq!(module.draft_state(), DraftState::Clean);
 
-        module.icon_theme.set("Papirus");
+        module.draft.icon_theme = "Papirus".into();
         module.touched = true;
         let mut newer = external.clone();
         newer.revision += 1;
         newer.preferences.cursor_size += 8;
         module.update_settings(&newer);
         assert_eq!(
-            module.icon_theme.as_str(),
+            module.draft.icon_theme.as_str(),
             "Papirus",
             "a pending edit survives"
         );
         assert_eq!(module.draft_state(), DraftState::Dirty);
-    }
-
-    #[test]
-    fn invalid_accent_does_not_form_a_transaction() {
-        let mut module = AppearanceModule::new();
-        module.accent_color.set("blue");
-        assert!(module.candidate().is_err());
     }
 }

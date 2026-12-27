@@ -65,10 +65,12 @@ sudo ldconfig
 pkg-config --modversion optics-gfx optics-ui optics-text
 ```
 
-Each module must report `0.0.129`. The build script checks that the Optics
-`rev` pins in `Cargo.toml` match the commit in `Cargo.lock`. Pre-1.0 the Rust bindings and the library
-`SONAME` reject any other release instead of silently reading a different
-descriptor layout.
+Each module must report `0.0.131`. Rebuild native libraries and Rust
+bindings together after an upgrade. The UI descriptor layout changed
+in this release. Run `python3 -B scripts/dev.py verify-graph` in the
+canonical checkout to verify that the five Rust bindings resolve to the
+commit pinned in `Cargo.toml`. The window pacing probe also needs
+`optics-window` and `optics-app` from that release.
 
 ## Build the source tree
 
@@ -373,7 +375,7 @@ and exits with an error if `systemctl` is missing.
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | Install the matching Optics release, or point `PKG_CONFIG_PATH` at its `.pc` files |
 | `error while loading shared libraries: liboptics_gfx*.so` | Run `sudo ldconfig` after installing Optics, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.129` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.131` validates every shader artifact |
 | Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |
 | Black screen from a hardware session | Check the modifier intersection in the log, and on a hybrid-GPU machine select the other card with `TESSERA_DRM_DEVICE` |

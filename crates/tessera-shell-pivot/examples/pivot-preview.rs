@@ -12,7 +12,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "pivot-preview",
-    package: "tessera-shell-pivot",
     app_id: "dev.tessera.PivotPreview",
     title: "Tessera Pivot Preview",
     summary: "Standalone interactive preview of the Pivot launcher and command palette",

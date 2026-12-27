@@ -16,7 +16,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "prompts-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.PromptsPreview",
     title: "Tessera Trusted Prompts Preview",
     summary: "Standalone preview of Confirm, Grant, Desktop, Capability, Secret, and AppPicker prompts",

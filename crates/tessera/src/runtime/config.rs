@@ -367,7 +367,10 @@ pub(super) fn apply_config_snapshot(
     let preferences = effective_desktop_preferences(config);
     server.set_window_rules(config.map(|c| c.window_rules.clone()).unwrap_or_default());
     if let Some(c) = config {
-        server.set_remember_window_positions(c.layout.remember_window_positions);
+        server.set_window_memory(
+            c.layout.remember_window_positions,
+            c.layout.remember_window_sizes,
+        );
         server.set_minimize_animation(c.dock.minimize_animation);
         shell.set_reduced_motion(preferences.reduced_motion);
         server.set_reduced_motion(preferences.reduced_motion);
@@ -378,7 +381,7 @@ pub(super) fn apply_config_snapshot(
         server.set_keyboard_repeat(c.input.keyboard);
         server.set_keyboard_accessibility(c.accessibility.keyboard);
     } else {
-        server.set_remember_window_positions(true);
+        server.set_window_memory(true, Default::default());
         server.set_minimize_animation(tessera_desktop::dock::MinimizeAnimationStyle::default());
         shell.set_reduced_motion(preferences.reduced_motion);
         server.set_reduced_motion(preferences.reduced_motion);

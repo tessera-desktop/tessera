@@ -250,6 +250,7 @@ fn draw_plus(
 struct RecordedEvents {
     pointer_motions: Vec<(f64, f64)>,
     pointer_buttons: Vec<(u32, u32)>,
+    scroll_events: usize,
     keyboard_keys: Vec<(u32, u32)>,
     save_clicks: u32,
     slider_x: i32,
@@ -584,6 +585,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for TargetAppState {
                     }
                 }
             }
+            wl_pointer::Event::Axis { .. } => ev.scroll_events += 1,
             wl_pointer::Event::Button {
                 button,
                 state: btn_state,
@@ -1121,6 +1123,104 @@ impl NestedHarness {
             std::thread::sleep(Duration::from_millis(30));
         }
     }
+}
+
+/// Interoperate with a separately launched MCP host. The peer gets only the
+/// disposable inner session's paths and target ID. It pairs in window mode,
+/// clicks the green button once, releases the domain and creates `done`.
+/// Set `TESSERA_MCP_PEER_DIR` to a private absolute directory before running
+/// `cargo test --locked -p tessera-tests --test e2e -- --ignored --exact mcp_scopes::mcp_external_window_peer`.
+/// Read `ready.json` for the connection details and `result.json` for the
+/// application's event counts. The headless host answers test prompts only.
+#[test]
+#[ignore = "requires an external MCP peer and a private TESSERA_MCP_PEER_DIR"]
+fn mcp_external_window_peer() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("TESSERA_MCP_PEER_DIR").expect("set TESSERA_MCP_PEER_DIR"),
+    );
+    let meta = dir.symlink_metadata().unwrap();
+    assert!(dir.is_absolute() && meta.is_dir() && meta.mode() & 0o077 == 0);
+    // SAFETY: geteuid has no preconditions.
+    assert_eq!(meta.uid(), unsafe { libc::geteuid() });
+    for name in ["ready.json", "done", "result.json"] {
+        assert!(!dir.join(name).try_exists().unwrap(), "stale {name}");
+    }
+    let publish = |name: &str, value: Value| {
+        let mut pending = tempfile::NamedTempFile::new_in(&dir).unwrap();
+        serde_json::to_writer(&mut pending, &value).unwrap();
+        pending.persist_noclobber(dir.join(name)).unwrap();
+    };
+
+    // Approval input must never leave the offscreen host.
+    assert_eq!(AutomationBackend::from_env(), AutomationBackend::Headless);
+    let mut harness = NestedHarness::spawn();
+    let target = TargetWaylandApp::spawn(
+        harness.desktop.runtime_dir(),
+        harness.desktop.wayland_display(),
+        "org.tessera.McpTarget",
+        "MCP Target Editor",
+        true,
+    );
+    let window = harness
+        .desktop
+        .wait_for_window(Duration::from_secs(6), |w| {
+            w.app_id.as_deref() == Some("org.tessera.McpTarget") && w.transition.is_none()
+        })
+        .expect("target mapped");
+    harness
+        .desktop
+        .move_resize(window.id, Rect::new(30, 80, 420, 300))
+        .unwrap();
+    // Watch the right half of the modal, away from the app and its feedback.
+    let (left, top, right, bottom) = harness.center_modal_region();
+    let region = (left.midpoint(right), top, right, bottom);
+    std::thread::sleep(Duration::from_millis(400));
+    let baseline = harness.host.capture_output_image().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    publish(
+        "ready.json",
+        json!({
+            "socket": harness.desktop.ipc_socket().canonicalize().unwrap(),
+            "window_id": window.id.0,
+            "runtime_dir": harness.desktop.runtime_dir().canonicalize().unwrap(),
+            "data_dir": data.path().canonicalize().unwrap(),
+        }),
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let mut next_enter = Instant::now();
+    while !dir.join("done").is_file() {
+        assert!(Instant::now() < deadline, "external MCP peer timed out");
+        if Instant::now() >= next_enter {
+            let current = harness.host.capture_output_image().unwrap();
+            if count_diff_pixels(&baseline, &current, region, 12) > 4000 {
+                harness.host.press_key(EVDEV_KEY_ENTER).unwrap();
+                next_enter = Instant::now() + Duration::from_millis(600);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    let events = target.snapshot();
+    publish(
+        "result.json",
+        json!({
+            "save_clicks": events.save_clicks,
+            "pointer_buttons": events.pointer_buttons.len(),
+            "keyboard_keys": events.keyboard_keys.len(),
+            "scroll_events": events.scroll_events,
+            "drag_releases": events.drag_releases,
+        }),
+    );
+    assert_eq!(events.save_clicks, 1);
+    assert_eq!(
+        events.pointer_buttons,
+        [(EVDEV_BTN_LEFT, 1), (EVDEV_BTN_LEFT, 0)]
+    );
+    assert!(events.keyboard_keys.is_empty());
+    assert_eq!(events.scroll_events, 0);
+    assert_eq!(events.drag_releases, 0);
 }
 
 // ---------------------------------------------------------------------------

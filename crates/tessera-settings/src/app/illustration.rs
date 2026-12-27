@@ -2,6 +2,7 @@
 use crate::SettingsHost;
 use optics_gfx::{Arena, Brush, CanvasCommands, FillRule, Path, rgba};
 use optics_ui::{A11yRole, Input, MouseButton, Rect, Snapshot, Ui, sys};
+use tessera_design::device::clamp_rotation;
 
 #[derive(Default)]
 pub(super) struct Preview {
@@ -15,19 +16,21 @@ pub(super) struct Preview {
 struct Motion {
     progress: f32,
     offset: f32,
+    velocity: f32,
     drag: Option<Drag>,
     scroll_hold: f32,
 }
 
 struct Drag {
     start: (f32, f32),
-    initial_offset: f32,
+    last_x: f32,
     moved: bool,
 }
 
 impl Motion {
     fn cancel_drag(&mut self) {
         self.drag = None;
+        self.velocity = 0.;
         self.scroll_hold = 0.;
         self.offset = 0.;
     }
@@ -37,9 +40,10 @@ impl Motion {
         let (x, y) = input.cursor();
         if hit && input.mouse_pressed(MouseButton::Left) {
             self.scroll_hold = 0.;
+            self.velocity = 0.;
             self.drag = Some(Drag {
                 start: (x, y),
-                initial_offset: self.offset,
+                last_x: x,
                 moved: false,
             });
         }
@@ -57,7 +61,10 @@ impl Motion {
                 && y >= 0.
                 && y < input.display_size().1
             {
-                self.offset = (drag.initial_offset + dx * 0.35).clamp(-74., 22.);
+                // The near edge projects along -sin(yaw). Consume even the
+                // excess travel at a stop so reversing responds immediately.
+                self.offset = clamp_rotation(self.progress, self.offset - (x - drag.last_x) * 0.35);
+                drag.last_x = x;
             }
             if !input.mouse_down(MouseButton::Left) {
                 self.drag = None;
@@ -68,18 +75,26 @@ impl Motion {
         } else if replay && !dragged {
             self.progress = 0.;
             self.offset = 0.;
-        } else {
+        } else if self.drag.is_none() {
             self.progress = (self.progress + dt / 0.76).min(1.);
         }
         if self.scroll_hold > 0. {
             self.scroll_hold = (self.scroll_hold - dt).max(0.);
         } else if self.drag.is_none() {
-            self.offset *= (-15. * dt).exp();
+            // Exact critically damped return, independent of refresh rate.
+            // The release frame's dt includes time spent holding still.
+            if !dragged && self.offset != 0. {
+                let decay = (-24. * dt).exp();
+                let step = (self.velocity + 24. * self.offset) * dt;
+                self.offset = (self.offset + step) * decay;
+                self.velocity = (self.velocity - 24. * step) * decay;
+            }
             if reduced || self.offset.abs() < 0.1 {
                 self.offset = 0.;
+                self.velocity = 0.;
             }
         }
-        self.progress < 1. || (self.drag.is_none() && self.offset != 0.)
+        self.drag.is_none() && (self.progress < 1. || self.offset != 0.)
     }
 }
 
@@ -195,7 +210,9 @@ impl Preview {
         } else {
             return false;
         };
-        self.motion.offset = (self.motion.offset + delta * 0.35).clamp(-74., 22.);
+        self.motion.velocity = 0.;
+        self.motion.offset =
+            clamp_rotation(self.motion.progress, self.motion.offset + delta * 0.35);
         // Keep the pose across gaps between wheel steps instead of springing
         // back against each incoming sample.
         self.motion.scroll_hold = 0.14 + input.dt();
@@ -365,7 +382,10 @@ mod tests {
         });
         let snapshot = ui.snapshot().unwrap();
         let slot = bounds(&mut ui, host.illustration.unwrap().node).unwrap();
-        assert!(slot.w > 300. && slot.h > 150., "{slot:?}");
+        assert!(
+            slot.w >= slot.h && slot.h >= 168. && slot.x + slot.w < 600.,
+            "{slot:?}"
+        );
         let session = canvas
             .begin_session((), CanvasPassOptions::default())
             .unwrap();
@@ -407,6 +427,31 @@ mod tests {
     }
 
     #[test]
+    fn return_tracks_elapsed_time_and_stops_drawing_while_held() {
+        let sample = |hz: u32| {
+            let mut motion = Motion {
+                progress: 1.,
+                ..Default::default()
+            };
+            motion.update(&pointer(200., true, true), true, false, false);
+            assert!(!motion.update(&pointer(300., false, true), true, false, false));
+            assert_eq!(motion.offset, -35.);
+            assert!(motion.update(&pointer(300., false, false), true, false, false));
+            assert_eq!(motion.offset, -35.);
+            for _ in 0..hz / 10 {
+                motion.update(
+                    &Input::new((960., 720.), 1. / hz as f32),
+                    false,
+                    false,
+                    false,
+                );
+            }
+            motion.offset
+        };
+        assert!((sample(60) - sample(120)).abs() < 0.001);
+    }
+
+    #[test]
     fn drag_return_and_leave_do_not_become_clicks() {
         let mut motion = Motion {
             progress: 1.,
@@ -414,13 +459,15 @@ mod tests {
         };
         motion.update(&pointer(300., true, true), true, false, false);
         motion.update(&pointer(160., false, true), true, false, false);
-        assert!(motion.offset < -40.);
+        assert_eq!(motion.offset, 22.);
+        motion.update(&pointer(164., false, true), true, false, false);
+        assert!((motion.offset - 20.6).abs() < 0.001);
         motion.update(&pointer(300., false, false), true, true, false);
         assert_eq!(motion.progress, 1.);
         motion.update(&pointer(300., true, true), true, false, false);
         motion.update(&pointer(320., false, true), true, false, false);
         motion.update(&pointer(-10000., false, false), false, false, false);
-        assert!(motion.offset > 0.);
+        assert!(motion.offset < 0.);
         for _ in 0..50 {
             motion.update(&pointer(400., false, false), true, false, false);
         }

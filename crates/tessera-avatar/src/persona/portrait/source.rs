@@ -49,6 +49,13 @@ impl PortraitConfig {
         self.write_selection(&bytes)
     }
 
+    /// Only a private selection can be reset. Automatic candidates are read-only.
+    pub fn has_selection(&self) -> bool {
+        self.selection
+            .as_ref()
+            .is_some_and(|path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()))
+    }
+
     pub fn reset_selection(&self) -> std::io::Result<()> {
         match std::fs::remove_file(self.selection_path()?) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

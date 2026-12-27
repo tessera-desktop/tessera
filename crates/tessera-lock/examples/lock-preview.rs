@@ -162,19 +162,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "lock preview: rendering the current profile for {:?}",
         profile.username
     );
-    let graphics = if options.style.is_none() && options.background.is_none() {
-        Graphics::new(&connection)?
-    } else {
-        Graphics::new_with_options(
-            &connection,
-            GraphicsOptions {
-                style: options.style,
-                background: options.background,
-            },
-        )?
-    };
+    let graphics = Graphics::new(GraphicsOptions {
+        style: options.style,
+        background: options.background,
+    })?;
     let mut app = PreviewApp {
-        connection: connection.clone(),
         _compositor: compositor,
         wl_surface,
         _wm_base: wm_base,
@@ -237,7 +229,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 struct PreviewApp {
-    connection: Connection,
     _compositor: WlCompositor,
     wl_surface: WlSurface,
     _wm_base: XdgWmBase,
@@ -285,17 +276,11 @@ impl PreviewApp {
             .take()
             .unwrap_or(self.logical_size);
         self.logical_size = (size.0.max(1), size.1.max(1));
-        let connection = &self.connection;
         let result = if let Some(render) = &mut self.render {
             render.resize(self.logical_size, self.scale as f32)
         } else {
             self.graphics
-                .create_surface(
-                    connection,
-                    &self.wl_surface,
-                    self.logical_size,
-                    self.scale as f32,
-                )
+                .create_surface(&self.wl_surface, self.logical_size, self.scale as f32)
                 .map(|render| self.render = Some(render))
         };
         if let Err(error) = result {
@@ -464,14 +449,6 @@ impl PreviewApp {
         log::error!("lock preview: {message}");
         self.fatal.get_or_insert(message);
         self.exit = true;
-    }
-}
-
-impl Drop for PreviewApp {
-    fn drop(&mut self) {
-        if let Some(render) = self.render.take() {
-            self.graphics.destroy_surface(render);
-        }
     }
 }
 

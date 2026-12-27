@@ -14,19 +14,19 @@
 //! - Offline `--png` and `--ready-fd` captures render strictly the pure stage
 //!   without the Inspector drawer.
 
-use std::ffi::CStr;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd};
-use std::os::raw::c_void;
+
 use std::path::Path;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use ash::vk::{self, Handle};
 use optics_ui::{CursorHint, MouseButton};
 use tessera_design::{CursorShape, SettingsColors};
 use tessera_primitives::input::{KeyChar, Mods};
 use tessera_shell::Input;
+use tessera_wl_client::gpu::{Gpu, Swapchain, physical_size};
 use tessera_wl_client::{
     BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Keysym, Scroll, ScrollFrame, XkbKeyboard, run_event_loop,
 };
@@ -69,9 +69,6 @@ use crate::controls::{
 };
 use crate::host::HostState;
 use crate::png;
-
-const INSTANCE_EXTENSIONS: [&CStr; 2] = [c"VK_KHR_surface", c"VK_KHR_wayland_surface"];
-const DEVICE_EXTENSIONS: [&CStr; 1] = [c"VK_KHR_swapchain"];
 
 const STAGE_MIN_WIDTH: u32 = 320;
 const WINDOW_MIN_HEIGHT: u32 = 280;
@@ -158,21 +155,30 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
     path: &Path,
     logical_size: (f32, f32),
     scale: f32,
+    high_contrast: bool,
     settle_frames: usize,
 ) -> Result<(), String> {
     let pw = (logical_size.0 * scale).round().max(1.0) as u32;
     let ph = (logical_size.1 * scale).round().max(1.0) as u32;
+    // The pair, canvas, raw scanlines and compressed bytes coexist during export.
+    if u64::from(pw) * u64::from(ph) > 4096 * 4096 {
+        return Err(format!(
+            "PNG stage {pw}x{ph} exceeds 16 Mi pixels, reduce --size or --scale"
+        ));
+    }
     let sheet_w = pw * 2;
     let mut sheet = vec![0; sheet_w as usize * ph as usize * 4];
     for (dark, x) in [(true, 0), (false, pw)] {
         let mut host = HostState::new(dark, scale)?;
         host.reduced_motion = true;
+        host.high_contrast = high_contrast;
         host.sync_design();
         app.mount(&mut host);
         let mut canvas =
             optics_gfx::Canvas::new_cpu(pw, ph, 1.0).map_err(|e| format!("cpu canvas: {e}"))?;
-        let input = Input::new(logical_size, 0.016);
-        for _ in 0..settle_frames.max(1) {
+        for frame in 0..settle_frames.max(1) {
+            let mut input = Input::new(logical_size, 0.016);
+            app.export_input(frame, &mut input);
             app.before_frame(&mut host, &input);
             host.shell.mark_dirty();
             host.shell.prepare_frame(&input);
@@ -187,135 +193,30 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
 }
 
 // ---------------------------------------------------------------------------
-// Vulkan GPU device & Wayland swapchain bridge (matches tessera-settings)
+// Vulkan GPU device & Wayland swapchain bridge
 // ---------------------------------------------------------------------------
 
-struct AshBridge {
-    _entry: ash::Entry,
-    _instance: ash::Instance,
-    wayland: ash::khr::wayland_surface::Instance,
-    surface: ash::khr::surface::Instance,
-}
-
-impl AshBridge {
-    fn new(connection: &Connection, device: &optics_gfx::Device) -> Result<Self, String> {
-        // SAFETY: loading the system Vulkan loader has no preconditions.
-        let entry = unsafe { ash::Entry::load() }.map_err(|_| "Vulkan loader unavailable")?;
-        // SAFETY: `device` owns this VkInstance and outlives `AshBridge`.
-        let instance = unsafe {
-            ash::Instance::load(
-                entry.static_fn(),
-                vk::Instance::from_raw(device.vk_instance() as usize as u64),
-            )
-        };
-        let wayland = ash::khr::wayland_surface::Instance::new(&entry, &instance);
-        let surface = ash::khr::surface::Instance::new(&entry, &instance);
-        if connection.backend().display_ptr().is_null() {
-            return Err("Wayland display pointer is null".into());
-        }
-        Ok(Self {
-            _entry: entry,
-            _instance: instance,
-            wayland,
-            surface,
-        })
-    }
-
-    fn create_surface(
-        &self,
-        connection: &Connection,
-        surface: &WlSurface,
-    ) -> Result<vk::SurfaceKHR, String> {
-        let display = connection.backend().display_ptr();
-        let proxy = surface.id().as_ptr();
-        if display.is_null() || proxy.is_null() {
-            return Err("Wayland surface proxy is null".into());
-        }
-        let info = vk::WaylandSurfaceCreateInfoKHR::default()
-            .display(display.cast())
-            .surface(proxy.cast());
-        // SAFETY: `display` and `proxy` are live proxies of `connection`.
-        unsafe { self.wayland.create_wayland_surface(&info, None) }
-            .map_err(|e| format!("vkCreateWaylandSurfaceKHR failed: {e}"))
-    }
-
-    fn destroy_surface(&self, surface: vk::SurfaceKHR) {
-        // SAFETY: callers destroy the `optics_gfx::Surface` built on it first.
-        unsafe { self.surface.destroy_surface(surface, None) };
-    }
-}
-
-struct Graphics {
-    device: optics_gfx::Device,
-    ash: AshBridge,
-}
-
-impl Graphics {
-    fn new(connection: &Connection) -> Result<Self, String> {
-        let device = optics_gfx::Device::new(true, &INSTANCE_EXTENSIONS, &DEVICE_EXTENSIONS, 2)
-            .map_err(|e| format!("Vulkan device init failed: {e}"))?;
-        let ash = AshBridge::new(connection, &device)?;
-        Ok(Self { device, ash })
-    }
-
-    fn raw_device(&self) -> *mut c_void {
-        self.device.as_raw().cast()
-    }
-
-    fn create_surface(
-        &self,
-        connection: &Connection,
+impl GpuSurface {
+    fn new(
+        gpu: &Rc<Gpu>,
         wl_surface: &WlSurface,
         logical_size: (u32, u32),
         scale: f32,
     ) -> Result<GpuSurface, String> {
         let physical = physical_size(logical_size, scale);
-        let vk_surface = self.ash.create_surface(connection, wl_surface)?;
-        // SAFETY: `vk_surface` was created on this device's instance and is destroyed
-        // after `optics_gfx::Surface` in `destroy_surface`.
-        let surface = match unsafe {
-            optics_gfx::Surface::from_vk(
-                &self.device,
-                vk_surface.as_raw() as usize as *mut c_void,
-                physical.0,
-                physical.1,
-                true,
-            )
-        } {
-            Ok(surface) => surface,
-            Err(err) => {
-                self.ash.destroy_surface(vk_surface);
-                return Err(format!("optics_gfx::Surface::from_vk: {err}"));
-            }
-        };
-        let canvas = match optics_gfx::Canvas::new(&surface) {
-            Ok(canvas) => canvas,
-            Err(err) => {
-                drop(surface);
-                self.ash.destroy_surface(vk_surface);
-                return Err(format!("optics_gfx::Canvas::new: {err}"));
-            }
-        };
+        let target = gpu
+            .swapchain(wl_surface, physical)
+            .map_err(|err| err.to_string())?;
         Ok(GpuSurface {
-            surface,
-            canvas,
-            vk_surface,
+            target,
             logical_size,
             scale,
         })
     }
-
-    fn destroy_surface(&self, surface: GpuSurface) {
-        let vk_surface = surface.vk_surface;
-        drop(surface);
-        self.ash.destroy_surface(vk_surface);
-    }
 }
 
 struct GpuSurface {
-    surface: optics_gfx::Surface,
-    canvas: optics_gfx::Canvas,
-    vk_surface: vk::SurfaceKHR,
+    target: Swapchain,
     logical_size: (u32, u32),
     scale: f32,
 }
@@ -323,27 +224,17 @@ struct GpuSurface {
 impl GpuSurface {
     fn resize(&mut self, logical_size: (u32, u32), scale: f32) -> Result<(), String> {
         let physical = physical_size(logical_size, scale);
-        if self.surface.size() != physical {
-            self.surface
-                .resize(physical.0, physical.1)
-                .map_err(|e| format!("surface resize: {e}"))?;
-        }
+        self.target
+            .resize(physical)
+            .map_err(|e| format!("surface resize: {e}"))?;
         self.logical_size = logical_size;
         self.scale = scale;
         Ok(())
     }
 }
 
-fn physical_size(logical: (u32, u32), scale: f32) -> (u32, u32) {
-    let scale = scale.max(0.01);
-    (
-        (logical.0.max(1) as f32 * scale).round().max(1.0) as u32,
-        (logical.1.max(1) as f32 * scale).round().max(1.0) as u32,
-    )
-}
-
 // ---------------------------------------------------------------------------
-// Geometry coalescing & vsync frame pacing (matches tessera-settings)
+// Geometry coalescing & vsync frame pacing
 // ---------------------------------------------------------------------------
 
 struct Geometry {
@@ -441,9 +332,8 @@ impl Schedule {
 // ---------------------------------------------------------------------------
 
 struct App<A: PreviewApp + 'static> {
-    connection: Connection,
     qh: QueueHandle<Self>,
-    graphics: Graphics,
+    graphics: Rc<Gpu>,
 
     wl_surface: WlSurface,
     _xdg_surface: XdgSurface,
@@ -605,7 +495,7 @@ impl<A: PreviewApp + 'static> App<A> {
             return true;
         }
         // SAFETY: `graphics` outlives `inspector_ui` (torn down explicitly on exit).
-        match unsafe { InspectorUi::with_device(self.graphics.raw_device(), scale) } {
+        match unsafe { InspectorUi::with_device(self.graphics.device().as_raw().cast(), scale) } {
             Ok(ui) => {
                 self.inspector_ui = Some(ui);
                 true
@@ -663,12 +553,9 @@ impl<A: PreviewApp + 'static> App<A> {
 
         let res = match &mut self.gpu_surface {
             Some(surface) => surface.resize(size, scale),
-            None => self
-                .graphics
-                .create_surface(&self.connection, &self.wl_surface, size, scale)
-                .map(|surface| {
-                    self.gpu_surface = Some(surface);
-                }),
+            None => GpuSurface::new(&self.graphics, &self.wl_surface, size, scale).map(|surface| {
+                self.gpu_surface = Some(surface);
+            }),
         };
         if let Err(err) = res {
             eprintln!("preview: GPU surface configure failed: {err}");
@@ -690,7 +577,12 @@ impl<A: PreviewApp + 'static> App<A> {
 
     fn export_png_shortcut(&mut self) {
         let out = format!("/tmp/tessera-{}.png", self.app.meta().example);
-        match self.app.export_png(Path::new(&out), 2.0) {
+        let size = self.pane_layout(self.geometry.size).stage;
+        let high_contrast = self.host().is_some_and(|host| host.high_contrast);
+        match self
+            .app
+            .export_png(Path::new(&out), size, 2.0, high_contrast)
+        {
             Ok(()) => {
                 eprintln!("preview: wrote {out}");
                 if let Some(ui) = &mut self.inspector_ui {
@@ -1042,12 +934,11 @@ impl<A: PreviewApp + 'static> App<A> {
             let Some(gpu) = self.gpu_surface.as_mut() else {
                 return Ok(());
             };
-            let mut frame = gpu
-                .surface
+            let (surface, canvas) = gpu.target.parts();
+            let mut frame = surface
                 .begin_frame()
                 .map_err(|e| format!("begin_frame: {e}"))?;
-            let pass = gpu
-                .canvas
+            let pass = canvas
                 .begin_session(
                     &mut frame,
                     optics_gfx::CanvasPassOptions {
@@ -1174,15 +1065,16 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
         .map_err(|e| format!("wayland registry init: {e}"))?;
     let qh = event_queue.handle();
 
-    let graphics = Graphics::new(&connection)?;
+    let graphics = Gpu::new(Default::default()).map_err(|err| err.to_string())?;
 
     // Build GPU-backed Shell host and mount the component before mapping the surface.
     // SAFETY: `graphics` outlives `host` (torn down explicitly after the event loop).
-    let mut host = unsafe { HostState::with_device(graphics.raw_device(), cfg.dark, 1.0) }?;
+    let mut host =
+        unsafe { HostState::with_device(graphics.device().as_raw().cast(), cfg.dark, 1.0) }?;
     host.high_contrast = cfg.high_contrast;
     host.reduced_motion = cfg.reduced_motion;
     host.sync_design();
-    app_impl.mount_gpu(&mut host, &graphics.device);
+    app_impl.mount_gpu(&mut host, graphics.device());
 
     let compositor: WlCompositor = globals
         .bind(&qh, 1..=6, ())
@@ -1230,14 +1122,13 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
     };
     let inspector_ui = if cfg.open_inspector {
         // SAFETY: `graphics` outlives `inspector_ui` (torn down explicitly on exit).
-        unsafe { InspectorUi::with_device(graphics.raw_device(), 1.0) }.ok()
+        unsafe { InspectorUi::with_device(graphics.device().as_raw().cast(), 1.0) }.ok()
     } else {
         None
     };
     let inspector_open = cfg.open_inspector && inspector_ui.is_some();
 
     let mut app = App {
-        connection: connection.clone(),
         qh,
         graphics,
         wl_surface,
@@ -1293,14 +1184,12 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
     // and swapchain surface BEFORE `graphics` (`optics_gfx::Device`) drops.
     let idle_result = app
         .graphics
-        .device
+        .device()
         .wait_idle()
         .map_err(|err| format!("wait for preview GPU teardown: {err}"));
     drop(app.host.take());
     drop(app.inspector_ui.take());
-    if let Some(surface) = app.gpu_surface.take() {
-        app.graphics.destroy_surface(surface);
-    }
+    drop(app.gpu_surface.take());
 
     loop_result.and(idle_result)
 }

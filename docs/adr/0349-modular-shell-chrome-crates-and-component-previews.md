@@ -15,6 +15,7 @@ negative_knowledge: true
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0021](0021-chrome-component-trait.md) (`Chrome: Any`, `ChromeExclusivity`, and component-agnostic `Shell` without built-in component modules or per-component commands/events), [ADR-0278](0278-development-previews-are-cargo-examples.md) (extends `<name>-preview` Cargo examples to every shell chrome crate via a dev-only `tessera-shell-preview` harness), [ADR-0297](0297-shell-client-panel-role-and-supervision.md) (splits ordinary shell chrome, compositor chrome, application catalog, and AT-SPI accessibility into dedicated workspace crates), [ADR-0311](0311-functional-data-tree-crate-owned-assets-and-declarative-destdir-install.md) (bundled shell icons live under `crates/tessera-shell-catalog/assets/icons/`)
 - Related: [ADR-0263](0263-first-party-crates-carry-the-tessera-namespace-prefix.md) (package naming conformity), [ADR-0174](0174-universal-model-motion-view-chrome-architecture.md) (`INV-ARCH-49` motion lint), [ADR-0166](0166-decoupled-native-accessibility-architecture-across-compositor-and-optics.md) (AT-SPI bridge)
+- Amended by: [ADR-0356](0356-workspace-preview-entry-points.md) — one Skylight preview for HUD readings and modal battery alerts
 
 ---
 

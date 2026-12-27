@@ -1,238 +1,153 @@
 [Verification Index](index.md) > Manual Verification Playbook
 
----
+# Manual verification playbook
 
-# Manual Verification Playbook
+Run these checks from the repository root in a terminal on your Wayland
+desktop after [development setup](../setup.md). Pick the part you changed.
+Run one example at a time and close it before starting the next.
 
-Scenario-based recipes for running Tessera during development and checking a
-change by hand, ordered by the
-[verification ladder](../../standards/verification.md#2-the-verification-ladder).
-Every block is copy-paste ready from the repository root.
+| I want to check | Start here |
+| --- | --- |
+| A panel, menu, animation or layout | [Dial walkthrough](#dial-in-a-window) or [all shell components](previews/shell.md#what-to-check-in-each-example) |
+| Battery warning severity and dismissal | [Skylight alert](previews/shell.md#skylight-battery-alert) |
+| Search, responsive layout, drafts or errors | [Settings](#settings) |
+| Password field and rejection feedback | [Lock preview](#lock-preview) |
+| Window focus, notifications or changes across processes | [Nested desktop](#nested-desktop) |
+| Monitor modes, physical input or real authentication | [Hardware checks](#hardware-checks) |
 
-For first-time build and startup, see the
-[Build and Run guide](../../../how-to/build-and-run.md) and the
-[Local Verification](../local-verification.md).
-For area-specific depth, see [Surface Verification](surface-verification.md)
-and [VT/DRM Verification](vt-drm-verification.md). Record results in the
-[Support Matrix](support-matrix.md).
-
----
-
-## 1. Scenario Decision Matrix
-
-Select the cheapest scenario that can fail for your change:
-
-| Verification Target | Recommended Scenario | External Dependencies | Execution Overhead |
-| :--- | :--- | :--- | :--- |
-| **Logic, protocol codecs, schemas, config, IPC, audit** | **[Scenario 0](#2-scenario-0-core-and-private-wayland)** | Rust, Python and Wayland build dependencies | No display |
-| **Lock screen UI, avatar, credential interaction** | **[Scenario 1A: Lock Screen Preview](#1a-lock-screen-preview)** | Wayland host only (Zero compositor required) | Instant window |
-| **Settings UI, presets, compact rail, fault states** | **[Scenario 1D: Settings Preview](#1d-settings-preview-wire-level-mock-ipc)** | Wayland host only (Zero compositor required) | Instant window |
-| **Compositor runtime, window management, chrome, layout** | **[Scenario 2: Nested Compositor](#4-scenario-2-nested-compositor-inside-an-existing-desktop)** | Full host Wayland desktop + Optics C libraries | Single isolated client window |
-| **MCP computer-use scopes (`window`, `workspace`, `desktop`), glow, agent feedback, handoff** | **[Scenario 2: Nested Compositor](#4-scenario-2-nested-compositor-inside-an-existing-desktop)** + **[MCP Verification](mcp-verification.md)** | Isolated nested session + `tessera-mcp` | Single isolated client window (escalate to VT/DRM only for KMS plane fallback) |
-| **Inner Wayland client protocols, dmabuf, xdg-shell** | **[Scenario 3: Inner Client Injection](#5-scenario-3-inner-client-injection--protocol-checks)** | Running nested instance | Client process |
-| **Physical KMS scanout, VT switching, multi-GPU** | **[Scenario 4: Direct VT/DRM](#6-scenario-4-direct-vtdrm-hardware-session)** | Physical Linux TTY + rootless seat | Bare-metal session switch |
-| **Full workspace unit & doc suite** | **[Scenario 5: Full Workspace Test Suite](#7-scenario-5-full-workspace-test-suite)** | Full native stack + Optics | ~10-20 seconds |
-
----
-
-## 2. Scenario 0. Core and private Wayland
-
-Run the same [core test plan](../../standards/testing.md#test-plans) as CI.
-It covers logic, protocol serialization, audit, configuration and IPC.
-Cargo also builds the reference client and the Wayland server. They
-exchange frames on private sockets without a desktop or installed Optics.
+## Dial in a window
 
 ```bash
-cargo nextest run --locked -p tessera-tests --no-default-features --test integration
-cargo nextest run --locked -p tessera-tests --no-default-features --features window-pacing --test e2e -E 'test(reference_window_pace::)'
+cargo run --example dial-preview -- --tab dial
 ```
 
----
+Click inside the preview to give it keyboard focus. The Inspector beside
+or below the panel controls the simulated desktop.
 
-## 3. Scenario 1: Fast Surface Previews (Zero Compositor)
+- [ ] Press `Alt+B` twice. Hover over the battery after each press. The
+      charging status should change and then return to its original state.
+- [ ] Press `Alt+N`, then `Alt+E`. Find the new notification in Echo. Press
+      `Alt+D` to return to Dial. Check that the two tabs never overlap.
+- [ ] Press `Ctrl+T` to switch themes and `Ctrl+H` to toggle high contrast.
+      Read the labels and compare active and inactive controls.
+- [ ] Hide the Inspector with `F12`, resize the window and switch tabs again.
+      Check that the controls remain visible and respond to clicks.
+- [ ] Press `Ctrl+Q` to close the preview.
 
-### 1A. Lock Screen Preview
+For a transient banner, run [Echo's own example](previews/shell.md).
+For delivery from a different process, follow the [nested Echo check](nested-verification.md#check-echo).
 
-Test lock screen layout, avatars, input animations, and credential handling
-without touching PAM or locking the actual host session:
+## Settings
+
+Start with the mock desktop. Edits in this example use the preview server.
 
 ```bash
-cargo run --locked -p tessera-lock --example lock-preview
+cargo run --example settings-preview -- --size 960x680 appearance
 ```
 
-- Type any text and press `Enter` to simulate successful authentication.
-- Press `Escape` to close the preview window.
-- `Backspace` and `Ctrl+U` test production credential buffer edits.
-- Pass `--background <path>` to test independent wallpaper rendering.
-- For preview conventions, see [Surface Verification](surface-verification.md).
-
-### 1C. Automated Headless Surface Capture for Agents
-
-While a preview window is running, take a pixel-exact cropped snapshot via CLI
-without GUI screenshot utilities:
+- [ ] Press `Ctrl+F`, type `dock`, pause and press `Enter`. The Dock page
+      opens. Press `Escape` to clear the filter. All categories return and
+      Dock stays selected.
+- [ ] Return to Appearance and choose another color scheme. The preview
+      changes and the Apply bar appears. Visit another page. A dot should
+      mark Appearance in the sidebar.
+- [ ] Return to Appearance and click **Revert**. The original scheme returns,
+      and the dot and Apply bar disappear.
+- [ ] Narrow the window below 640 logical pixels. Use the top menu to change
+      pages. Widen it again. The sidebar should highlight the page you chose.
+- [ ] Close the window and run the next command to check a rejected edit.
 
 ```bash
-windows=$(cargo run --locked -p tessera -- window -j)
-preview_region=$(printf '%s' "$windows" | jq -r \
-  'map(select(.app_id == "dev.tessera.LockPreview")) | last |
-    "\(.position.x),\(.position.y),\(.size.w),\(.size.h)"')
-
-cargo run --locked -p tessera -- display capture \
-  --region "$preview_region" \
-  /tmp/lock-preview.png
+cargo run --example settings-preview -- \
+  --mode reject-stale --size 420x360 appearance
 ```
 
-### 1D. Settings Preview (Wire-Level Mock IPC)
+Choose a different scheme. At this width, both buttons should fit below
+the pending-change message. Click **Apply**. Check that a rejection notice
+appears and the rejected choice does not become the saved setting.
+Close the window with `Ctrl+Q`.
 
-Inspect Settings pages, responsive `<640px` rail layout, multi-display/touchpad controls, and rejection banners without starting a compositor ([ADR-0257](../../../adr/0257-explicit-ipc-socket-override-and-settings-preview-harness.md)):
+See [Settings presets and fault modes](previews/settings.md)
+for touchpads, multiple displays, read-only and disconnected sessions.
+
+## Lock preview
+
+Use only dummy text. This example runs in an ordinary window and performs
+no PAM authentication.
 
 ```bash
-cargo run --locked -p tessera-settings --example settings-preview -- \
-  --preset multi-display display
+cargo run --example lock-preview -- --password test
 ```
 
-- Presets: `--preset desktop|multi-display|laptop|minimal`
-- Fault/authority modes: `--mode live|read-only|reject-stale|reject-locked|disconnected`
-- Fixed sizes: `--size 540x720` (compact top-bar layout), `--size 960x680` (standard), `--size 1440x900` (wide)
-- Run `--mock-server-only --socket /tmp/mock-settings.sock` to test an unmodified production `tessera-settings --socket /tmp/mock-settings.sock` or `tessera --socket /tmp/mock-settings.sock`.
-- For full preview options and agent capture recipes, see [Surface Verification](surface-verification.md#verify-settings).
+- [ ] Type a few characters, press `Backspace`, then `Ctrl+U`. Check that
+      the masked input shrinks and then clears.
+- [ ] Enter `wrong` and press `Enter`. Check the rejection message and
+      verify that the field accepts another attempt.
+- [ ] Enter `test` and press `Enter`. The preview should close and
+      your host desktop should stay unlocked. Use `Escape` to exit early.
 
----
+## Nested desktop
 
-## 4. Scenario 2: Nested Compositor Inside an Existing Desktop
-
-### Purpose
-
-Run the production Tessera compositor as a regular client window inside
-an existing graphical Wayland session (GNOME, Sway, Hyprland, or a host Tessera
-desktop).
-
-### Prerequisites
-
-Build the supervised session binaries once into the same target directory so
-the compositor's runtime discovery (`trusted_sibling_program`) finds them:
+In terminal A, start the full desktop inside a host window.
 
 ```bash
-cargo build --locked -p tessera-idle -p tessera-lock
+TESSERA_PREVIEW=dial ./scripts/run-nested-session.sh --instance review
 ```
 
-### Execution Command
+Wait for the window and note the inner `WAYLAND_DISPLAY` printed in the log.
+Click outside Dial to dismiss it. Use the [startup route table](nested-verification.md#2-startup-routes)
+to open a different surface on the next run.
+
+| Goal | What to do | Pass when |
+| --- | --- | --- |
+| [Notifications](nested-verification.md#check-echo) | Start with `echo`, send a message from terminal B and dismiss it in the sheet. | The item disappears from both the sheet and the nested IPC list. |
+| [Settings integration](nested-verification.md#check-settings) | Preview a change, revert it, then apply it and reopen Settings. | The nested shell follows the applied value and the host stays unchanged. Restore the original value. |
+| [Focus and resizing](#inner-clients) | Open two clients and switch between them. | Only the focused client receives typing and both windows redraw cleanly. |
+
+### Inner clients
+
+Use the actual display name from terminal A in place of `wayland-N`. If
+Foot is installed, run these commands in two separate host terminals.
 
 ```bash
-mkdir -p /tmp/tessera-dev/tessera
-TESSERA_PREVIEW=dial \
-TESSERA_BACKEND=nested \
-XDG_DATA_HOME=/tmp/tessera-dev \
-XDG_DATA_DIRS=$HOME/.local/share:/usr/local/share:/usr/share \
-cargo run --locked -p tessera
+WAYLAND_DISPLAY=wayland-N foot --title=First
 ```
-
-### Essential Parameter Explanations
-
-- `TESSERA_BACKEND=nested`: Forces nested presentation mode inside the existing
-  display server.
-- `XDG_DATA_HOME=/tmp/tessera-dev`: Isolates agent principal/grant stores from
-  the host session.
-- `TESSERA_PREVIEW=dial`: Opens Dial at startup,
-  bypassing the host compositor's interception of the global `Super+S`
-  shortcut. Post sample notifications with `tessera notification send`.
-- `XDG_DATA_DIRS`: Preserves desktop asset and application discovery when
-  `XDG_DATA_HOME` is redirected.
-
-> [!NOTE]
-> Only one process can own `$XDG_RUNTIME_DIR/tessera.sock`. A nested instance
-> started beside an active host session will log an address-in-use warning and
-> run cleanly without IPC.
-
-For complete nested backend details, see
-[Nested Backend Development](../nested-backend.md).
-
----
-
-## 5. Scenario 3: Inner Client Injection & Protocol Checks
-
-### Purpose
-
-Check application launch, buffer negotiation, and window state inside the
-nested compositor.
-
-### Execution
-
-1. Start the nested compositor (Scenario 2) and note the inner display printed
-   in the log:
-   ```text
-   server: listening on WAYLAND_DISPLAY=wayland-1
-   ```
-2. Open a separate terminal and target the inner display:
 
 ```bash
-# Launch a terminal inside the nested session
-WAYLAND_DISPLAY=wayland-1 foot
-
-# Query inner Wayland protocols and dmabuf v4 tranches
-WAYLAND_DISPLAY=wayland-1 wayland-info
-
-# Launch a Flatpak client inside
-flatpak run --env=WAYLAND_DISPLAY=wayland-1 <app_id>
+WAYLAND_DISPLAY=wayland-N foot --title=Second
 ```
 
----
+1. Locate **First** and **Second** inside the nested desktop. Click each one
+   and type a different word without pressing Enter. The other word should
+   remain unchanged.
+2. Drag a window edge, then resize the outer window. Check the terminal
+   contents for stale strips or clipped text.
+3. Open and dismiss a panel. Click a terminal and type again. Check that
+   only that terminal receives the keys. Close both clients.
 
-## 6. Scenario 4: Direct VT/DRM Hardware Session
+For protocol inspection, run `WAYLAND_DISPLAY=wayland-N wayland-info`
+from another host terminal. For an installed Flatpak, substitute its app ID
+in `flatpak run --env=WAYLAND_DISPLAY=wayland-N APP_ID` and check that its
+window appears inside Tessera.
 
-### Purpose
+### Nested smoke checklist
 
-Verify real KMS atomic modesetting, direct scanout, display hotplug, and
-VT switching on physical GPU hardware.
+- [ ] The outer window opens and shows wallpaper and Dock.
+- [ ] The requested panel opens, responds and dismisses cleanly.
+- [ ] An inner client receives input and redraws after resizing.
+- [ ] Closing the outer window ends the session and returns terminal A to
+      the prompt. If needed, press `Ctrl+C` there.
 
-### Execution
+## Hardware checks
 
-1. **Build before switching VTs** (never compile in bare VT to avoid compiler latency and hangs):
-   ```bash
-   cargo build --locked --release -p tessera
-   ```
-2. Switch to a bare TTY (`Ctrl+Alt+F3`), log in, and run:
-   ```bash
-   TESSERA_BACKEND=drm RUST_LOG=info target/release/tessera
-   ```
-   *(For multi-GPU systems, specify `TESSERA_DRM_DEVICE=/dev/dri/card1`)*.
+Use the [VT/DRM guide](vt-drm-verification.md) for a physical session,
+the [multi-output procedure](multi-output-acceptance.md) for monitor changes
+and the [physical lock procedure](surface-verification.md#verify-a-physical-session)
+for authentication. Read the recovery steps before switching sessions.
 
-For extensive hardware verification steps (mixed-refresh rates, atomic planes),
-see the detailed guide: [VT/DRM Verification](vt-drm-verification.md). For the
-gated overlay candidate, complete-set `TEST_ONLY`, and deactivation matrix, see
-[How to Validate KMS Overlay Offload](../../../how-to/kms-overlay-validation.md).
+## Record your result
 
----
-
-## 7. Scenario 5: Full Workspace Test Suite
-
-Before opening a pull request, run the automated suites across the workspace.
-Runner and layout rules are in [Testing Standards](../../standards/testing.md):
-
-```bash
-# Default parallel unit, integration, and e2e tests
-cargo nextest run --locked
-
-# Or test a single crate under edit
-cargo nextest run --locked -p tessera-shell --lib
-```
-
----
-
-## 8. 30-Second Smoke Checklist
-
-Run [Scenario 2](#4-scenario-2-nested-compositor-inside-an-existing-desktop)
-and confirm each point before opening a pull request:
-
-- [ ] **Startup**: Compositor window appears without panics or swapchain errors.
-- [ ] **Chrome**: Background wallpaper and Dock render cleanly at scale.
-- [ ] **Shortcuts & Panels**: Dial or Settings open and respond to focus.
-- [ ] **Client Interaction**: Inner client window opens, accepts keyboard/pointer
-      input, and resizes properly.
-- [ ] **Dynamic Resize**: Resizing the outer host window updates the nested
-      output resolution seamlessly.
-- [ ] **Teardown**: Pressing `Ctrl+C` terminates cleanly without hanging threads
-      or orphaned sockets.
-
-When a run changes what is known about an area, update its row in the
-[Support Matrix](support-matrix.md) in the same change.
+For each check, note the command, starting state, action, expected result
+and what you saw. Mark it **passed**, **failed** or **not run**. Include
+the scale, window size and a screenshot when reporting visual problems.
+Keep preview and nested observations separate in the [support matrix](support-matrix.md).

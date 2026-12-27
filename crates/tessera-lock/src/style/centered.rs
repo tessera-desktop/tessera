@@ -1,7 +1,7 @@
 //! The `centered` composition: a conventional centered identity column.
 //!
 //! Clock and credentials share a portrait-friendly column with a persona
-//! avatar (photo or built-in silhouette) above a rounded credential
+//! avatar (photo or initials) above a rounded credential
 //! field.
 
 use optics_gfx::{CanvasCommands, GradientStop};
@@ -51,7 +51,6 @@ impl StylePainter for CenteredPainter {
         if frame.state.presentation() == crate::PresentationMode::Ambient && progress <= 0.02 {
             return;
         }
-        let avatar_style = self.visual.design.avatars.for_role(AvatarRole::LockHero);
         let avatar_x = layout.avatar_x * frame.scale;
         let avatar_y = (layout.avatar_y + (1.0 - progress) * 18.0) * frame.scale;
         let avatar_size = layout.avatar_size * frame.scale;
@@ -65,35 +64,7 @@ impl StylePainter for CenteredPainter {
                     ..Default::default()
                 },
             );
-        } else {
-            let [red, green, blue] = self.visual.palette.avatar_fill;
-            canvas.fill_rrect(
-                avatar_x,
-                avatar_y,
-                avatar_size,
-                avatar_size,
-                avatar_size * 0.5,
-                0.0,
-                optics_gfx::rgba(red, green, blue, (255.0 * progress) as u8),
-            );
         }
-        // A hairline frames both real avatars and the flat initial fallback.
-        // It must remain a stroke: filling this shape is what washed the old
-        // blue fallback toward white.
-        let ring_color = avatar_style
-            .ring
-            .with_alpha((f32::from(avatar_style.ring.a()) * progress).round() as u8)
-            .raw();
-        canvas.stroke_rrect(
-            avatar_x,
-            avatar_y,
-            avatar_size,
-            avatar_size,
-            avatar_size * 0.5,
-            0.0,
-            ring_color,
-            avatar_style.ring_width * frame.scale,
-        );
 
         // Rounded credential field.
         let field_x = (layout.field_x + frame.feedback_offset) * frame.scale;
@@ -214,12 +185,12 @@ impl StylePainter for CenteredPainter {
         let alpha = (255.0 * frame.progress) as u8;
         let shifted_avatar_y = layout.avatar_y + (1.0 - frame.progress) * 18.0;
         if frame.avatar.is_none() {
-            let avatar_style = self.visual.design.avatars.for_role(AvatarRole::LockHero);
-            ui.set_theme(lock_theme(
-                &self.visual.design,
-                self.visual.palette.avatar_foreground,
-                alpha,
-            ));
+            let avatar_style = self
+                .visual
+                .design
+                .avatars
+                .for_role(AvatarRole::LockHero)
+                .for_seed(profile.avatar_seed());
             ui.place(
                 "lock-avatar-label",
                 &chrome_place(
@@ -232,27 +203,10 @@ impl StylePainter for CenteredPainter {
                     centered_layer(),
                 ),
                 |ui| {
-                    ui.row()
-                        .with_opts(&LayoutOpts {
-                            width: layout.avatar_size,
-                            height: layout.avatar_size,
-                            padding: optics_ui::Insets::ZERO,
-                            cross: Align::Center,
-                            ..Default::default()
-                        })
-                        .show(|ui| {
-                            ui.flex(1.0);
-                            ui.spacer(0.0);
-                            ui.label_with(
-                                &profile.initials,
-                                &optics_ui::LabelOpts {
-                                    size: layout.avatar_size * avatar_style.initials_scale,
-                                    ..Default::default()
-                                },
-                            );
-                            ui.flex(1.0);
-                            ui.spacer(0.0);
-                        });
+                    let opacity = ui.opacity();
+                    ui.set_opacity(opacity * frame.progress);
+                    avatar_style.render_fallback(ui, &profile.initials, layout.avatar_size);
+                    ui.set_opacity(opacity);
                 },
             );
         }

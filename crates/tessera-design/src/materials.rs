@@ -419,7 +419,9 @@ pub fn selection(design: &Design, selected: bool) -> LayoutOpts {
 #[must_use]
 pub fn card(design: &Design) -> LayoutOpts {
     LayoutOpts {
-        bg: design.colors.card_surface,
+        bg: design.surfaces.tile.body,
+        border: design.surfaces.tile.border,
+        border_width: design.surfaces.tile.border_width,
         corner_radii: CornerRadii::uniform(design.radii.card),
         ..Default::default()
     }

@@ -13,7 +13,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "dock-preview",
-    package: "tessera-shell-dock",
     app_id: "dev.tessera.DockPreview",
     title: "Tessera Dock Preview",
     summary: "Standalone interactive preview of the four-edge adaptive Dock",

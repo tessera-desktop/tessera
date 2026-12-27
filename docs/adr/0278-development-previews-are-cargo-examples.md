@@ -18,6 +18,7 @@ negative_knowledge: true
   examples instead of `dev-preview`-gated `[[bin]]` targets)
 - Related: [ADR-0147](0147-process-bootstrap-seam-and-runtime-environment-facts.md) (bootstrap admission), [ADR-0195](0195-panic-discipline-and-poison-recovery.md) (panic discipline)
 - Amended by: [ADR-0349](0349-modular-shell-chrome-crates-and-component-previews.md) — extends `<name>-preview` Cargo examples to every shell chrome component crate via the dev-only `tessera-shell-preview` harness
+- Extended by: [ADR-0356](0356-workspace-preview-entry-points.md) — root example discovery and Cargo metadata checks
 
 ---
 

@@ -33,8 +33,3 @@ workspace = true
 name = "skylight-preview"
 path = "examples/skylight-preview.rs"
 test = true
-
-[[example]]
-name = "battery-alert-preview"
-path = "examples/battery-alert-preview.rs"
-test = true

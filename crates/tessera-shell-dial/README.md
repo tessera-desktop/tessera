@@ -10,8 +10,8 @@ independently at its configured edge ([ADR-0326](../../docs/adr/0326-flexible-ho
 ## Preview
 
 ```bash
-cargo run --locked -p tessera-shell-dial --example dial-preview
-cargo run --locked -p tessera-shell-dial --example dial-preview -- --tab echo --png /tmp/dial.png
+cargo run --example dial-preview
+cargo run --example dial-preview -- --tab echo --png /tmp/dial.png
 ```
 
 ## Scope

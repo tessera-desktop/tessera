@@ -9,8 +9,6 @@ const MAX_DIMENSION: u32 = 16_384;
 pub struct PreviewMeta {
     /// Example binary name (e.g. `"dial-preview"`).
     pub example: &'static str,
-    /// Workspace package name (e.g. `"tessera-shell-dial"`).
-    pub package: &'static str,
     /// Stable Wayland `app_id` (e.g. `"dev.tessera.DialPreview"`).
     pub app_id: &'static str,
     /// Window title (e.g. `"Tessera Dial Preview"`).
@@ -23,7 +21,7 @@ pub struct PreviewMeta {
     pub extra_help: &'static str,
 }
 
-/// Common CLI options shared by every chrome preview (ADR-0278, `previews.md`).
+/// Common CLI options shared by every chrome preview (ADR-0278, ADR-0356).
 #[derive(Debug, Clone)]
 pub struct CommonArgs {
     pub dark: bool,
@@ -199,10 +197,7 @@ pub fn parse_size(raw: &str) -> Result<(u32, u32), String> {
 fn print_help(meta: PreviewMeta) {
     println!("{} — {}\n", meta.title, meta.summary);
     println!("USAGE:");
-    println!(
-        "  cargo run -p {} --example {} -- [OPTIONS]\n",
-        meta.package, meta.example
-    );
+    println!("  cargo run --example {} -- [OPTIONS]\n", meta.example);
     println!("STANDARD OPTIONS:");
     println!("  --theme dark|light     Initial appearance (default: dark)");
     println!("  --high-contrast        Enable high-contrast tokens");
@@ -239,7 +234,6 @@ mod tests {
 
     const TEST_META: PreviewMeta = PreviewMeta {
         example: "test-preview",
-        package: "tessera-shell-preview",
         app_id: "dev.tessera.TestPreview",
         title: "Test Preview",
         summary: "Unit test preview",

@@ -41,6 +41,15 @@ pub struct Portrait {
 }
 
 impl Portrait {
+    /// A missing photo lets the host draw live initials. A failed decode
+    /// remains distinguishable so a reload can retain the last good image.
+    pub fn load_photo(device: &Device, config: &PortraitConfig) -> Result<Option<Self>, Error> {
+        config
+            .try_user_pixels()?
+            .map(|pixels| Self::upload(device, &pixels, false))
+            .transpose()
+    }
+
     /// First load always succeeds with a styled default silhouette when no
     /// valid user photo is available.
     pub fn load(
@@ -48,9 +57,9 @@ impl Portrait {
         config: &PortraitConfig,
         palette: DefaultPortraitPalette,
     ) -> Result<Self, Error> {
-        match config.try_user_pixels() {
-            Ok(Some(pixels)) => Self::upload(device, &pixels, false),
-            Ok(None) | Err(_) => Self::default_styled(device, palette),
+        match Self::load_transactional(device, config, palette) {
+            Err(Error::NoUsableSource) => Self::default_styled(device, palette),
+            result => result,
         }
     }
 
@@ -61,8 +70,8 @@ impl Portrait {
         config: &PortraitConfig,
         palette: DefaultPortraitPalette,
     ) -> Result<Self, Error> {
-        match config.try_user_pixels()? {
-            Some(pixels) => Self::upload(device, &pixels, false),
+        match Self::load_photo(device, config)? {
+            Some(photo) => Ok(photo),
             None => Self::default_styled(device, palette),
         }
     }

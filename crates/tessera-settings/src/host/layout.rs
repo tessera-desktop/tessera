@@ -11,6 +11,7 @@ impl SettingsHost {
         f.set_theme(palette.theme(&design));
         self.illustration = None;
         self.page_top = 0.0;
+        self.drag_area = None;
         let root = LayoutOpts {
             width: size.0.max(1.0),
             height: size.1.max(1.0),
@@ -58,8 +59,18 @@ impl SettingsHost {
         };
         let page_w = (size.0 - gutter * 2.0).clamp(1.0, m.page_max_width);
         let mut kit = Kit::new(design, i18n, *palette, page_w, self.text_scale());
+        kit.power = self.snapshot.as_ref().map(|s| s.power).unwrap_or_default();
+        kit.compact = compact;
+        kit.font_samples = Some(&self.font_samples);
+        kit.palettes = Some(&self.palettes);
+        kit.palette_error = self.palette_error.take();
         kit.zone_event = self.zone_event.take();
+        kit.account = self.account.as_ref();
+        kit.account_status = self.account_status;
+        kit.portrait_custom = self.portrait_custom;
+        kit.portrait_editing = self.portrait_editing;
         kit.portrait_status = self.portrait_status;
+        kit.has_portrait_photo = self.has_portrait_photo;
         kit.wallpaper_picked = self.wallpaper_picked.take();
         kit.wallpaper_status = self.wallpaper_status;
         let metadata = self.modules.get(self.selected);
@@ -75,13 +86,33 @@ impl SettingsHost {
                 ..Default::default()
             })
             .show(|f| {
+                let pinned = self.snapshot.is_some()
+                    && self
+                        .modules
+                        .module_mut(self.selected)
+                        .is_some_and(|page| page.pinned_header(f, &kit, size.1));
+                // Balance the scroll track so cards line up with a fixed header.
+                let theme = f.theme();
+                let leading = if pinned {
+                    theme.scrollbar_width()
+                        + theme.scrollbar_edge_inset()
+                        + theme.scrollbar_content_gap()
+                } else {
+                    0.
+                };
                 f.scroll_area(self.selected.as_str())
                     .flex(1.0)
                     .padding_insets(Insets::trbl(
-                        if compact { m.space_xl } else { 28.0 },
+                        if pinned {
+                            0.
+                        } else if compact {
+                            m.space_xl
+                        } else {
+                            28.0
+                        },
                         0.0,
-                        40.0,
-                        0.0,
+                        m.space_xl,
+                        leading,
                     ))
                     .show(|f| {
                         f.column()
@@ -111,11 +142,9 @@ impl SettingsHost {
                                             );
                                             return;
                                         }
-                                        if let Some(module) = metadata {
+                                        if let Some(module) = metadata.filter(|_| !pinned) {
                                             kit.page_header(
                                                 f,
-                                                module.icon,
-                                                module.tint,
                                                 i18n.text(module.title),
                                                 i18n.text(module.summary),
                                             );
@@ -173,16 +202,24 @@ impl SettingsHost {
                     });
                 if explicit && self.snapshot.is_some() {
                     let state = self.modules.draft_state(self.selected);
-                    if state != DraftState::Clean {
+                    if matches!(state, DraftState::Dirty | DraftState::Invalid(_)) {
                         bar = apply_bar(f, &kit, state);
                     }
                 }
             });
+        self.account_request = kit.account_request.take();
         self.illustration = kit.illustration.get();
         self.panel = kit.panel.take();
+        if let Some(request) = kit.palette_request.take() {
+            self.palette_request = Some(request);
+        }
+        self.redraw = events.redraw;
         self.overlay_open = f.has_open_overlay();
         if dismiss_notice {
             self.notice = None;
+        }
+        if let Some(page) = events.navigate {
+            self.redraw |= self.navigate(page.as_str());
         }
         for action in events.actions {
             self.queue(action);
@@ -203,19 +240,16 @@ enum BarAction {
     Revert,
 }
 
-/// The floating bar under an explicit-apply page with pending edits: what
-/// is pending (or what blocks it), Revert, and Apply.
+/// Fixed sibling of the scroll area. Keep actions on the page grid and
+/// reserve a second line only when the localized status needs it.
 fn apply_bar(f: &mut Frame, kit: &Kit, state: DraftState) -> BarAction {
     let m = metrics();
     let p = *kit.palette();
     let i18n = kit.i18n();
-    let (dot, message, can_apply) = match state {
-        DraftState::Invalid(reason) => (p.critical, i18n.text(reason), false),
-        DraftState::Dirty | DraftState::Clean => (
-            p.accent_text,
-            i18n.text(Message::SettingsUnsavedChanges),
-            true,
-        ),
+    let (message, can_apply) = match state {
+        DraftState::Editing(_) | DraftState::Clean => return BarAction::None,
+        DraftState::Invalid(reason) => (i18n.text(reason), false),
+        DraftState::Dirty => (i18n.text(Message::SettingsUnsavedChanges), true),
     };
     let revert = i18n.text(Message::SettingsRevert);
     let apply = i18n.text(Message::SettingsApply);
@@ -223,52 +257,60 @@ fn apply_bar(f: &mut Frame, kit: &Kit, state: DraftState) -> BarAction {
         .iter()
         .map(|label| kit.measure(f, label, kit.body_size()) + 2.0 * m.space_md)
         .sum::<f32>()
-        + m.space_md;
-    let text_w = (kit.width - m.space_lg - 8.0 - 2.0 * m.space_md - buttons - m.space_sm).max(80.0);
+        + m.space_sm;
+    let inline = kit.width - buttons - 2.0 * m.space_sm;
+    let stacked = inline < kit.measure(f, message, kit.caption_size());
     let mut action = BarAction::None;
-    f.row()
-        .with_opts(&LayoutOpts {
-            padding: Insets::trbl(m.space_sm, 0.0, m.space_lg, 0.0),
-            ..Default::default()
-        })
-        .show(|f| {
-            f.row()
-                .with_opts(&LayoutOpts {
-                    width: kit.width,
-                    min_height: kit.scaled(52.0),
-                    padding: Insets::trbl(
-                        m.space_sm + 2.0,
-                        m.space_sm + 2.0,
-                        m.space_sm + 2.0,
-                        m.space_lg,
-                    ),
-                    gap: m.space_md,
-                    cross: Align::Center,
-                    bg: p.elevated,
-                    border: p.control_border,
-                    border_width: kit.design.strokes.hairline,
-                    corner_radii: CornerRadii::uniform(m.card_radius),
-                    shadow: p.float_shadow(),
-                    ..Default::default()
-                })
-                .show(|f| {
-                    kit.dot(f, dot);
-                    kit.prose(
-                        f,
-                        message,
-                        kit.body_size(),
-                        if can_apply { p.text } else { p.text_secondary },
-                        text_w,
-                    );
-                    f.flex(1.0);
-                    f.spacer(0.0);
-                    if kit::button(f, kit, revert, false, false) {
-                        action = BarAction::Revert;
-                    }
-                    if kit::button(f, kit, apply, true, !can_apply) {
-                        action = BarAction::Apply;
-                    }
-                });
+    let opts = LayoutOpts {
+        width: kit.width,
+        padding: Insets::xy(0., m.space_sm),
+        gap: m.space_sm,
+        cross: Align::Center,
+        ..Default::default()
+    };
+    let status = |f: &mut Frame| {
+        kit.prose(
+            f,
+            message,
+            kit.caption_size(),
+            if can_apply {
+                p.text_secondary
+            } else {
+                p.critical
+            },
+            if stacked { kit.width } else { inline },
+        );
+    };
+    let mut controls = |f: &mut Frame| {
+        f.flex(1.0);
+        f.spacer(0.0);
+        if kit::button(f, kit, revert, false, false) {
+            action = BarAction::Revert;
+        }
+        if kit::button(f, kit, apply, true, !can_apply) {
+            action = BarAction::Apply;
+        }
+    };
+    if stacked {
+        f.column()
+            .with_opts(&LayoutOpts {
+                cross: Align::Stretch,
+                ..opts
+            })
+            .show(|f| {
+                status(f);
+                f.row()
+                    .with_opts(&LayoutOpts {
+                        gap: m.space_sm,
+                        ..Default::default()
+                    })
+                    .show(controls);
+            });
+    } else {
+        f.row().with_opts(&opts).show(|f| {
+            status(f);
+            controls(f);
         });
+    }
     action
 }

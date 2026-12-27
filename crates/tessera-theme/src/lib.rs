@@ -28,3 +28,26 @@ pub fn builtin(name: &str) -> Option<ColorTheme> {
         .find(|(id, _)| *id == name)
         .map(|(_, palette)| *palette)
 }
+
+/// Write both variants, including semantic colors inherited from the source.
+/// Use the file reader as the single authority on contrast and luminance.
+pub fn encode(theme: ColorTheme) -> Result<String, String> {
+    use std::fmt::Write;
+    let mut text = String::from("schema_version = 1\n");
+    for (variant, p) in [("dark", theme.dark), ("light", theme.light)] {
+        writeln!(text, "\n[{variant}]").map_err(|e| e.to_string())?;
+        for (key, value) in [
+            ("accent", p.accent),
+            ("background", p.background),
+            ("surface", p.surface),
+            ("foreground", p.foreground),
+            ("danger", p.danger),
+            ("warning", p.warning),
+            ("success", p.success),
+        ] {
+            writeln!(text, "{key} = \"{}\"", value.to_hex()).map_err(|e| e.to_string())?;
+        }
+    }
+    parse(&text)?;
+    Ok(text)
+}

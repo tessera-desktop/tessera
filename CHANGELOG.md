@@ -14,6 +14,32 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+## [0.0.138] - 2026-12-28
+
+### Changed
+
+- Settings now groups wallpaper, fonts, icons and cursor controls under
+  [Appearance](docs/reference/settings.md#appearance-and-wallpaper).
+  Preview changes on a simulated desktop, or copy a palette and edit its
+  light and dark colors. `tessera-settings wallpaper` still opens Appearance.
+- User Accounts handles account actions separately from Apply and Revert.
+  Automatic portraits show initials when no account photo is available.
+- Rebuild the native libraries and Rust bindings together for Optics 0.0.131.
+  Shell, Settings, lock and previews share the Wayland swapchain lifecycle
+  described in [ADR-0358](docs/adr/0358-wayland-client-presentation.md).
+- Settings uses Skrifa for font samples. A newer paste request supersedes
+  an unfinished read, and moving focus prevents delivery to another field.
+- Run [component previews](docs/dev/guides/verification/previews/index.md)
+  from the workspace root with `cargo run --example <name>-preview`.
+  The standalone `battery-alert-preview` target has moved to
+  `cargo run --example skylight-preview -- --mode battery-alert`.
+  Existing `--percent` and `--critical` options follow the mode.
+- Floating windows now restore explicit resizes by default. Moving or closing
+  a window leaves client-selected dimensions alone. Set
+  `[layout].remember_window_sizes` to `"always"` for the previous behavior or
+  `"never"` to disable size memory independently of position. Older saved sizes
+  apply only in `"always"` mode. See [window rules](docs/reference/config.md#window-rules).
+
 ## [0.0.137] - 2026-12-27
 
 ### Removed

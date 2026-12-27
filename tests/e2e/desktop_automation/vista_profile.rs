@@ -648,7 +648,6 @@ fn vista_resource_lifecycle_and_mid_upload_exit_recovery() {
 
     // Verify normal operation after cleanup: fresh clients map, stream, and
     // vista toggles advance frames without presentation errors.
-    let frames_before = desktop.frame_stats().unwrap().total_frames;
     let (clients, mut sockets) = map_clients(&mut desktop, 2, timeout);
     desktop
         .wait_for(timeout, "post-cleanup windows mapped", |d| {
@@ -656,19 +655,22 @@ fn vista_resource_lifecycle_and_mid_upload_exit_recovery() {
         })
         .unwrap();
     assert_eq!(command(&mut sockets, Action::Play), vec![2, 2]);
+    let frames_before = desktop.frame_stats().unwrap().total_frames;
     desktop.toggle_vista().unwrap();
     std::thread::sleep(Duration::from_millis(180));
     desktop.toggle_vista().unwrap();
     std::thread::sleep(Duration::from_millis(180));
+    // Keep streaming until IPC publishes a new sample. Pausing first can
+    // leave a healthy, idle compositor just short of its next publication.
+    desktop
+        .wait_for(timeout, "post-cleanup frame stats", |d| {
+            Ok((d.frame_stats()?.total_frames > frames_before).then_some(()))
+        })
+        .unwrap();
     let commits = command(&mut sockets, Action::Pause);
     assert!(
         commits.iter().all(|&c| c > 2),
         "post-cleanup clients must stream normally: {commits:?}"
-    );
-    let frames_after = desktop.frame_stats().unwrap().total_frames;
-    assert!(
-        frames_after > frames_before,
-        "compositor frames must advance after cleanup ({frames_before} -> {frames_after})"
     );
     desktop.assert_no_presentation_errors();
     drop(sockets);

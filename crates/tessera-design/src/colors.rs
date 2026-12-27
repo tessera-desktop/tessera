@@ -16,7 +16,6 @@ use optics_ui::Color;
 use tessera_desktop::settings::{ColorScheme, Contrast};
 use tessera_theme::{Rgb as AccentColor, Semantic};
 
-use crate::settings::PageTint;
 use crate::tokens::DefaultPortraitColors;
 use crate::{Design, Interaction, interaction::Feedback};
 
@@ -55,11 +54,22 @@ pub(crate) fn mix_opaque(a: Color, b: Color, t: f32) -> Color {
     Color::rgba(lerp(ar, br), lerp(ag, bg), lerp(ab, bb), 255)
 }
 
-#[cfg(test)]
 fn rgb(color: Color) -> AccentColor {
     let (red, green, blue, alpha) = color.components();
     debug_assert_eq!(alpha, 255);
     AccentColor { red, green, blue }
+}
+
+pub(crate) fn avatar_ink(seed: u32) -> (Color, Color) {
+    const SWATCHES: [[u8; 3]; 5] = [
+        [57, 83, 111],
+        [40, 86, 75],
+        [90, 73, 125],
+        [118, 70, 40],
+        [69, 79, 94],
+    ];
+    let [r, g, b] = SWATCHES[seed as usize % SWATCHES.len()];
+    (Color::rgba(r, g, b, 255), Color::rgba(255, 255, 255, 255))
 }
 
 /// Semantic color roles shared across Tessera-owned surfaces.
@@ -257,11 +267,7 @@ impl DialColors {
             surface: opaque(s.surface),
             surface_recessed: opaque(s.control),
             border: c.panel_border,
-            tile_border_width: if design.contrast == Contrast::High {
-                1.
-            } else {
-                0.
-            },
+            tile_border_width: design.surfaces.tile.border_width,
             text: c.application_text,
             text_muted: opaque(s.secondary),
             accent: c.application_accent,
@@ -270,6 +276,27 @@ impl DialColors {
             selection_surface: opaque(s.accent.subtle),
             control_track: c.slider_track,
             control_knob: c.slider_knob,
+        }
+    }
+
+    /// Lift only the active quick controls. Keep the original selection
+    /// colour when a custom accent would compromise text or glyph contrast.
+    #[must_use]
+    pub fn quick_tile_surface(&self, active: bool) -> Color {
+        if !active {
+            return self.surface_recessed;
+        }
+        let base = self.selection_surface;
+        if self.is_light() || self.tile_border_width > 0. {
+            return base;
+        }
+        let lifted = base.lerp(self.accent, 0.025);
+        if rgb(lifted).contrast_ratio(rgb(self.text)) >= 4.5
+            && rgb(lifted).contrast_ratio(rgb(self.accent_text)) >= 3.
+        {
+            lifted
+        } else {
+            base
         }
     }
 
@@ -321,12 +348,11 @@ pub struct SettingsColors {
     pub rail: Color,
     /// Resting surface of a settings group.
     pub card: Color,
-    pub card_border: Color,
-    /// Hairline between rows that share a card.
-    pub divider: Color,
+    /// Shared edge for nested groups and controls.
+    pub border: Color,
+    pub border_width: f32,
     /// Resting surface of a control that sits on a card.
     pub control: Color,
-    pub control_border: Color,
     /// Wells: text fields, segmented tracks.
     pub sunken: Color,
     /// Menus, popovers, and the floating apply bar.
@@ -349,8 +375,6 @@ pub struct SettingsColors {
     pub warning: Color,
     pub critical: Color,
     pub success: Color,
-    /// Glyphs on category tints. The system accent has its own ink.
-    pub on_tint: Color,
     pub on_accent: Color,
 }
 
@@ -365,31 +389,40 @@ impl SettingsColors {
         let surface = opaque(s.surface);
         let control = opaque(s.control);
         let edge = opaque(s.border);
-        let rule = if high {
-            edge
+        // Extend the built-in neutral ramp by one step to separate the
+        // canvas and groups. Preserve explicit theme planes.
+        let base = if light {
+            Design::light()
         } else {
-            surface.lerp(c.application_text, 0.12)
+            Design::dark()
         };
+        let (canvas, card) =
+            if s.background != base.semantic.background || s.surface != base.semantic.surface {
+                (c.application_surface, surface)
+            } else if light {
+                (c.application_surface, opaque(s.recessed))
+            } else {
+                (opaque(s.recessed), surface)
+            };
         Self {
             light,
             high_contrast: high,
-            canvas: c.application_surface,
+            canvas,
             rail: if light {
                 control
             } else {
-                c.application_surface.lerp(surface, 0.5)
+                canvas.lerp(surface, 0.5)
             },
-            card: surface,
-            card_border: rule,
-            divider: rule,
+            card,
+            border: design.surfaces.tile.border,
+            border_width: design.surfaces.tile.border_width,
             control,
-            control_border: edge,
             sunken: if light {
                 opaque(s.hover)
             } else {
                 opaque(s.recessed)
             },
-            elevated: surface,
+            elevated: card,
             shadow: c.shadow_ink.with_alpha(if light { 46 } else { 120 }),
             text: c.application_text,
             text_secondary: opaque(s.secondary),
@@ -405,27 +438,27 @@ impl SettingsColors {
             warning: opaque(s.warning),
             critical: c.critical,
             success: c.validation,
-            on_tint: Color::rgba(255, 255, 255, 255),
             on_accent: c.on_accent,
         }
     }
+}
 
-    /// The resolved color of a page tint, tuned per scheme like the system
-    /// colors it follows.
+impl Design {
+    /// The Dock uses a stable application seed until artwork is available.
     #[must_use]
-    pub fn tint(&self, tint: PageTint) -> Color {
-        let (dark, light) = match tint {
-            PageTint::Blue => ((10, 132, 255), (0, 122, 255)),
-            PageTint::Indigo => ((94, 92, 230), (88, 86, 214)),
-            PageTint::Purple => ((191, 90, 242), (175, 82, 222)),
-            PageTint::Pink => ((255, 55, 95), (255, 45, 85)),
-            PageTint::Orange => ((255, 149, 10), (255, 141, 0)),
-            PageTint::Green => ((48, 196, 84), (40, 186, 78)),
-            PageTint::Teal => ((50, 178, 205), (36, 160, 190)),
-            PageTint::Graphite => ((128, 128, 136), (138, 138, 146)),
-        };
-        let (r, g, b) = if self.light { light } else { dark };
-        Color::rgba(r, g, b, 255)
+    pub fn dock_icon_fallback(&self, seed: usize) -> (Color, Color) {
+        const SWATCHES: [([u8; 3], [u8; 3]); 7] = [
+            ([10, 132, 255], [0, 122, 255]),
+            ([94, 92, 230], [88, 86, 214]),
+            ([191, 90, 242], [175, 82, 222]),
+            ([255, 55, 95], [255, 45, 85]),
+            ([255, 149, 10], [255, 141, 0]),
+            ([48, 196, 84], [40, 186, 78]),
+            ([50, 178, 205], [36, 160, 190]),
+        ];
+        let (dark, light) = SWATCHES[seed % SWATCHES.len()];
+        let [r, g, b] = if self.is_light() { light } else { dark };
+        (Color::rgba(r, g, b, 255), Color::rgba(255, 255, 255, 255))
     }
 }
 
@@ -624,6 +657,9 @@ mod tests {
         let dark = DialColors::dark();
         let light = DialColors::light();
 
+        assert_ne!(dark.quick_tile_surface(true), dark.selection_surface);
+        assert_eq!(light.quick_tile_surface(true), light.selection_surface);
+        assert_eq!(dark.quick_tile_surface(false), dark.surface_recessed);
         assert_eq!(dark.scheme, ColorScheme::Dark);
         assert_eq!(light.scheme, ColorScheme::Light);
         assert_eq!(

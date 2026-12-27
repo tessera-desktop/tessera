@@ -22,17 +22,18 @@ path = "examples/settings-preview/main.rs"
 test = true
 
 [dependencies]
-ash.workspace = true
 optics-gfx.workspace = true
 optics-gfx-sys.workspace = true
 optics-ui.workspace = true
 optics-ui-sys.workspace = true
 libc.workspace = true
 log.workspace = true
+tessera-theme.workspace = true
 tessera-design.workspace = true
-tessera-wl-client.workspace = true
+tessera-wl-client = { workspace = true, features = ["gpu"] }
 tessera-desktop.workspace = true
 tessera-env.workspace = true
+tessera-launch-services.workspace = true
 tessera-i18n.workspace = true
 tessera-ipc.workspace = true
 tessera-primitives.workspace = true
@@ -40,12 +41,16 @@ tessera-protocol.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 
+tessera-assets.workspace = true
 tessera-image.workspace = true
 tessera-avatar = { workspace = true, features = ["persona"] }
 tessera-dbus.workspace = true
 # Settings renders live WYSIWYG wallpaper previews (image and video)
 # and reads the bundled fallback image.
 tessera-wallpaper = { workspace = true, features = ["renderer"] }
+
+tempfile.workspace = true
+skrifa.workspace = true
 
 [build-dependencies]
 optics-build.workspace = true

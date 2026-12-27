@@ -69,11 +69,8 @@ pub trait PreviewApp {
         false
     }
 
-    /// Logical size used for headless `--png` Dark+Light export.
-    fn export_size(&self) -> (f32, f32) {
-        let (w, h) = self.meta().default_size;
-        (w as f32, h as f32)
-    }
+    /// Seed only the offline export. Interactive frames use real seat input.
+    fn export_input(&self, _frame: usize, _input: &mut tessera_shell::Input) {}
 
     /// Number of settle frames before capturing a headless `--png` export.
     fn export_settle_frames(&self) -> usize {
@@ -81,17 +78,24 @@ pub trait PreviewApp {
     }
 
     /// Export a headless Dark+Light HiDPI comparison PNG.
-    fn export_png(&mut self, path: &Path, scale: f32) -> Result<(), String> {
-        let size = self.export_size();
+    fn export_png(
+        &mut self,
+        path: &Path,
+        size: (u32, u32),
+        scale: f32,
+        high_contrast: bool,
+    ) -> Result<(), String> {
+        let size = (size.0 as f32, size.1 as f32);
         let settle = self.export_settle_frames();
-        window::export_dark_light_pair_for(self, path, size, scale, settle)
+        window::export_dark_light_pair_for(self, path, size, scale, high_contrast, settle)
     }
 }
 
 /// Standard entry point for a `<name>-preview` Cargo example (ADR-0278).
 pub fn run_preview<A: PreviewApp + 'static>(mut app: A, common: CommonArgs) -> ExitCode {
+    let stage_size = common.size.unwrap_or(app.meta().default_size);
     if let Some(path) = common.png.as_deref() {
-        return match app.export_png(path, common.scale) {
+        return match app.export_png(path, stage_size, common.scale, common.high_contrast) {
             Ok(()) => {
                 println!("wrote {}", path.display());
                 ExitCode::SUCCESS
@@ -104,7 +108,6 @@ pub fn run_preview<A: PreviewApp + 'static>(mut app: A, common: CommonArgs) -> E
     }
 
     let meta = app.meta();
-    let stage_size = common.size.unwrap_or(meta.default_size);
     let open_inspector = common.open_inspector();
 
     if common.ready_fd.is_none() {

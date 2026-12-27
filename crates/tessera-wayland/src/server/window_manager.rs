@@ -319,9 +319,14 @@ impl Server {
         self.state.window_rules = rules;
     }
 
-    /// Set whether window positions and geometries are remembered across restarts.
-    pub fn set_remember_window_positions(&mut self, remember: bool) {
-        self.state.remember_window_positions = remember;
+    /// Install the two independent placement preferences together (ADR-0355).
+    pub fn set_window_memory(
+        &mut self,
+        positions: bool,
+        sizes: tessera_desktop::window_rule::SizeMemory,
+    ) {
+        self.state.remember_window_positions = positions;
+        self.state.remember_window_sizes = sizes;
     }
 
     /// Set the reduced-motion policy (ADR-0029, from `[ui] reduced_motion`).

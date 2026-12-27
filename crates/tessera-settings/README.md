@@ -16,8 +16,8 @@ window opening.
 
 - **Library** (`src/lib.rs`): everything that needs no display server.
   - `module` — the `SettingsModule` contract and `ModuleRegistry`: stable ids
-    (also the deep-link segment), localized titles and summaries, icons and
-    identity tints, categories, search keywords, apply policy,
+    (also the deep-link segment), localized titles and summaries,
+    categories, semantic navigation icons, search keywords, apply policy,
     and — for explicit-apply modules — the draft state, apply,
     and revert the window's apply bar drives.
   - `kit` — the design kit every page is built from
@@ -31,8 +31,8 @@ window opening.
     text-holding geometry grows
     with the accessibility text scale, and a row whose control would crowd
     its title stacks the control beneath it.
-  - `catalog` registers twelve pages.
-    Display, Input, Power, Appearance, Wallpaper, Sound, Dock, Hot Zones,
+  - `catalog` registers eleven pages.
+    Display, Input, Power, Appearance (including wallpaper), Sound, Dock, Hot Zones,
     Accessibility and Privacy use compositor or local portal snapshots.
     User Accounts and About stay available offline.
   - `host.rs` owns the registry, selection, search, connection state and
@@ -40,10 +40,20 @@ window opening.
     disconnected.
   - `host/navigation.rs` builds the sidebar and compact page picker. Module
     metadata is fixed at registration. Locale and query changes refresh the
-    localized titles and search groups.
+    localized titles and search groups. Wide navigation uses a labeled icon
+    per page and separates groups with space. The compact menu keeps the
+    same order. Search accepts localized category names and returns one
+    flat list with the same icons.
   - `host/layout.rs` composes the window, page header, connection notices,
     selected module and explicit apply bar.
 - **Binary** (`src/main.rs`, `src/app/`)
+  - `app/appearance.rs` discovers fonts via optional Fontconfig `fc-list`
+    and enumerates installed themes once at startup. Icons use the shared
+    launcher roots (`~/.icons`, XDG data directories and pixmaps) and
+    visible `index.theme` files. Cursors honor `XCURSOR_PATH` before the
+    same defaults. Only themes with a default SVG, SVGZ or PNG pointer
+    are offered alongside bundled cursors. Binary Xcursor sprites are
+    unsupported by the compositor. Headless hosts use deterministic defaults.
   - `app/mod.rs` starts the Wayland client and coordinates the event loop.
     Edits leave the outbox before poll.
   - `app/window.rs` handles shell events. One dispatch batch applies the last
@@ -54,15 +64,21 @@ window opening.
   - `app/gpu.rs` — builds the Optics UI before acquiring a swapchain image.
     Unchanged pointer and caret updates skip presentation. The device canvas
     requests its own repaints for gestures and animation.
-  - `app/accounts.rs` reads local account names once. `app/panels/` renders
-    the primary-display diagram, Dock animation and portrait. Worker threads
-    handle the file chooser, wallpaper decoding and static portrait thumbnails.
+  - `app/accounts.rs` resolves the current user and optional account tools on
+    demand. Account operations run outside the compositor outbox. The preview
+    uses a fictional account and never starts a system account tool.
+  - `app/panels/` renders
+    the desktop preview, primary-display diagram, Dock animation and portrait. Worker threads
+    handle the file chooser, wallpaper decoding and portrait crops.
     The preview executable suppresses portrait writes.
   - `app/seat.rs` handles Wayland pointer events, keyboard shortcuts and cursor
     shapes. `app/input.rs` translates coordinates and accumulates input until
     the next build.
   - `app/selection.rs` and `app/clipboard.rs` handle the Wayland clipboard for text
-    fields (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`).
+    fields (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`). Only the newest request can
+    deliver text. Failed reads cancel the pending Optics paste.
+  - `app/appearance/samples.rs` uses Skrifa on a worker to turn a pair of
+    glyphs into an Optics icon for each font family.
   - `app/link.rs` — the compositor link (below).
   - `app/instance.rs` — the per-session single-instance socket.
 
@@ -109,7 +125,7 @@ Follow the four-layer workflow ([ADR-0257](../../docs/adr/0257-explicit-ipc-sock
 cargo nextest run --locked -p tessera-settings
 
 # Layer 2: standalone preview window with wire-level mock IPC (no compositor)
-cargo run --locked -p tessera-settings --example settings-preview -- \
+cargo run --example settings-preview -- \
   --preset multi-display display
 
 # Layer 3: run the nested session in one terminal
@@ -127,8 +143,8 @@ Run the same preset, build profile, font configuration and machine for
 comparisons. Repeat the run to check for scheduling noise.
 
 ```sh
-cargo run --locked -p tessera-settings --example settings-preview -- --benchmark --preset multi-display
-TESSERA_SETTINGS_TRACE_FRAMES=1 cargo run --locked -p tessera-settings --example settings-preview -- --device MateBook
+cargo run --example settings-preview -- --benchmark --preset multi-display
+TESSERA_SETTINGS_TRACE_FRAMES=1 cargo run --example settings-preview -- --device MateBook
 ```
 
 The headless benchmark warms up for 40 frames and measures 240 builds per
@@ -174,11 +190,11 @@ then a neutral monitor when the chassis is also unknown.
 Run these commands at the repository root.
 
 ```sh
-cargo run -p tessera-settings --example settings-preview -- about
-cargo run -p tessera-settings --example settings-preview -- --list-devices
-cargo run -p tessera-settings --example settings-preview -- --device MateBook --size 420x360
-cargo run -p tessera-settings --example settings-preview -- --device MacStudio --mode disconnected
-cargo run -p tessera-settings --example settings-preview -- --device Unknown
+cargo run --example settings-preview -- about
+cargo run --example settings-preview -- --list-devices
+cargo run --example settings-preview -- --device MateBook --size 420x360
+cargo run --example settings-preview -- --device MacStudio --mode disconnected
+cargo run --example settings-preview -- --device Unknown
 ```
 
 The preview uses the current computer even with a mock settings preset.

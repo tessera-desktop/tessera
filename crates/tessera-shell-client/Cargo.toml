@@ -26,7 +26,6 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-ash.workspace = true
 libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -50,7 +49,7 @@ tessera-shell-dock = { workspace = true, optional = true }
 tessera-shell-pivot = { workspace = true, optional = true }
 tessera-shell-dial = { workspace = true, optional = true }
 tessera-launch-services.workspace = true
-tessera-wl-client.workspace = true
+tessera-wl-client = { workspace = true, features = ["gpu"] }
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 wayland-scanner.workspace = true

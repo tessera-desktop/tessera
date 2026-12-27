@@ -13,11 +13,19 @@ holds daily live controls only; its gear opens Settings.
 | `tessera-settings PAGE` | Open Settings on one page, for example `tessera-settings display` |
 | Launcher entry **Settings** | Open Settings |
 
-Only one Settings window runs per session: a later invocation switches the
-open window to its page and raises it. `Ctrl+F` focuses search, `Enter` in
-search opens the first result, and `Escape` clears the search. Text fields use
-the standard Wayland clipboard: `Ctrl+C` and `Ctrl+X` publish the selection,
-and `Ctrl+V` pastes from any other client.
+Opening Settings again brings the existing window to the front and selects
+the requested page. In the sidebar, press `Ctrl+F` to search and `Enter` to
+open the first match. Press `Escape` or click **Cancel** to restore the full
+list. Narrow windows show a page menu in the top bar.
+
+A highlight marks the current page. A dot beside a page means it has unapplied
+changes. An error dot means the draft needs attention. Select the page to
+review the details and apply or revert the changes.
+
+Text fields use the Wayland clipboard. `Ctrl+C` and `Ctrl+X` publish the
+selection, and `Ctrl+V` requests text from the current selection. If you
+switch fields while Settings reads the clipboard, the text cannot enter
+the new field. A second paste supersedes any unfinished request.
 
 Buttons and navigation rows keep the arrow cursor. The current page stays
 highlighted while the pointer moves over another row. Keyboard navigation
@@ -30,13 +38,12 @@ device previews keep their grab cursors.
 |------|----------|----------------|---------|
 | `display` | Hardware | 15-second preview, then explicit Keep changes | Tessera output model and direct DRM backend: default topology, automatic/extend/mirror role, mode, scale, primary, arrangement |
 | `input` | Hardware | Instant | Tessera input policy and libinput backend (keyboard repeat, mouse and touchpad) |
-| `power` | System | Explicit Apply button | Named profiles for dimming, locking, display power and sleep on each power source |
-| `appearance` | Personalization | Preview locally, then Apply | [Color themes](config.md#color-themes), accent, scheme, contrast, desktop preferences and portal projection |
-| `wallpaper` | Personalization | Live WYSIWYG preview, then Apply | Still/animated image and video wallpaper, file chooser, and battery pause policy |
+| `power` | Hardware | Explicit Apply button | Named profiles for dimming, locking, display power and sleep on each power source |
+| `appearance` | Personalization | Preview locally, then Apply | [Color themes](config.md#color-themes), scheme, materials, wallpaper, fonts, icons and cursor |
 | `sound` | Personalization | Instant, gain commits on release | [System sound effects](config.md#system-sounds), theme, independent gain and five event categories |
 | `dock` | Personalization | Instant | Tessera `[dock]` configuration |
 | `hot-zones` | Personalization | Explicit Apply button | Tessera [hot zone bindings](config.md#hot-zones) |
-| `accessibility` | Personalization | Instant | Tessera accessibility preferences |
+| `accessibility` | System | Instant | Tessera accessibility preferences |
 | `users` | System | Current user only | Local accounts and Tessera portrait |
 | `privacy` | System | Instant (local portal) | Persisted ScreenCast permissions (`org.atrium.Portal.ScreenCastPermissions`) |
 | `about` | System | Read-only | Local device, processor, memory, operating system and kernel |
@@ -61,18 +68,31 @@ fails, enter an absolute path and select **Use photo**.
 
 Clicking the portrait also opens the photo chooser. **Automatic portrait**
 removes the saved selection and looks for existing [account photos](persona.md).
-If none is available, Tessera displays its built-in silhouette. The development
+If none is available, Tessera displays your initials. The development
 preview keeps changes in memory.
 
-## Wallpaper
+## Appearance and wallpaper
 
-Open **Settings → Wallpaper** or run `tessera-settings wallpaper`.
-The 16:9 preview canvas renders the active draft live using the same wallpaper
-engine as the compositor — including animated images and video playback.
-Choose **Apply** to persist and activate the wallpaper, or **Revert**
-to discard draft edits. **Pause animated wallpaper on battery** suspends
-animated decoding and playback on battery or in Power Saver mode; fullscreen
-occlusion and the lock screen always suspend playback automatically.
+Open **Settings → Appearance**. Each theme card pairs its dark and light
+colors. Hover for its name or click to preview it on the simulated desktop.
+Select **+** to copy the current palette. Pick colors or enter `#RRGGBB`
+values for each scheme. **Save palette** adds a new [theme file](config.md#color-themes).
+**Apply** activates it. Reverting the selection leaves saved files intact.
+
+Scroll to **Wallpaper**. The old
+`tessera-settings wallpaper` shortcut also opens Appearance. Choose an image
+or video. The desktop above the controls stays visible as you scroll.
+On a device with a system battery, switch between **Plugged in** and
+**On battery** to preview panel opacity
+and animated wallpaper playback. This switch only changes the simulation.
+The real desktop uses the current power source. On mains-only devices,
+Appearance, Power Management and Sound hide battery-specific controls
+and preserve the corresponding preferences.
+
+**Apply** saves the edited preferences and wallpaper. **Revert** restores
+both drafts. On battery or in Power Saver mode, **Pause animated wallpaper
+on battery** suspends playback. Locking the session or covering the
+desktop with a fullscreen window always pauses playback.
 
 ## Dock
 
@@ -113,10 +133,14 @@ perimeter triggers. Keyboard shortcuts remain available in either case.
 Open **Settings → Privacy** or run `tessera-settings privacy` to audit and
 revoke persisted ScreenCast permissions granted through
 `xdg-desktop-portal-atrium` ([ADR-0328](../adr/0328-tiered-screencast-persistence-and-revocation.md)).
-Each row shows the application identifier, target label, and whether any capture
-session is currently live. **Revoke** deletes a single grant and immediately
-terminates any active ScreenCast session backed by it; **Revoke all** clears
-every persisted grant and closes all corresponding live sessions. Raw restore
+Settings fetches permissions when you first open Privacy. **Refresh** updates
+the list and sharing status. Grants with the same application identifier,
+source type and target label share one row. Open **Details** to inspect
+individual grants, most recently used first.
+
+Confirming **Revoke** deletes one grant and stops any sharing that uses it.
+Confirming **Revoke All** clears every persisted grant and closes the
+corresponding live sessions. Raw restore
 tokens are never exposed by the portal management interface.
 
 ## Settings Transactions

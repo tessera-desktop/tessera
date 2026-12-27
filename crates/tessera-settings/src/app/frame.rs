@@ -114,18 +114,16 @@ impl App {
         }
         let result = match &mut self.surface {
             Some(surface) => surface.resize(size, scale),
-            None => self
-                .graphics
-                .create_surface(
-                    &self.connection,
-                    &self.wl_surface,
-                    size,
-                    scale,
-                    self.clipboard_host.as_user_data(),
-                )
-                .map(|surface| {
-                    self.surface = Some(surface);
-                }),
+            None => RenderSurface::new(
+                &self.graphics,
+                &self.wl_surface,
+                size,
+                scale,
+                &self.clipboard_host,
+            )
+            .map(|surface| {
+                self.surface = Some(surface);
+            }),
         };
         if let Some(start) = start {
             eprintln!(
@@ -180,7 +178,7 @@ impl App {
         let force = self.frames.immediate || self.frames.animating || wallpaper_due;
         let mut trace = self.frames.begin_trace(now);
         match surface.render_if_needed(
-            &self.graphics.device,
+            self.graphics.device(),
             &mut self.host,
             &self.i18n,
             &mut input,
@@ -193,24 +191,46 @@ impl App {
             },
         ) {
             Ok(outcome) => {
+                use crate::host::WindowAction;
+                if let Some(action) = self.host.window_action.take() {
+                    match action {
+                        WindowAction::Close => self.exit = true,
+                        WindowAction::Minimize => self.xdg_toplevel.set_minimized(),
+                        WindowAction::Maximize => self.xdg_toplevel.set_maximized(),
+                        WindowAction::Restore => self.xdg_toplevel.unset_maximized(),
+                    }
+                }
                 self.images.request(&self.host);
+                let palette_saved = self.host.save_palette();
                 let portrait_change =
                     surface
                         .panels
                         .portrait(&mut self.host, &self.images, &self.i18n);
                 let wallpaper_busy = surface.panels.wallpaper_step(
-                    &self.graphics.device,
+                    self.graphics.device(),
                     &mut self.host,
                     &self.images.wake,
                     &self.i18n,
                 );
-                self.frames
-                    .finish(outcome.animating || portrait_change || wallpaper_busy);
+                let account_changed = self.accounts.dispatch(&mut self.host);
+                self.frames.finish(
+                    account_changed
+                        || outcome.animating
+                        || portrait_change
+                        || wallpaper_busy
+                        || palette_saved,
+                );
                 trace.report(self.host.selected().as_str());
+                let cursor = if self.input.primary_down() {
+                    outcome.cursor
+                } else {
+                    window::resize_target(&self.host, size, self.pointer_pos)
+                        .map_or(outcome.cursor, |(_, cursor)| cursor)
+                };
                 self.pointer_cursor.apply(
                     self.pointer.as_ref(),
                     self.cursor_device.as_ref(),
-                    outcome.cursor.protocol_shape(),
+                    cursor.protocol_shape(),
                 );
                 if let Some(fd) = self.ready_fd.take() {
                     signal_ready_fd(fd);

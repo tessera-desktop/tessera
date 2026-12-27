@@ -20,6 +20,12 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Update presentation and fallback initials together, keeping the login identity.
+    pub fn set_display_name(&mut self, name: String) {
+        self.initials = initials(&name, &self.username);
+        self.display_name = name;
+    }
+
     pub fn current() -> Result<Self, std::io::Error> {
         let uid = unsafe { libc::geteuid() };
         let capacity = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
@@ -52,22 +58,22 @@ impl Profile {
             .filter(|name| !name.is_empty())
             .unwrap_or(&username)
             .to_owned();
-        let initials = display_name
-            .split_whitespace()
-            .filter_map(|part| part.chars().next())
-            .take(2)
-            .collect::<String>()
-            .to_uppercase();
+        let initials = initials(&display_name, &username);
         Ok(Self {
             groups: groups(&username, record.pw_gid),
             hostname: hostname(),
             username,
             display_name,
-            initials: if initials.is_empty() {
-                "U".into()
-            } else {
-                initials
-            },
+            initials,
+        })
+    }
+
+    /// Stable across processes, machines and display-name edits. Used only
+    /// to choose a swatch, never as an account identifier.
+    #[must_use]
+    pub fn avatar_seed(&self) -> u32 {
+        self.username.bytes().fold(2166136261, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(16777619)
         })
     }
 
@@ -75,10 +81,26 @@ impl Profile {
         Self {
             username: "user".into(),
             display_name: "User".into(),
-            initials: "U".into(),
+            initials: String::new(),
             groups: Vec::new(),
             hostname: hostname(),
         }
+    }
+}
+
+fn initials(display_name: &str, username: &str) -> String {
+    let letters = |name: &str, count| {
+        name.split_whitespace()
+            .filter_map(|part| part.chars().find(|c| c.is_alphanumeric()))
+            .filter_map(|c| c.to_uppercase().next())
+            .take(count)
+            .collect::<String>()
+    };
+    let display = letters(display_name, 2);
+    if display.is_empty() {
+        letters(username, 1)
+    } else {
+        display
     }
 }
 
@@ -170,6 +192,20 @@ mod tests {
         assert!(!profile.username.is_empty());
         assert!(!profile.display_name.is_empty());
         assert!(!profile.initials.is_empty());
+    }
+
+    #[test]
+    fn avatar_identity_uses_readable_initials_and_stable_account_color() {
+        assert_eq!(initials("Jane Doe", "jane"), "JD");
+        assert_eq!(initials("明月", "ming"), "明");
+        assert_eq!(initials("  ", "_ming"), "M");
+        assert_eq!(initials("...", ""), "");
+        let mut profile = Profile::fallback();
+        assert!(profile.initials.is_empty());
+        profile.username = "ming".into();
+        let seed = profile.avatar_seed();
+        profile.display_name = "明月".into();
+        assert_eq!(seed, profile.avatar_seed());
     }
 
     #[test]

@@ -6,6 +6,7 @@ type Size = (u32, u32);
 /// A toplevel size becomes usable only on xdg_surface.configure. Scale events
 /// are independent and may arrive before the first configure.
 pub(super) struct Geometry {
+    pending: crate::host::WindowChrome,
     size: Size,
     proposed: Option<Size>,
     scale_120: u32,
@@ -16,6 +17,7 @@ pub(super) struct Geometry {
 impl Geometry {
     pub(super) fn new(size: Size) -> Self {
         Self {
+            pending: Default::default(),
             size,
             proposed: None,
             scale_120: 120,
@@ -115,6 +117,10 @@ impl Dispatch<XdgSurface, ()> for App {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
             app.geometry.acknowledge();
+            if app.host.chrome != app.geometry.pending {
+                app.host.chrome = app.geometry.pending;
+                app.frames.discrete_input();
+            }
         }
     }
 }
@@ -129,7 +135,22 @@ impl Dispatch<XdgToplevel, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            xdg_toplevel::Event::Configure { width, height, .. } => {
+            xdg_toplevel::Event::WmCapabilities { capabilities } => {
+                use xdg_toplevel::WmCapabilities as Cap;
+                app.geometry.pending.capabilities = Some((
+                    contains(&capabilities, Cap::Minimize as u32),
+                    contains(&capabilities, Cap::Maximize as u32),
+                ));
+            }
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                app.geometry.pending.maximized =
+                    contains(&states, xdg_toplevel::State::Maximized as u32);
+                app.geometry.pending.fullscreen =
+                    contains(&states, xdg_toplevel::State::Fullscreen as u32);
                 app.geometry.propose(width, height);
             }
             xdg_toplevel::Event::Close => {
@@ -140,9 +161,40 @@ impl Dispatch<XdgToplevel, ()> for App {
     }
 }
 
-wayland_client::delegate_noop!(App: ignore ZxdgDecorationManagerV1);
+/// Keep the grab inside the client surface and clear of the scrollbar.
+pub(super) fn resize_target(
+    host: &SettingsHost,
+    (w, h): Size,
+    (x, y): (f64, f64),
+) -> Option<(xdg_toplevel::ResizeEdge, tessera_design::CursorShape)> {
+    use tessera_design::CursorShape as Cursor;
+    use xdg_toplevel::ResizeEdge as Edge;
+    if !host.chrome.visible() || host.chrome.maximized || host.overlay_open {
+        return None;
+    }
+    let (right, bottom) = (f64::from(w) - x, f64::from(h) - y);
+    let side = x.min(right);
+    let vertical = y.min(bottom);
+    if side.min(vertical) >= 3. {
+        return None;
+    }
+    Some(match (side < 12., vertical < 12., x < right, y < bottom) {
+        (true, true, true, true) => (Edge::TopLeft, Cursor::ResizeNwse),
+        (true, true, false, true) => (Edge::TopRight, Cursor::ResizeNesw),
+        (true, true, true, false) => (Edge::BottomLeft, Cursor::ResizeNesw),
+        (true, true, false, false) => (Edge::BottomRight, Cursor::ResizeNwse),
+        (true, false, true, _) => (Edge::Left, Cursor::ResizeEw),
+        (true, false, false, _) => (Edge::Right, Cursor::ResizeEw),
+        (false, _, _, true) => (Edge::Top, Cursor::ResizeNs),
+        (false, _, _, false) => (Edge::Bottom, Cursor::ResizeNs),
+    })
+}
 
-wayland_client::delegate_noop!(App: ignore ZxdgToplevelDecorationV1);
+fn contains(array: &[u8], value: u32) -> bool {
+    array
+        .chunks_exact(4)
+        .any(|chunk| chunk == value.to_ne_bytes())
+}
 
 wayland_client::delegate_noop!(App: ignore WpCursorShapeManagerV1);
 
@@ -172,6 +224,23 @@ impl Dispatch<WpFractionalScaleV1, ()> for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_resize_excludes_the_page_overlays_and_maximized_windows() {
+        let mut host = SettingsHost::new(None);
+        let size = (640, 480);
+        let corner = (639., 472.);
+        assert_eq!(
+            resize_target(&host, size, corner).unwrap().0,
+            xdg_toplevel::ResizeEdge::BottomRight
+        );
+        assert!(resize_target(&host, size, (635., 240.)).is_none());
+        host.overlay_open = true;
+        assert!(resize_target(&host, size, corner).is_none());
+        host.overlay_open = false;
+        host.chrome.maximized = true;
+        assert!(resize_target(&host, size, corner).is_none());
+    }
 
     #[test]
     fn coalesces_configures_and_scale_without_applying_unacknowledged_sizes() {

@@ -684,6 +684,11 @@ impl SoundConfig {
 /// accepted mutation and lets clients reject stale drafts.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct SettingsSnapshot {
+    /// Live platform inputs. These can change without a settings revision.
+    #[serde(default)]
+    pub power: crate::system::PowerState,
+    #[serde(default)]
+    pub battery: Option<crate::system::BatteryStatus>,
     /// The perimeter mapping used by Settings, sheet shortcuts and banners.
     #[serde(default)]
     pub hot_zones: crate::hot_zone::HotZoneSettings,
@@ -868,6 +873,7 @@ mod tests {
         let policy = MaterialPowerPolicy::default();
         let mains = PowerState::default();
         let battery = PowerState {
+            has_battery: true,
             on_battery: true,
             power_saver: false,
         };
@@ -897,6 +903,7 @@ mod tests {
         // Power saver caps on any source.
         let saver = effective(
             PowerState {
+                has_battery: true,
                 on_battery: false,
                 power_saver: true,
             },

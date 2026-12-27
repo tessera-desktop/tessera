@@ -15,9 +15,13 @@ pub(crate) struct SavedWindowState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) position: Option<tessera_primitives::Point>,
 
-    /// Saved size in compositor logical coordinates.
+    /// Last observed floating size. Older v2 records have no evidence of user intent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) size: Option<tessera_primitives::Size>,
+
+    /// Last explicit resize, independent of passive observations (ADR-0355).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) user_size: Option<tessera_primitives::Size>,
 
     /// Saved 1-based workspace index.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -26,10 +30,6 @@ pub(crate) struct SavedWindowState {
     /// Saved layout role.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) layout_role: Option<tessera_desktop::layout::LayoutRole>,
-
-    /// Saved maximized state.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) maximized: Option<bool>,
 }
 
 /// Versioned on-disk store for compositor-owned window state.
@@ -40,7 +40,7 @@ pub(crate) struct WindowStateStore {
 
     /// Map of `app_id` to remembered state.
     #[serde(default)]
-    pub(crate) entries: BTreeMap<String, SavedWindowState>,
+    entries: BTreeMap<String, SavedWindowState>,
 }
 
 impl Default for WindowStateStore {
@@ -82,8 +82,9 @@ impl WindowStateStore {
         let Ok(content) = std::fs::read_to_string(path) else {
             return Self::default();
         };
-        let store: Self = serde_json::from_str(&content).unwrap_or_default();
+        let mut store: Self = serde_json::from_str(&content).unwrap_or_default();
         if store.version == Self::CURRENT_VERSION {
+            store.prune(Self::DEFAULT_MAX_ENTRIES);
             store
         } else {
             Self::default()
@@ -135,9 +136,9 @@ mod tests {
             SavedWindowState {
                 position: Some(tessera_primitives::Point { x: 100, y: 200 }),
                 size: Some(tessera_primitives::Size { w: 1024, h: 768 }),
+                user_size: None,
                 workspace: Some(2),
                 layout_role: Some(tessera_desktop::layout::LayoutRole::Floating),
-                maximized: Some(false),
             },
         );
 
@@ -151,6 +152,15 @@ mod tests {
             Some(tessera_primitives::Size { w: 1024, h: 768 })
         );
         assert_eq!(retrieved.workspace, Some(2));
+    }
+
+    #[test]
+    fn client_supplied_ids_cannot_grow_the_session_store_without_bound() {
+        let mut store = WindowStateStore::default();
+        for index in 0..WindowStateStore::DEFAULT_MAX_ENTRIES + 25 {
+            store.update(format!("com.example.churn-{index}"), Default::default());
+        }
+        assert_eq!(store.entries.len(), WindowStateStore::DEFAULT_MAX_ENTRIES);
     }
 
     #[test]

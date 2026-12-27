@@ -135,13 +135,17 @@ key = "d"
 action = "dial"
 ```
 
-For development, open it at startup with
-`TESSERA_PREVIEW=dial cargo run -p tessera`, and post sample
-notifications with `tessera notification send "Summary" "Body"`.
+From a source checkout, choose one of these commands. The first opens Dial
+in a standalone window. The second starts a nested desktop with Dial open.
+
+```bash
+cargo run --example dial-preview -- --tab dial
+TESSERA_PREVIEW=dial ./scripts/run-nested-session.sh --instance review
+```
 
 ## Use the Header
 
-The header shows your photo or the built-in silhouette, display name, and
+The header shows your photo or initials, display name, and
 `@user · host`. On battery-powered devices the
 gauge shows the charge percentage. Hover over it for charging and power
 saver details. On narrow displays it takes the place of the account line.

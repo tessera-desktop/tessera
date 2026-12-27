@@ -64,6 +64,12 @@ remains an ordinary typed crate with no build script and no dependencies.
 `tessera-shell-preview` is the dev-only standalone chrome preview harness
 (ADR-0349); neither may be linked as a normal dependency by production binaries.
 
+The optional [GPU feature of tessera-wl-client](../adr/0358-wayland-client-presentation.md)
+owns the Vulkan instance bindings and swapchain lifecycle for Shell, Settings,
+lock and preview windows. Each application owns its Wayland roles, UI state
+and frame scheduling. The compositor selects its own device through
+`tessera-platform`.
+
 `tessera-theme` validates bundled and external palettes with one schema.
 `tessera-config` resolves file references and samples each file before
 reading it. The compositor hands the startup baseline to the configuration

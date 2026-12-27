@@ -11,7 +11,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "echo-preview",
-    package: "tessera-shell-echo",
     app_id: "dev.tessera.EchoPreview",
     title: "Tessera Echo Toast Preview",
     summary: "Standalone interactive preview of Echo notification toast banners",

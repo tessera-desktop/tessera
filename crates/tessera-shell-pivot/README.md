@@ -10,8 +10,8 @@ catalog (`tessera-shell-catalog`), and GPU icon cache.
 ## Preview
 
 ```bash
-cargo run --locked -p tessera-shell-pivot --example pivot-preview
-cargo run --locked -p tessera-shell-pivot --example pivot-preview -- --png /tmp/pivot.png
+cargo run --example pivot-preview
+cargo run --example pivot-preview -- --png /tmp/pivot.png
 ```
 
 ## Ownership

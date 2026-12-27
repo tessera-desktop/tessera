@@ -52,7 +52,31 @@ pub struct Notice {
 /// One queued intent with the snapshot revision it was drafted against.
 pub type Outgoing = (Option<u64>, SettingsAction);
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WindowChrome {
+    pub fullscreen: bool,
+    pub maximized: bool,
+    pub capabilities: Option<(bool, bool)>,
+}
+
+impl WindowChrome {
+    pub fn visible(self) -> bool {
+        !self.fullscreen
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowAction {
+    Close,
+    Minimize,
+    Maximize,
+    Restore,
+}
+
 pub struct SettingsHost {
+    pub(crate) chrome: WindowChrome,
+    pub(crate) window_action: Option<WindowAction>,
+    pub(crate) drag_area: Option<optics_ui::Rect>,
     modules: ModuleRegistry,
     navigation: navigation::Navigation,
     snapshot: Option<SettingsSnapshot>,
@@ -63,14 +87,25 @@ pub struct SettingsHost {
     /// field's scoped optics-ui id is known.
     focus_search: bool,
     /// A menu or popover was open when the last frame finished building.
+    pub(crate) redraw: bool,
     pub(crate) overlay_open: bool,
     pub(crate) illustration: Option<kit::Illustration>,
     pub(crate) page_top: f32,
     pub(crate) panel: Option<(u64, kit::Panel)>,
     pub(crate) zone_event: Option<kit::ZoneEvent>,
+    pub(crate) account: Option<crate::app::accounts::Account>,
+    pub(crate) account_request: Option<crate::app::accounts::Request>,
+    pub(crate) account_status: Option<Message>,
+    pub(crate) portrait_custom: bool,
+    pub(crate) portrait_editing: Option<(u32, u32)>,
     pub(crate) portrait_status: Option<Message>,
-    pub(crate) wallpaper_picked: Option<String>,
+    pub(crate) has_portrait_photo: bool,
+    pub(crate) wallpaper_picked: Option<crate::kit::WallpaperPick>,
     pub(crate) wallpaper_status: Option<kit::WallpaperPreviewStatus>,
+    pub(crate) font_samples: std::collections::BTreeMap<String, optics_ui::IconId>,
+    pub(crate) palettes: crate::app::appearance::Palettes,
+    pub(crate) palette_request: Option<(String, tessera_theme::ColorTheme)>,
+    pub(crate) palette_error: Option<Message>,
     pub(crate) preview_only: bool,
     connection: Connection,
     notice: Option<Notice>,
@@ -100,19 +135,37 @@ impl SettingsHost {
             selected,
             search: TextBuf::new(128, ""),
             focus_search: false,
+            redraw: false,
+            chrome: WindowChrome::default(),
+            window_action: None,
+            drag_area: None,
             overlay_open: false,
             illustration: None,
             page_top: 0.0,
             panel: None,
             zone_event: None,
+            account: Some(crate::app::accounts::Account::preview()),
+            account_request: None,
+            account_status: None,
+            portrait_custom: false,
+            portrait_editing: None,
             portrait_status: None,
+            has_portrait_photo: false,
             wallpaper_picked: None,
             wallpaper_status: None,
+            font_samples: Default::default(),
+            palettes: Default::default(),
+            palette_request: None,
+            palette_error: None,
             preview_only: true,
             connection: Connection::Connecting,
             notice: None,
             outbox: Vec::new(),
         }
+    }
+
+    pub(crate) fn recognizes(&self, target: &str) -> bool {
+        self.modules.resolve(target).is_some()
     }
 
     pub fn selected(&self) -> ModuleId {
@@ -179,13 +232,19 @@ impl SettingsHost {
 
     /// Fold in a newer authoritative snapshot. Older or equal revisions are
     /// ignored so a late reply cannot roll the page back.
-    pub fn apply_snapshot(&mut self, snapshot: SettingsSnapshot) {
+    pub fn apply_snapshot(&mut self, mut snapshot: SettingsSnapshot) {
         if self
             .snapshot
             .as_ref()
             .is_some_and(|current| current.revision > snapshot.revision)
         {
             return;
+        }
+        if self.preview_only
+            && snapshot.color_theme.is_none()
+            && let Some(name) = &snapshot.preferences.theme
+        {
+            snapshot.color_theme = self.palettes.get(name).copied();
         }
         self.design = Design::from_theme(&snapshot.preferences, snapshot.color_theme);
         self.modules.update_settings(&snapshot);

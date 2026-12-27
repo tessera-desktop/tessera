@@ -19,7 +19,7 @@ never built by `cargo build` or installed. Start an interactive fake-password
 session with:
 
 ```bash
-cargo run --locked -p tessera-lock --example lock-preview -- --password 0000
+cargo run --example lock-preview -- --password 0000
 ```
 
 Use only a development fake value: command arguments are not a safe place for

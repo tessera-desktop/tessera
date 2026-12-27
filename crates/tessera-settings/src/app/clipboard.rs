@@ -2,7 +2,7 @@
 //!
 //! optics-ui owns text editing and reports copy/paste intent through its
 //! [`optics_ui_clipboard`](optics_ui::sys::optics_ui_clipboard) host callbacks. This module
-//! turns those callbacks into one calloop event each, and implements the
+//! turns those callbacks into event-loop messages, and implements the
 //! Wayland side against the seat's `wl_data_device`:
 //!
 //! - **copy** creates a `wl_data_source`, offers UTF-8 text MIME types, and
@@ -22,15 +22,16 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::raw::c_char;
+use std::rc::Rc;
 use std::slice;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tessera_wl_client::WakeSender as LoopSender;
+use tessera_wl_client::WakeSender;
 
 /// Largest clipboard payload accepted, matching optics-ui's staging buffer. Text
 /// fields cannot use more, and an unbounded peer must not grow our heap.
-const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024 - 1; // Optics reserves a trailing NUL.
 /// A clipboard owner that neither sends nor closes its pipe must not pin a
 /// worker thread forever.
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -75,29 +76,43 @@ pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
 #[derive(Debug, PartialEq, Eq)]
 pub enum HostEvent {
     /// Ctrl+V: read the current selection.
-    Paste,
+    Paste(u64),
+    /// Only the latest request may complete the editor's pending paste.
+    ReadFinished(u64, Option<String>),
     /// Ctrl+C or Ctrl+X: own the selection with this payload.
     Copy(String),
 }
 
-/// A clipboard read finished (or failed) on a worker thread.
-#[derive(Debug)]
-pub struct ReadFinished(pub Option<String>);
-
-/// Owns the calloop sender behind optics-ui's C callbacks. The boxed value has a
+/// Owns the event sender behind optics-ui's C callbacks. The shared value has a
 /// stable address for the lifetime of the window, so the raw user pointer in
 /// `optics_ui_desc` stays valid across surface reconfiguration.
 pub struct Host {
-    events: LoopSender<HostEvent>,
+    events: WakeSender<HostEvent>,
+    request: std::cell::Cell<u64>,
 }
 
 impl Host {
-    pub fn new(events: LoopSender<HostEvent>) -> Box<Self> {
-        Box::new(Self { events })
+    pub fn new(events: WakeSender<HostEvent>) -> Rc<Self> {
+        Rc::new(Self {
+            events,
+            request: Default::default(),
+        })
+    }
+
+    pub(super) fn descriptor(&self) -> optics_ui::sys::optics_ui_clipboard {
+        optics_ui::sys::optics_ui_clipboard {
+            request_text: Some(request_text),
+            set_text: Some(set_text),
+            user: self.as_user_data(),
+        }
+    }
+
+    pub(super) fn current(&self, request: u64) -> bool {
+        self.request.get() == request
     }
 
     /// Stable pointer for `optics_ui_desc.clipboard.user`.
-    pub fn as_user_data(&self) -> *mut c_void {
+    fn as_user_data(&self) -> *mut c_void {
         (self as *const Self).cast_mut().cast()
     }
 
@@ -111,12 +126,14 @@ impl Host {
 /// # Safety
 /// `user` must be the pointer from [`Host::as_user_data`] and remain valid
 /// for the call.
-pub(crate) unsafe extern "C" fn request_text(user: *mut c_void) {
+unsafe extern "C" fn request_text(user: *mut c_void) {
     // SAFETY: optics-ui echoes the pointer we gave it; it stays owned by `App`.
     let Some(host) = (unsafe { (user as *const Host).as_ref() }) else {
         return;
     };
-    host.send(HostEvent::Paste);
+    let request = host.request.get().wrapping_add(1);
+    host.request.set(request);
+    host.send(HostEvent::Paste(request));
 }
 
 /// `optics_ui_clipboard.set_text`: a text widget copied or cut a selection.
@@ -124,7 +141,7 @@ pub(crate) unsafe extern "C" fn request_text(user: *mut c_void) {
 /// # Safety
 /// `utf8` must point to `len` readable bytes; `user` must be the pointer from
 /// [`Host::as_user_data`]. optics-ui satisfies both for the duration of the call.
-pub(crate) unsafe extern "C" fn set_text(utf8: *const c_char, len: usize, user: *mut c_void) {
+unsafe extern "C" fn set_text(utf8: *const c_char, len: usize, user: *mut c_void) {
     if utf8.is_null() || len == 0 {
         return;
     }
@@ -211,7 +228,7 @@ fn write_bounded(pipe: OwnedFd, bytes: &[u8], timeout: Duration) -> bool {
     if !nonblocking_ok {
         return false;
     }
-    let deadline = std::time::Instant::now() + timeout;
+    let deadline = Instant::now() + timeout;
     let mut offset = 0usize;
     while offset < bytes.len() {
         let remaining = &bytes[offset..];
@@ -228,11 +245,7 @@ fn write_bounded(pipe: OwnedFd, bytes: &[u8], timeout: Duration) -> bool {
         match error.kind() {
             io::ErrorKind::Interrupted => continue,
             io::ErrorKind::WouldBlock => {
-                let Some(wait) = deadline.checked_duration_since(std::time::Instant::now()) else {
-                    log::debug!("settings: clipboard write timed out");
-                    return false;
-                };
-                if !wait_writable(raw, wait) {
+                if !wait_pipe(raw, libc::POLLOUT, deadline) {
                     log::debug!("settings: clipboard write timed out");
                     return false;
                 }
@@ -246,49 +259,53 @@ fn write_bounded(pipe: OwnedFd, bytes: &[u8], timeout: Duration) -> bool {
     true
 }
 
-fn wait_writable(fd: i32, timeout: Duration) -> bool {
+// Use one deadline for the entire transfer, including interrupted polls.
+fn wait_pipe(fd: i32, events: i16, deadline: Instant) -> bool {
     let mut poll_fd = libc::pollfd {
         fd,
-        events: libc::POLLOUT,
+        events,
         revents: 0,
     };
-    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-    // SAFETY: one valid pollfd is supplied and the timeout is a plain int.
-    let ready = unsafe { libc::poll(&mut poll_fd, 1, timeout_ms) };
-    if ready > 0 {
-        return poll_fd.revents & libc::POLLOUT != 0
-            && poll_fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) == 0;
-    }
-    if ready < 0 {
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Interrupted {
-            return wait_writable(fd, timeout);
+    while let Some(wait) = deadline.checked_duration_since(Instant::now()) {
+        let ms = wait.as_millis().clamp(1, i32::MAX as u128) as i32;
+        // SAFETY: poll_fd is writable and its owner keeps fd open.
+        let ready = unsafe { libc::poll(&mut poll_fd, 1, ms) };
+        if ready > 0 {
+            // Drain buffered input and observe EOF after the writer closes.
+            return if events == libc::POLLIN {
+                poll_fd.revents & (libc::POLLIN | libc::POLLHUP) != 0
+            } else {
+                poll_fd.revents & libc::POLLOUT != 0
+                    && poll_fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) == 0
+            };
         }
-        log::debug!("settings: clipboard write poll failed: {error}");
+        if ready == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            break;
+        }
     }
     false
 }
 
-/// Read an offer's pipe on a worker thread and wake the window with the
-/// UTF-8 payload. The thread is detached; the window may close first.
-pub(crate) fn spawn_read(pipe: OwnedFd, done: LoopSender<ReadFinished>) {
-    let reader = File::from(pipe);
-    let spawned = thread::Builder::new()
-        .name("settings-clipboard-read".into())
-        .spawn(move || {
-            let text = read_bounded(reader).and_then(|bytes| String::from_utf8(bytes).ok());
-            let _ = done.send(ReadFinished(text));
-        });
-    if let Err(error) = spawned {
-        log::warn!("settings: could not start clipboard reader: {error}");
+impl Host {
+    pub(super) fn spawn_read(&self, pipe: OwnedFd, request: u64) -> io::Result<()> {
+        let events = self.events.clone();
+        thread::Builder::new()
+            .name("settings-clipboard-read".into())
+            .spawn(move || {
+                let text =
+                    read_bounded(File::from(pipe)).and_then(|bytes| String::from_utf8(bytes).ok());
+                let _ = events.send(HostEvent::ReadFinished(request, text));
+            })?;
+        Ok(())
     }
 }
 
 fn read_bounded(mut reader: File) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + TRANSFER_TIMEOUT;
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
-        if !wait_readable(&reader) {
+        if !wait_pipe(reader.as_raw_fd(), libc::POLLIN, deadline) {
             log::debug!("settings: clipboard transfer timed out");
             return None;
         }
@@ -310,49 +327,12 @@ fn read_bounded(mut reader: File) -> Option<Vec<u8>> {
     }
 }
 
-fn wait_readable(reader: &File) -> bool {
-    let mut poll_fd = libc::pollfd {
-        fd: reader.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd is supplied and the timeout is a plain int.
-    let ready = unsafe { libc::poll(&mut poll_fd, 1, TRANSFER_TIMEOUT.as_millis() as i32) };
-    if ready > 0 {
-        return poll_fd.revents & (libc::POLLIN | libc::POLLHUP) != 0;
-    }
-    if ready < 0 {
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Interrupted {
-            return wait_readable(reader);
-        }
-        log::debug!("settings: clipboard poll failed: {error}");
-    }
-    false
-}
-
-/// Build a pipe for the clipboard reader tests.
-#[cfg(test)]
-fn receive_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-    let mut fds = [0; 2];
-    // SAFETY: `fds` points at two writable ints.
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: pipe2 returned two fresh descriptors owned by this function.
-    Ok(unsafe {
-        (
-            <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[0]),
-            <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1]),
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
 
     use super::*;
+    use tessera_wl_client::pipe_pair;
 
     #[test]
     fn ui_callbacks_become_loop_events() {
@@ -365,12 +345,43 @@ mod tests {
             request_text(user);
             set_text(c"clipboard text".as_ptr(), 14, user);
         }
-        assert_eq!(received.try_recv().unwrap(), HostEvent::Paste);
+        assert_eq!(received.try_recv().unwrap(), HostEvent::Paste(1));
         assert_eq!(
             received.try_recv().unwrap(),
             HostEvent::Copy("clipboard text".into())
         );
         assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn new_paste_supersedes_even_an_already_queued_result() {
+        let wake = tessera_wl_client::WakeSignal::new().unwrap();
+        let (events, received) = tessera_wl_client::wake_channel(wake);
+        let host = Host::new(events);
+        let desc = host.descriptor();
+        let request = desc.request_text.unwrap();
+        // SAFETY: host owns the callback data throughout both requests.
+        unsafe { request(desc.user) };
+        host.send(HostEvent::ReadFinished(1, Some("old".into())));
+        unsafe { request(desc.user) };
+        assert_eq!(received.try_recv().unwrap(), HostEvent::Paste(1));
+        let HostEvent::ReadFinished(id, _) = received.try_recv().unwrap() else {
+            panic!("missing first completion");
+        };
+        assert!(!host.current(id));
+        assert_eq!(received.try_recv().unwrap(), HostEvent::Paste(2));
+        assert!(host.current(2));
+    }
+
+    #[test]
+    fn expired_transfer_cannot_extend_its_deadline_with_more_data() {
+        let (read, write) = pipe_pair().unwrap();
+        File::from(write).write_all(b"late").unwrap();
+        assert!(!wait_pipe(
+            read.as_raw_fd(),
+            libc::POLLIN,
+            Instant::now() - Duration::from_secs(1)
+        ));
     }
 
     #[test]
@@ -395,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_selection_read_round_trips_utf8() {
-        let (read_fd, write_fd) = receive_pipe().unwrap();
+        let (read_fd, write_fd) = pipe_pair().unwrap();
         let mut writer = File::from(write_fd);
         writer.write_all("hello, Tessera".as_bytes()).unwrap();
         drop(writer);
@@ -405,7 +416,7 @@ mod tests {
 
     #[test]
     fn an_oversized_selection_is_refused() {
-        let (read_fd, write_fd) = receive_pipe().unwrap();
+        let (read_fd, write_fd) = pipe_pair().unwrap();
         let writer = thread::spawn(move || {
             let mut writer = File::from(write_fd);
             // A short write means the reader already stopped; either way the
@@ -418,7 +429,7 @@ mod tests {
 
     #[test]
     fn bounded_write_round_trips_and_times_out_on_stalled_reader() {
-        let (read_fd, write_fd) = receive_pipe().unwrap();
+        let (read_fd, write_fd) = pipe_pair().unwrap();
         let writer = thread::spawn(move || {
             assert!(write_bounded(
                 write_fd,
@@ -432,7 +443,7 @@ mod tests {
 
         // A stalled reader with a payload larger than the kernel pipe buffer
         // must time out instead of hanging.
-        let (_stalled_read, write_fd) = receive_pipe().unwrap();
+        let (_stalled_read, write_fd) = pipe_pair().unwrap();
         let large = vec![b'x'; 512 * 1024];
         assert!(!write_bounded(write_fd, &large, Duration::from_millis(50)));
     }

@@ -19,7 +19,7 @@ pub mod themes;
 pub mod tokens;
 
 pub use colors::{DialColors, DockColors, ProductColors, SceneColors};
-pub use settings::{PageTint, SettingsColors, SettingsMetrics};
+pub use settings::{SettingsColors, SettingsMetrics};
 pub use tokens::{
     AvatarRole, DefaultPortraitColors, Design, PreviewSelectionStyle, SurfaceRole, SurfaceStyle,
     SurfaceStyles,

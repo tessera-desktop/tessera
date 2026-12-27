@@ -13,13 +13,16 @@ and low-battery modal barrier (`BatteryAlert`) for the Tessera shell
 - Shares edge-anchor and privacy-capsule geometry with
   `tessera-shell-compositor`'s `PrivacyIndicator` exclusively through
   `tessera_shell::privacy_slot`.
-- `BatteryAlert`: exclusive modal consent barrier for low/critical battery
+- `BatteryAlert`: exclusive modal barrier for low/critical battery
   warnings (`BatteryAlertParams`).
 
-## Previews
+## Preview
 
 ```bash
-cargo run --locked -p tessera-shell-skylight --example skylight-preview -- --mode card
-cargo run --locked -p tessera-shell-skylight --example skylight-preview -- --mode volume --level 80
-cargo run --locked -p tessera-shell-skylight --example battery-alert-preview -- --percent 4 --critical
+cargo run --example skylight-preview -- --mode card
+cargo run --example skylight-preview -- --mode battery --level 8
+cargo run --example skylight-preview -- --mode battery-alert --percent 4 --critical
 ```
+
+Press `7` to open the modal, `C` to toggle severity, Enter to dismiss and
+`R` to reopen. See the [manual checks](../../docs/dev/guides/verification/previews/shell.md#skylight-battery-alert).

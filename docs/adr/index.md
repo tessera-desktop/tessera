@@ -361,3 +361,7 @@ fit together, see [Architecture](../explanation/architecture.md).
 | [0352](0352-role-specific-cursor-themes.md) | Role-specific cursor themes and automatic foreground selection (amends [0150](0150-standard-xdg-cursors-and-unified-asset-pipeline-for-agent-feedback.md)) | Accepted |
 | [0353](0353-archive-miracast.md) | Archive the Miracast sender | Accepted |
 | [0354](0354-event-driven-application-catalog-and-authoritative-launch-resolution.md) | Event-driven application catalog and authoritative launch resolution (amends [0022](0022-application-launcher.md), [0297](0297-shell-client-panel-role-and-supervision.md)) | Accepted |
+| [0355](0355-floating-window-size-memory.md) | Floating window size follows explicit resize intent (amends [0131](0131-placement-stagger-for-colliding-origins.md)) | Accepted |
+| [0356](0356-workspace-preview-entry-points.md) | Workspace preview entry points and scenario ownership (extends [0278](0278-development-previews-are-cargo-examples.md), amends [0349](0349-modular-shell-chrome-crates-and-component-previews.md)) | Accepted |
+| [0357](0357-settings-account-actions-and-portrait-ownership.md) | Settings account actions and portrait ownership | Accepted |
+| [0358](0358-wayland-client-presentation.md) | Shared Wayland client presentation | Accepted |

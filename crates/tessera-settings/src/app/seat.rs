@@ -180,6 +180,32 @@ impl Dispatch<WlPointer, ()> for App {
                 if app.pointer_on_surface {
                     let pressed = state == ButtonState::Pressed;
                     if pressed {
+                        if button == tessera_wl_client::BTN_LEFT
+                            && app.host.chrome.visible()
+                            && !app.host.overlay_open
+                            && let Some(seat) = &app.seat
+                        {
+                            if let Some(surface) = &app.surface
+                                && let Some((edge, _)) = window::resize_target(
+                                    &app.host,
+                                    surface.logical_size(),
+                                    app.pointer_pos,
+                                )
+                            {
+                                app.xdg_toplevel.resize(seat, serial, edge);
+                                return;
+                            }
+                            let (x, y) = (app.pointer_pos.0 as f32, app.pointer_pos.1 as f32);
+                            if let Some(r) = app.host.drag_area
+                                && x >= r.x
+                                && y >= r.y
+                                && x < r.x + r.w
+                                && y < r.y + r.h
+                            {
+                                app.xdg_toplevel._move(seat, serial);
+                                return;
+                            }
+                        }
                         app.input_serial = serial;
                         app.input.pointer_moved(app.pointer_pos);
                     }

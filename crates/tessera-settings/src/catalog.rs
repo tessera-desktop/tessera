@@ -3,7 +3,7 @@
 use crate::module::ModuleRegistry;
 use crate::modules::{
     AccessibilityModule, AppearanceModule, DisplayModule, DockModule, HotZonesModule, InputModule,
-    PowerModule, PrivacyModule, SoundModule, UsersModule, WallpaperModule,
+    PowerModule, PrivacyModule, SoundModule, UsersModule,
 };
 
 /// Construct the built-in module set in stable navigation order.
@@ -11,30 +11,34 @@ pub fn builtin_modules() -> ModuleRegistry {
     with_device(crate::app::device::Device::default())
 }
 
+/// Canonical page names for both command-line help screens.
+pub fn page_names() -> String {
+    builtin_modules()
+        .metadata()
+        .map(|module| module.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub(crate) fn with_device(device: crate::app::device::Device) -> ModuleRegistry {
-    with_local_data(
-        device,
-        UsersModule::new(String::new(), Vec::new()),
-        PrivacyModule::empty(),
-    )
+    with_local_data(device, PrivacyModule::empty(), Default::default())
 }
 
 pub(crate) fn with_local_data(
     device: crate::app::device::Device,
-    users: UsersModule,
     privacy: PrivacyModule,
+    resources: crate::app::appearance::Resources,
 ) -> ModuleRegistry {
     let mut modules = ModuleRegistry::default();
+    modules.register(AppearanceModule::with_resources(resources));
+    modules.register(DockModule::new());
+    modules.register(HotZonesModule::default());
+    modules.register(SoundModule::default());
     modules.register(DisplayModule::new());
     modules.register(InputModule::new());
     modules.register(PowerModule::new());
-    modules.register(AppearanceModule::new());
-    modules.register(WallpaperModule::new());
-    modules.register(SoundModule::default());
-    modules.register(DockModule::new());
-    modules.register(HotZonesModule::default());
     modules.register(AccessibilityModule::new());
-    modules.register(users);
+    modules.register(UsersModule::default());
     modules.register(privacy);
     modules.register(crate::modules::AboutModule(device));
     modules
@@ -51,14 +55,13 @@ mod tests {
     fn built_in_modules_have_stable_routes() {
         let modules = builtin_modules();
         let expected = vec![
+            "appearance",
+            "dock",
+            "hot-zones",
+            "sound",
             "display",
             "input",
             "power",
-            "appearance",
-            "wallpaper",
-            "sound",
-            "dock",
-            "hot-zones",
             "accessibility",
             "users",
             "privacy",
@@ -80,7 +83,7 @@ mod tests {
         let modules = builtin_modules();
         let ids: HashSet<_> = modules.metadata().map(|module| module.id).collect();
         assert_eq!(ids.len(), modules.len());
-        assert_eq!(modules.len(), 12);
+        assert_eq!(modules.len(), 11);
     }
 
     #[test]
@@ -94,19 +97,29 @@ mod tests {
     #[test]
     fn deep_links_resolve_case_insensitively() {
         let modules = builtin_modules();
+        assert_eq!(modules.resolve("Wallpaper"), modules.resolve("appearance"));
         assert_eq!(modules.resolve("Display"), Some(ModuleId::new("display")));
         assert_eq!(modules.resolve(" window-rules "), None);
         assert_eq!(modules.resolve("nonexistent"), None);
     }
 
     #[test]
-    fn every_category_hosts_at_least_one_module() {
-        let modules = builtin_modules();
-        for category in ModuleCategory::ALL {
+    fn navigation_symbols_are_distinct() {
+        let mut symbols = HashSet::new();
+        for module in builtin_modules().metadata() {
             assert!(
-                modules.metadata().any(|module| module.category == category),
-                "{category:?} would render an empty sidebar group"
+                symbols.insert(module.icon),
+                "duplicate symbol for {:?}",
+                module.id
             );
         }
+    }
+
+    #[test]
+    fn sidebar_groups_follow_the_same_order_as_the_compact_menu() {
+        let modules = builtin_modules();
+        let mut groups: Vec<_> = modules.metadata().map(|m| m.category).collect();
+        groups.dedup();
+        assert_eq!(groups, ModuleCategory::ALL);
     }
 }

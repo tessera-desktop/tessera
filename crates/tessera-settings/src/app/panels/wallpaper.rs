@@ -1,5 +1,5 @@
 //! Live WYSIWYG wallpaper preview (image and video) and portal file chooser
-//! for the Settings Wallpaper page.
+//! for the Appearance page.
 //!
 //! Decoding and video startup run on a background thread at a bounded 16:9
 //! preview resolution (`640x360`), keeping Settings responsive and lightweight.
@@ -25,7 +25,7 @@ const PREVIEW_W: u32 = 640;
 const PREVIEW_H: u32 = 360;
 
 type LoadResult = (u64, Result<PreparedWallpaper, String>);
-type PickResult = Option<String>;
+type PickResult = Result<Option<(WallpaperMode, String)>, ()>;
 
 /// Asset identity that requires re-decoding/re-uploading when changed.
 /// Power policy (`pause_on_battery`) is excluded so toggling it does not
@@ -104,7 +104,7 @@ impl WallpaperPreview {
         host.wallpaper_status = None;
     }
 
-    /// React to the current frame's `Panel::Wallpaper` draft and any file-picker
+    /// React to the current frame's `Panel::Desktop` draft and any file-picker
     /// button click.
     pub(super) fn step(
         &mut self,
@@ -112,7 +112,7 @@ impl WallpaperPreview {
         host: &mut SettingsHost,
         i18n: &Localizer,
     ) -> bool {
-        let Some((_, Panel::Wallpaper { draft, pick })) = &mut host.panel else {
+        let Some((_, Panel::Desktop { draft, pick, .. })) = &mut host.panel else {
             if self.requested_assets.is_some() || self.active.is_some() || self.target.is_some() {
                 self.clear(device, host);
             }
@@ -124,11 +124,10 @@ impl WallpaperPreview {
             self.picking = true;
             let tx = self.pick_tx.clone();
             let title = i18n.text(Message::WallpaperChooseFile).to_owned();
-            let filter = filter_for_mode(draft.mode);
+            let mode = draft.mode;
             std::thread::spawn(move || {
-                let picked = super::chooser::choose_filtered(&title, filter)
-                    .ok()
-                    .flatten();
+                let picked = super::chooser::choose_filtered(&title, filter_for_mode(mode))
+                    .map(|path| path.map(|path| (mode, path)));
                 let _ = tx.send(picked);
             });
             animating = true;
@@ -149,11 +148,9 @@ impl WallpaperPreview {
         self.requested_assets = Some(assets);
 
         if clean.validate().is_err() {
-            if let Err(error) = self.retire_active(device) {
-                log::error!("GPU wait failed retiring wallpaper preview: {error}");
-            }
-            host.wallpaper_status = Some(WallpaperPreviewStatus::Failed);
-            return animating;
+            // Keep the current desktop until the user chooses a video.
+            host.wallpaper_status = None;
+            return true;
         }
 
         let cancel = Arc::new(AtomicBool::new(false));
@@ -174,7 +171,7 @@ impl WallpaperPreview {
         let mut updated = false;
         while let Ok(picked) = self.pick_rx.try_recv() {
             self.picking = false;
-            if let Some(path) = picked {
+            if let Some(path) = picked.transpose() {
                 host.wallpaper_picked = Some(path);
                 updated = true;
             }
@@ -189,8 +186,7 @@ impl WallpaperPreview {
             self.cancel = None;
             match result {
                 Ok(prepared) => match prepared.activate(device) {
-                    Ok(mut wallpaper) => {
-                        wallpaper.set_reduced_motion(host.reduced_motion());
+                    Ok(wallpaper) => {
                         if let Err(error) = self.retire_active(device) {
                             log::error!("GPU wait failed replacing wallpaper preview: {error}");
                             host.wallpaper_status = Some(WallpaperPreviewStatus::Failed);
@@ -224,11 +220,13 @@ impl WallpaperPreview {
         frame: &mut Frame<'_>,
         surface_format: Format,
         reduced_motion: bool,
+        paused: bool,
     ) {
         let Some(wallpaper) = self.active.as_mut() else {
             return;
         };
         wallpaper.set_reduced_motion(reduced_motion);
+        wallpaper.set_paused(paused);
         if self.target.is_none() {
             match Image::render_target(device, PREVIEW_W, PREVIEW_H, surface_format) {
                 Ok(image) => self.target = Some(image),
@@ -300,21 +298,12 @@ fn filter_for_mode(mode: WallpaperMode) -> FileFilter {
     }
 }
 
-fn config_base_dir() -> Option<PathBuf> {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(xdg).join("tessera"));
-    }
-    std::env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .map(|home| PathBuf::from(home).join(".config/tessera"))
-}
-
 pub(super) fn resolve_path(raw: &str) -> PathBuf {
     let path = Path::new(raw);
     if path.is_absolute() {
         return path.to_path_buf();
     }
-    config_base_dir()
+    crate::app::config_base_dir()
         .map(|dir| dir.join(path))
         .unwrap_or_else(|| path.to_path_buf())
 }

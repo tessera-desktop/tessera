@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 240" width="540" height="240">
+  <defs>
+    <clipPath id="window"><rect x="78" y="31" width="250" height="139" rx="10"/></clipPath>
+    <clipPath id="title"><rect x="149" y="61" width="164" height="42"/></clipPath>
+    <clipPath id="subtitle"><rect x="149" y="104" width="164" height="29"/></clipPath>
+  </defs>
+  <g opacity=".15">
+    <rect x="76" y="34" width="254" height="141" rx="12"/>
+    <rect x="344" y="40" width="118" height="108" rx="16"/>
+  </g>
+  <g clip-path="url(#window)">
+    <rect x="78" y="31" width="250" height="139" fill="{window}"/>
+    <rect x="78" y="31" width="59" height="139" fill="{rail}"/>
+    <circle cx="91" cy="44" r="3" fill="{accent}"/>
+    <g fill="{muted}" opacity=".5">
+      <circle cx="101" cy="44" r="3"/><circle cx="111" cy="44" r="3"/>
+      <rect x="89" y="87" width="35" height="4" rx="2"/>
+      <rect x="89" y="103" width="26" height="4" rx="2"/>
+      <rect x="89" y="119" width="30" height="4" rx="2"/>
+    </g>
+    <rect x="85" y="61" width="45" height="16" rx="5" fill="{tint}"/>
+    <rect x="89" y="67" width="28" height="4" rx="2" fill="{accent}"/>
+    <text x="154" y="91" font-size="{size}" font-weight="600" font-family="{family}" fill="{text}" clip-path="url(#title)">Tessera</text>
+    <text x="154" y="120" font-size="{mono_size}" font-family="{mono}" fill="{muted}" clip-path="url(#subtitle)">~/Desktop</text>
+    <rect x="154" y="140" width="140" height="5" rx="2.5" fill="{track}"/>
+    <rect x="154" y="140" width="88" height="5" rx="2.5" fill="{accent}"/>
+  </g>
+  <rect x="345" y="37" width="116" height="106" rx="15" fill="{panel}" fill-opacity="{opacity}"/>
+  <g fill="{text}" font-family="{family}" font-size="11" font-weight="600">
+    <text x="357" y="59">09:41</text>
+  </g>
+  <g display="{show_battery}">
+    <g stroke="{text}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="{battery}"/><rect x="424" y="50" width="20" height="10" rx="3"/><path d="M447 54v2"/>
+    </g>
+    <rect x="426" y="52" width="12" height="6" rx="1.5" fill="{text}"/>
+  </g>
+  <rect x="355" y="70" width="45" height="32" rx="10" fill="{tint}"/>
+  <rect x="406" y="70" width="45" height="32" rx="10" fill="{track}"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2">
+    <path stroke="{accent}" d="M369 83q8-7 16 0M372 87q5-5 10 0M377 91h.2"/>
+    <path stroke="{muted}" d="M427 78a8 8 0 1 0 9 10q-10 1-9-10Z"/>
+  </g>
+  <rect x="357" y="119" width="92" height="5" rx="2.5" fill="{track}"/>
+  <rect x="357" y="119" width="60" height="5" rx="2.5" fill="{accent}"/>
+  <circle cx="417" cy="121.5" r="5.5" fill="{text}"/>
+  <rect x="174" y="192" width="192" height="42" rx="14" fill="{dock}" fill-opacity="{dock_opacity}"/>
+  <g fill="none" stroke="{text}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{symbols}</g>
+</svg>

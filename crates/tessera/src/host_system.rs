@@ -509,7 +509,7 @@ const POWER_SUPPLIES: &str = "/sys/class/power_supply";
 /// or headset reports `scope` = `Device`). The one classification the battery
 /// reading and the power source share.
 fn is_system_battery(read: &dyn Fn(&str) -> String) -> bool {
-    read("type") == "Battery" && read("scope") != "Device"
+    read("type") == "Battery" && read("scope") != "Device" && read("present") != "0"
 }
 
 /// Every system battery under a `power_supply` tree, normalized to energy.
@@ -585,6 +585,7 @@ fn detect_power() -> tessera_desktop::system::PowerState {
 /// Power saver is the firmware profile power-profiles-daemon writes for its
 /// "power-saver" mode.
 fn power_state_from(supplies: &Path, profile: &Path) -> tessera_desktop::system::PowerState {
+    let mut has_battery = false;
     let mut discharging = false;
     let mut external = false;
     if let Ok(entries) = fs::read_dir(supplies) {
@@ -596,6 +597,7 @@ fn power_state_from(supplies: &Path, profile: &Path) -> tessera_desktop::system:
                     .unwrap_or_default()
             };
             if is_system_battery(&read) {
+                has_battery = true;
                 discharging |= read("status").eq_ignore_ascii_case("discharging");
                 continue;
             }
@@ -608,6 +610,7 @@ fn power_state_from(supplies: &Path, profile: &Path) -> tessera_desktop::system:
         }
     }
     tessera_desktop::system::PowerState {
+        has_battery,
         on_battery: discharging && !external,
         power_saver: fs::read_to_string(profile).is_ok_and(|value| value.trim() == "low-power"),
     }
@@ -760,6 +763,7 @@ mod tests {
                 ),
             ],
         );
+        assert!(power_state_from(&plugged, profile).has_battery);
         assert!(!power_state_from(&plugged, profile).on_battery);
 
         let desktop = supplies(
@@ -773,6 +777,7 @@ mod tests {
                 ],
             )],
         );
+        assert!(!power_state_from(&desktop, profile).has_battery);
         assert!(!power_state_from(&desktop, profile).on_battery);
         assert_eq!(
             power_state_from(std::path::Path::new("/nonexistent"), profile),

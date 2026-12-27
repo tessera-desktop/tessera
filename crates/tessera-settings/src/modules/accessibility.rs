@@ -1,11 +1,9 @@
 use optics_ui::Frame;
-use tessera_design::icons::Glyph;
 use tessera_desktop::settings::{DesktopPreferences, SettingsAction, SettingsSnapshot};
 use tessera_i18n::Message;
 
 use crate::module::{
-    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
-    SettingsModule,
+    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
 
 pub(crate) const ACCESSIBILITY_MODULE_ID: ModuleId = ModuleId::new("accessibility");
@@ -35,9 +33,8 @@ impl SettingsModule for AccessibilityModule {
             id: ACCESSIBILITY_MODULE_ID,
             title: Message::Accessibility,
             summary: Message::AccessibilityDescription,
-            icon: Glyph::Eye.id(),
-            tint: PageTint::Teal,
-            category: ModuleCategory::Personalization,
+            icon: tessera_design::icons::Glyph::Accessibility,
+            category: ModuleCategory::System,
             keywords: &[
                 "accessibility",
                 "zoom",
@@ -72,13 +69,19 @@ impl SettingsModule for AccessibilityModule {
                     &mut preferences.accessibility.visual.invert_colors,
                     true,
                 );
-                changed |= group.switch(
+                use tessera_desktop::settings::Contrast;
+                let mut high = preferences.effective_contrast() == Contrast::High;
+                if group.switch(
                     "a11y-high-contrast",
                     i18n.text(Message::IncreaseContrast),
                     Some(i18n.text(Message::IncreaseContrastDescription)),
-                    &mut preferences.accessibility.visual.high_contrast,
+                    &mut high,
                     true,
-                );
+                ) {
+                    preferences.contrast = Contrast::Normal;
+                    preferences.accessibility.visual.high_contrast = high;
+                    changed = true;
+                }
             },
         );
 

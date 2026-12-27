@@ -7,6 +7,19 @@
 //! `tessera-config` crate deserializes the same type from TOML, and `tessera-server`
 //! applies it.
 
+/// Which floating dimensions may be proposed to a new primary toplevel.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SizeMemory {
+    /// Leave the choice to the client.
+    Never,
+    /// Restore only an explicit, completed change in size.
+    #[default]
+    UserResized,
+    /// Also restore the last observed floating size.
+    Always,
+}
+
 /// A rule prescribing placement for toplevels it matches. Every set matcher
 /// must match (AND). A rule with no matchers matches nothing, so a bare
 /// `{ role = "floating" }` does not catch every window.
@@ -36,6 +49,9 @@ pub struct WindowRule {
     /// `None` or `Some(true)` allows auto-remembering; `Some(false)` disables it for matching windows.
     #[serde(default)]
     pub remember: Option<bool>,
+    /// Override the global size policy. A full remember opt-out still wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember_size: Option<SizeMemory>,
 }
 
 impl WindowRule {
@@ -83,6 +99,7 @@ mod tests {
             position: None,
             size: None,
             remember: None,
+            remember_size: None,
         };
         assert!(r.matches(Some("firefox"), None));
         assert!(r.matches(Some("Firefox"), None));
@@ -101,6 +118,7 @@ mod tests {
             position: None,
             size: None,
             remember: None,
+            remember_size: None,
         };
         assert!(r.matches(None, Some("GNOME Calculator")));
         assert!(!r.matches(None, Some("Terminal")));
@@ -116,6 +134,7 @@ mod tests {
             position: None,
             size: None,
             remember: None,
+            remember_size: None,
         };
         assert!(r.matches(Some("org.example.App"), Some("Settings")));
         assert!(!r.matches(Some("org.example.App"), Some("Main"))); // title misses
@@ -132,6 +151,7 @@ mod tests {
             position: None,
             size: None,
             remember: None,
+            remember_size: None,
         };
         assert!(!r.matches(Some("anything"), Some("whatever")));
     }

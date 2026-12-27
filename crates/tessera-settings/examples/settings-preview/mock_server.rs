@@ -109,7 +109,6 @@ struct TentativeDisplay {
 
 struct State {
     snapshot: SettingsSnapshot,
-    preset: Preset,
     tentative: Option<TentativeDisplay>,
 }
 
@@ -138,17 +137,13 @@ impl State {
     }
 
     fn resolve_material_for(&self, prefs: &DesktopPreferences) -> ResolvedMaterial {
-        let mut ceilings = Vec::new();
-        if prefs.contrast == Contrast::High {
+        let mut ceilings = prefs
+            .material_power
+            .ceilings(self.snapshot.power, self.snapshot.battery);
+        if prefs.effective_contrast() == Contrast::High {
             ceilings.push(MaterialCeiling {
                 max: Material::Opaque,
                 reason: MaterialCeilingReason::HighContrast,
-            });
-        }
-        if self.preset == Preset::Laptop {
-            ceilings.push(MaterialCeiling {
-                max: prefs.material_power.on_battery,
-                reason: MaterialCeilingReason::OnBattery,
             });
         }
         resolve_material(prefs.material, ceilings)
@@ -172,7 +167,6 @@ impl MockSettingsHandler {
             mode,
             state: Mutex::new(State {
                 snapshot: preset.initial_snapshot(),
-                preset,
                 tentative: None,
             }),
             server: OnceLock::new(),
@@ -489,6 +483,8 @@ fn snapshot_desktop() -> SettingsSnapshot {
     ];
     let preferences = base_preferences(Material::Frosted);
     SettingsSnapshot {
+        power: Default::default(),
+        battery: None,
         color_theme: None,
         revision: 1,
         input: InputStatus {
@@ -632,6 +628,15 @@ fn snapshot_laptop() -> SettingsSnapshot {
             ..DisplayStatus::default()
         },
         hot_zones: Default::default(),
+        power: tessera_desktop::system::PowerState {
+            has_battery: true,
+            on_battery: true,
+            power_saver: false,
+        },
+        battery: Some(tessera_desktop::system::BatteryStatus {
+            percent: 65,
+            ..Default::default()
+        }),
         material: Some(material),
         preferences,
         idle: Default::default(),
@@ -644,6 +649,8 @@ fn snapshot_laptop() -> SettingsSnapshot {
 fn snapshot_minimal() -> SettingsSnapshot {
     let preferences = base_preferences(Material::Opaque);
     SettingsSnapshot {
+        power: Default::default(),
+        battery: None,
         color_theme: None,
         revision: 1,
         input: InputStatus {

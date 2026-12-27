@@ -13,7 +13,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "reel-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.ReelPreview",
     title: "Tessera Reel Preview",
     summary: "Standalone interactive preview of the Reel Super+Tab window switcher chrome",

@@ -86,24 +86,32 @@ impl Plane {
         self.poly(p, color, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
     }
     fn dot(self, p: &mut Paint, color: u32, x: f32, y: f32, r: f32) {
-        self.poly::<24>(
-            p,
-            color,
+        static CIRCLE: std::sync::LazyLock<[Point; 24]> = std::sync::LazyLock::new(|| {
             std::array::from_fn(|i| {
                 let (s, c) = (std::f32::consts::TAU * i as f32 / 24.).sin_cos();
-                (x + r * c, y + r * s)
-            }),
-        );
+                (c, s)
+            })
+        });
+        self.poly(p, color, CIRCLE.map(|(c, s)| (x + r * c, y + r * s)));
     }
+}
+
+fn opening(progress: f32) -> f32 {
+    let t = progress.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Keep input and projection at the same angular stops throughout opening.
+pub fn clamp_rotation(progress: f32, drag: f32) -> f32 {
+    let neutral = 34. - 8. * opening(progress);
+    drag.clamp(-48. - neutral, 48. - neutral)
 }
 
 impl Family {
     /// Opening fraction is linear in time. Drag is a horizontal offset in degrees.
     pub fn draw(self, progress: f32, drag: f32, mut paint: impl FnMut(u32, &[Point])) {
-        let t = progress.clamp(0., 1.);
-        let k = t * t * (3. - 2. * t);
-        let (s, c) = (34. - 8. * k + drag)
-            .clamp(-48., 48.)
+        let k = opening(progress);
+        let (s, c) = (34. - 8. * k + clamp_rotation(progress, drag))
             .to_radians()
             .sin_cos();
         let (h, v) = 34_f32.to_radians().sin_cos();
@@ -630,9 +638,13 @@ fn desktop(family: Family, mut top: Plane, p: &mut Paint) {
     };
     if compact {
         // Project the rounded top perimeter and extrude its visible edges.
+        static CORNERS: std::sync::LazyLock<[Point; 36]> = std::sync::LazyLock::new(|| {
+            std::array::from_fn(|i| {
+                (std::f32::consts::FRAC_PI_2 * ((i / 9) as f32 + (i % 9) as f32 / 8.)).sin_cos()
+            })
+        });
         let rim: [Point; 36] = std::array::from_fn(|i| {
-            let (s, c) =
-                (std::f32::consts::FRAC_PI_2 * ((i / 9) as f32 + (i % 9) as f32 / 8.)).sin_cos();
+            let (s, c) = CORNERS[i];
             let cx = if matches!(i / 9, 0 | 3) {
                 w - 24.
             } else {

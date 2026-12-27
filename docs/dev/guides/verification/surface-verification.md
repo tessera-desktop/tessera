@@ -34,8 +34,8 @@ cargo nextest run --locked -p tessera-shell-dial
 ```
 
 For fast visual iteration without a nested compositor, launch the standalone
-`dial-preview` Cargo example (`cargo run --locked -p tessera-shell-dial --example dial-preview`;
-see [Previews](previews.md#23-shell-chrome-component-previews-tessera-shell-)).
+`dial-preview` Cargo example (`cargo run --example dial-preview`;
+see [Previews](previews/shell.md)).
 
 The suite covers card bounds and stacking on small displays, reduced-motion
 reveal snapping, material-tier selection and power-envelope caps, formatting
@@ -45,33 +45,16 @@ rendering.
 
 ### Dial Preview in a Nested Session
 
-Dial runs in the supervised `tessera-shell` companion process
-(`tessera-shell-client`), so its preview runs a nested session with the
-`TESSERA_PREVIEW` presentation toggle (making sure `tessera-shell` is built in
-the same Cargo profile alongside `tessera`).
-
-The host compositor intercepts global `Super` shortcuts in nested sessions, so
-open the sheet one of two ways.
-
-Auto-open on startup (zero keystrokes) — use `./scripts/run-nested-session.sh`
-(which builds all sibling binaries) or build both `tessera` and
-`tessera-shell-client` first:
+The launcher builds the supervised `tessera-shell` companion together with the
+compositor. Open the sheet at startup when the host captures `Super+S`.
 
 ```bash
-cargo build --locked -p tessera -p tessera-shell-client
-mkdir -p /tmp/tessera-dev/tessera
-TESSERA_PREVIEW=dial \
-TESSERA_BACKEND=nested \
-XDG_DATA_HOME=/tmp/tessera-dev \
-XDG_DATA_DIRS=$HOME/.local/share:/usr/local/share:/usr/share \
-cargo run --locked -p tessera
+TESSERA_PREVIEW=dial ./scripts/run-nested-session.sh --instance review
 ```
 
-No build seeds demo notifications or tray items. Post real notifications over
-IPC when testing Echo (`Super+N`, or `TESSERA_PREVIEW=echo`):
-`tessera notification send "Summary" "Body"`. Close and reopen Dial
-with `Super+S` when the host does not claim it, `Escape`, or a press outside
-the sheet.
+Dismiss with `Escape` or a press outside the sheet. Follow the
+[nested Echo check](nested-verification.md#check-echo) to post notifications
+to the correct instance and inspect the notification tab.
 
 Non-Super keybinding — key combinations such as `Ctrl+Alt+S` reach the nested
 window directly. Add a development keybinding in `config.toml`:
@@ -130,7 +113,7 @@ cargo nextest run --locked -p tessera-tests desktop_settings
 The Settings preview is the development-only `settings-preview` Cargo example of the `tessera-settings` package ([ADR-0278](../../../adr/0278-development-previews-are-cargo-examples.md)). It runs an in-process wire-level `tessera_ipc::Server` so the production Settings window, two-connection `Link`, scope negotiation, revisioned transactions, and `SettingsChanged` broadcasts all run end to end without a compositor:
 
 ```bash
-cargo run --locked -p tessera-settings --example settings-preview -- [OPTIONS] [PAGE]
+cargo run --example settings-preview -- [OPTIONS] [PAGE]
 ```
 
 The Preview creates an ordinary `xdg_toplevel` with app ID `dev.tessera.SettingsPreview` and never touches the production single-instance socket.
@@ -191,10 +174,10 @@ The lock preview follows the
 development-only `lock-preview` Cargo example of the `tessera-lock` package:
 
 ```bash
-cargo run --locked -p tessera-lock --example lock-preview -- [OPTIONS]
+cargo run --example lock-preview -- [OPTIONS]
 ```
 
-Use `cargo build --locked -p tessera-lock --example lock-preview` when a script
+Use `cargo build --example lock-preview` when a script
 needs the stable path `target/debug/examples/lock-preview`.
 
 The Preview creates an ordinary `xdg_toplevel` with app ID
@@ -226,7 +209,7 @@ translated lock copy, set the process locale:
 
 ```bash
 LC_ALL=zh_CN.UTF-8 \
-cargo run --locked -p tessera-lock --example lock-preview -- --state unavailable
+cargo run --example lock-preview -- --state unavailable
 ```
 
 Interactive submissions retain the checking state briefly so the selected
@@ -346,7 +329,7 @@ can only observe. For the full hardware procedure, see
 | Lock layout, color, typography or localized copy | Preview both compositions at representative sizes, scales, locales and visual states |
 | Independent lock background or artwork scrim | Preview with `--background`, then start a fresh production lock using `[lock_screen.background]` |
 | Stop-screen (`bsod`) composition | Preview engaged, typing, checking, and rejected states at compact, desktop, and ultra sizes; confirm the keystroke counter and stop code track each state |
-| Avatar image | Check the built-in portrait, photo selection, live reload and reset |
+| Avatar image | Check [initials, photo selection, live reload and reset](previews/index.md#account-portraits) |
 | Credential state machine or authentication feedback | `tessera-lock` unit tests plus Preview submission results |
 | Lock-surface lifecycle or input routing | Nested lock, including client exit and outer capture |
 | PAM service or account policy | `pamtester` followed by physical lock and unlock |

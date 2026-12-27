@@ -19,18 +19,21 @@ Verified only when its procedure has passed on a recorded environment.
 
 | Area | Status | Last result | Environment | Procedure | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Lock screen preview | Unrecorded | — | — | [Surface: lock preview](surface-verification.md#run-the-lock-preview) | |
-| Settings preview | Unrecorded | — | — | [Surface: Settings preview](surface-verification.md#run-the-settings-preview) | |
-| Dial sheet preview | Unrecorded | — | — | [Surface: Dial](surface-verification.md#dial-preview-in-a-nested-session) | |
+| Lock screen preview | Partial | 2026-12-27 | Theseus Linux, nested Wayland | [Surface: lock preview](surface-verification.md#run-the-lock-preview) | First frame only. Fake credential loop untested. |
+| Settings preview | Partial | 2026-12-27 | Theseus Linux, nested Wayland | [Surface: Settings preview](surface-verification.md#run-the-settings-preview) | First frame and CPU benchmark passed. Manual fault scenarios untested. |
+| Shell component previews | Partial | 2026-12-27 | Theseus Linux, nested Wayland | [Component checks](previews/shell.md#what-to-check-in-each-example) | [Root commands and first frames](#workspace-preview-commands-2026-12-27) checked. Manual interaction remains open. |
+| Dial sheet preview | Partial | 2026-12-27 | Theseus Linux, Optics CPU | [Dial preview](previews/shell.md#what-to-check-in-each-example) | Both tabs exported. Interactive tab and charging shortcuts untested. |
 
 ## 2. Nested Integration (Layer 3)
 
 | Area | Status | Last result | Environment | Procedure | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Nested session smoke | Unrecorded | — | — | [Playbook smoke checklist](manual-verification.md#8-30-second-smoke-checklist) | |
-| Inner client injection | Unrecorded | — | — | [Playbook Scenario 3](manual-verification.md#5-scenario-3-inner-client-injection--protocol-checks) | |
+| Startup routes | Partial | 2026-12-27 | Theseus Linux, Tessera Wayland host | [Routes](nested-verification.md#2-startup-routes) | Five visible surfaces. Reel had no clients. Keyboard and dismissal checks remain open. |
+| Echo delivery | Partial | 2026-12-27 | Theseus Linux, Tessera Wayland host | [Echo](nested-verification.md#check-echo) | Message visible and IPC dismissal verified. Dismissal by clicking the sheet remains untested. |
+| Nested session smoke | Partial | 2026-12-27 | Theseus Linux, Tessera Wayland host | [Nested checklist](manual-verification.md#nested-smoke-checklist) | Desktop and clients visible. Manual keyboard, resize and dismissal checks pending. |
+| Inner client injection | Partial | 2026-12-27 | Theseus Linux, Tessera Wayland host | [Inner clients](manual-verification.md#inner-clients) | Settings and Foot mapped. Protocol dump and Flatpak untested. |
 | Production lock in nested session | Unrecorded | — | — | [Surface: nested lock](surface-verification.md#nested-integration-the-production-lock) | |
-| Settings against a nested compositor | Unrecorded | — | — | [Surface: Settings nested](surface-verification.md#nested-integration-live-compositor-feedback) | |
+| Settings against a nested compositor | Partial | 2026-12-27 | Theseus Linux, Tessera Wayland host | [Settings nested](nested-verification.md#check-settings) | Window mapped inside nested. Host placement and Apply/Revert remain unverified. |
 
 ## 3. Physical (Layer 4)
 
@@ -53,6 +56,41 @@ Verified only when its procedure has passed on a recorded environment.
 
 Detailed observations behind rows whose status is not Unrecorded. Newest
 first; keep one record per run.
+
+### Workspace preview commands (2026-12-27)
+
+Worktree based on `92e82a70`, dev profile, local Optics and nested Tessera
+on Theseus Linux 7.3.0-theseus. This run follows the Skylight consolidation.
+
+- All 13 previews built together. Each root command accepted `--help`
+  without a package selector. All 11 shell previews exported PNGs.
+- All 13 default windows signaled a first frame via `--ready-fd`. Skylight
+  also signaled separately for warning and critical starts. The critical
+  PNG showed 4% and urgent charging instructions in both themes.
+- The nested host reported a missing XKB Compose table for `C.UTF-8`.
+  Manual keyboard, pointer and Inspector checks remain open. See the
+  [Skylight procedure](previews/shell.md#skylight-battery-alert).
+
+### Preview and nested checks (2026-12-27)
+
+Local worktree based on `92e82a70` with preview changes, Tessera 0.0.137,
+dev profile, local Optics 0.0.129 (`533f40bd`). Theseus Linux x86_64,
+kernel 7.3.0-theseus, Intel 8086:7d51 with i915. The nested host was
+Tessera at scale 2 with a 2974 × 1730 presentation target.
+
+These observations predate the consolidation of battery alerts into Skylight.
+Interactive checks remained open after the first frames and image exports.
+
+- All 14 preview commands matched Cargo targets. The 12 shell exports had
+  visible variation in each half. Dial's normal and high-contrast Echo sheets
+  differed at 1280 × 720. Aperture showed a staged region after the fix.
+- All 14 examples signaled their first frame on the nested Wayland display.
+- The isolated Echo session passed send, list and dismiss over IPC. The
+  nested window list showed Settings appear and disappear on close.
+- Separate inner display captures showed Dial, Echo with the test message,
+  Pivot, Skylight and Vista. The Reel startup capture showed only the
+  desktop with no clients. Another run listed both Foot and Settings.
+  These observations do not establish physical output or live radio behavior.
 
 ### Network live checks (2026-11-17)
 

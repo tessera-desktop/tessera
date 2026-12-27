@@ -2,6 +2,7 @@ use optics_ui::{A11yNode, A11yRole, a11y_flags};
 use tessera_desktop::settings::DockSettings;
 
 use super::*;
+use crate::kit::Panel;
 
 /// Build one frame, present it, and return its accessibility tree.
 fn present(
@@ -182,10 +183,11 @@ fn controls_carry_their_row_title_and_subtitle() {
         motion.description.as_deref(),
         Some(i18n.text(Message::ReducedMotionDescription))
     );
-    assert!(nodes.iter().any(|node| {
-        node.role == A11yRole::TextField
-            && node.name.as_deref() == Some(i18n.text(Message::AccentColor))
-    }));
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.name.as_deref() == Some("Forest"))
+    );
     // A slider reads out the same formatted value the row shows.
     let full = present(
         &mut ui,
@@ -301,6 +303,29 @@ fn a_menu_opens_below_its_trigger_and_works_from_the_keyboard() {
         DraftState::Dirty,
         "the keyboard choice reached the draft"
     );
+}
+
+#[test]
+fn a_single_output_has_settings_without_a_redundant_picker() {
+    use crate::modules::display::tests::output;
+    let locale = Localizer::new("en-US");
+    let mut host = SettingsHost::new(Some("display"));
+    let mut settings = snapshot(1);
+    settings.display.configurable = true;
+    settings.display.outputs = vec![output("DP-1", 0, 0, 2560, 1440)];
+    host.apply_snapshot(settings);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    for size in [(1080., 760.), (420., 720.)] {
+        let input = optics_ui::Input::new(size, 0.016);
+        present(&mut ui, &mut host, &input, size, &locale);
+        let nodes = present(&mut ui, &mut host, &input, size, &locale);
+        assert!(
+            !nodes
+                .iter()
+                .any(|n| n.role == A11yRole::Button && n.name.as_deref() == Some("DP-1"))
+        );
+        assert!(nodes.iter().any(|n| n.role == A11yRole::Slider));
+    }
 }
 
 #[test]
@@ -437,9 +462,15 @@ fn opens_on_the_deep_linked_module() {
 }
 
 #[test]
-fn an_unknown_deep_link_falls_back_to_the_first_available_module() {
+fn normal_launch_and_unknown_routes_open_appearance() {
+    for target in [None, Some("nope")] {
+        assert_eq!(
+            SettingsHost::new(target).selected(),
+            ModuleId::new("appearance")
+        );
+    }
     assert_eq!(
-        SettingsHost::new(Some("nope")).selected(),
+        SettingsHost::new(Some("display")).selected(),
         ModuleId::new("display")
     );
 }
@@ -525,8 +556,21 @@ fn focus_search_targets_the_scoped_text_field() {
     host.focus_search();
     let mut typed = optics_ui::Input::new(size, 0.016);
     typed.set_text("dock");
-    ui.frame(&typed, |f| host.render(f, size, &i18n));
+    present(&mut ui, &mut host, &typed, size, &i18n);
     assert_eq!(host.search_query(), "dock");
+    let mut enter = optics_ui::Input::new(size, 0.016);
+    enter.push_key(optics_ui::key::RETURN, true, false);
+    let nodes = present(&mut ui, &mut host, &enter, size, &i18n);
+    assert_eq!(host.selected().as_str(), "dock");
+    let cancel = nodes
+        .iter()
+        .find(|n| {
+            n.role == A11yRole::Button && n.name.as_deref() == Some(i18n.text(Message::Cancel))
+        })
+        .unwrap();
+    click_at(&mut ui, &mut host, center(cancel), size, &i18n);
+    assert_eq!(host.search_query(), "");
+    assert_eq!(host.selected().as_str(), "dock");
 }
 
 #[test]
@@ -536,7 +580,7 @@ fn every_page_builds_with_unique_ids_in_both_schemes_and_widths() {
         tessera_desktop::settings::ColorScheme::Dark,
         tessera_desktop::settings::ColorScheme::Light,
     ] {
-        // Wide (labelled rail) and compact (icon rail).
+        // Wide sidebar and compact page menu.
         for size in [(1080.0, 760.0), (560.0, 720.0)] {
             let mut host = SettingsHost::new(None);
             let mut first = snapshot(1);
@@ -577,8 +621,7 @@ impl crate::module::SettingsModule for FakeExplicit {
             id: ModuleId::new("fake"),
             title: Message::Display,
             summary: Message::DisplayDescription,
-            icon: Glyph::Monitor.id(),
-            tint: kit::PageTint::Blue,
+            icon: tessera_design::icons::Glyph::Info,
             category: ModuleCategory::System,
             keywords: &[],
             apply_policy: ApplyPolicy::Explicit,
@@ -637,6 +680,13 @@ fn the_apply_bar_applies_and_reverts_the_selected_draft() {
             })
             .cloned()
     };
+    assert!(
+        nodes.iter().any(|node| {
+            node.bounds.x < metrics().sidebar_width
+                && node.description.as_deref() == Some(i18n.text(Message::SettingsUnsavedChanges))
+        }),
+        "sidebar announces the pending draft"
+    );
     let apply = button(&nodes, Message::SettingsApply).expect("a dirty draft shows the bar");
     click_at(&mut ui, &mut host, center(&apply), size, &i18n);
     assert_eq!(applied.get(), 1);
@@ -664,6 +714,22 @@ fn the_apply_bar_applies_and_reverts_the_selected_draft() {
     let revert = button(&nodes, Message::SettingsRevert).unwrap();
     click_at(&mut ui, &mut host, center(&revert), size, &i18n);
     assert_eq!(reverted.get(), 1);
+
+    // The minimum window still fits an ordinary draft in one row.
+    state.set(DraftState::Dirty);
+    let size = (420.0, 360.0);
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &i18n);
+    let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
+    let status = nodes
+        .iter()
+        .find(|n| n.name.as_deref() == Some(i18n.text(Message::SettingsUnsavedChanges)))
+        .unwrap();
+    for label in [Message::SettingsRevert, Message::SettingsApply] {
+        let bounds = button(&nodes, label).unwrap().bounds;
+        assert!(bounds.y <= status.bounds.y && bounds.x >= status.bounds.x + status.bounds.w);
+        assert!(bounds.x + bounds.w <= size.0 && bounds.y + bounds.h <= size.1);
+    }
 }
 
 #[test]
@@ -876,4 +942,761 @@ fn preset_changes_preview_without_publishing_and_apply_only_the_name() {
     assert!(
         matches!(&actions[0].1,SettingsAction::SetDesktopPreferences{preferences} if preferences.theme.as_deref()==Some("forest"))
     );
+}
+
+/// ADR-0295: a menu adds check and chevron masks to the same GPU pass
+/// as every visible destination. A headless layout test cannot exercise it.
+#[test]
+fn full_sidebar_and_open_menu_submit_in_one_gpu_pass() {
+    let Ok(device) = optics_gfx::Device::new(true, &[], &[], 0) else {
+        eprintln!("Skipping Settings GPU submission: no Vulkan device");
+        return;
+    };
+    let surface = optics_gfx::Surface::offscreen(&device, 1080, 760).unwrap();
+    let mut canvas = optics_gfx::Canvas::new(&surface).unwrap();
+    // SAFETY: the device outlives the UI and all its snapshots.
+    let mut ui = unsafe { optics_ui::Ui::with_device(device.as_raw().cast()) }.unwrap();
+    tessera_design::icons::install(&mut ui).unwrap();
+    let mut host = connected();
+    let locale = Localizer::new("en-US");
+    let size = (1080., 760.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let trigger = nodes
+        .iter()
+        .find(|node| node.role == A11yRole::Disclosure)
+        .unwrap();
+    click_at(&mut ui, &mut host, center(trigger), size, &locale);
+    ui.frame(&idle, |f| host.render(f, size, &locale));
+    let snapshot = ui.snapshot().unwrap();
+    assert!(
+        snapshot
+            .accessibility_nodes()
+            .iter()
+            .any(|node| node.role == A11yRole::Menu)
+    );
+    let mut frame = surface
+        .begin_frame_with_damage(&optics_gfx::Damage::Full)
+        .unwrap();
+    let pass = canvas
+        .begin_session(&mut frame, optics_gfx::CanvasPassOptions::default())
+        .unwrap();
+    // SAFETY: the canvas pass is open on the same device as the snapshot.
+    unsafe { snapshot.submit(pass.as_raw().cast()).unwrap() };
+    pass.end().unwrap();
+    frame.submit().unwrap().present().unwrap();
+}
+
+#[test]
+fn sidebar_symbols_share_the_label_target_and_search_removes_group_gaps() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 760.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    tessera_design::icons::install(&mut ui).unwrap();
+    let mut host = connected();
+    let idle = optics_ui::Input::new(size, 0.016);
+    let row = |nodes: &[A11yNode], name: &str| {
+        nodes
+            .iter()
+            .find(|node| {
+                node.bounds.x < metrics().sidebar_width
+                    && node.role == A11yRole::Button
+                    && node.name.as_deref() == Some(name)
+            })
+            .unwrap_or_else(|| panic!("missing {name} row"))
+            .bounds
+    };
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let sound = row(&nodes, "Sound");
+    let display = row(&nodes, "Display");
+    let input = row(&nodes, "Input");
+    assert_eq!(display.y - sound.y - sound.h, metrics().space_lg);
+    let gap = input.y - display.y - display.h;
+    assert!(gap < metrics().space_lg);
+    let icon = (
+        input.x + metrics().space_sm + metrics().nav_glyph_size * 0.5,
+        input.y + input.h * 0.5,
+    );
+    click_at(&mut ui, &mut host, icon, size, &locale);
+    assert_eq!(host.selected().as_str(), "input");
+    host.set_search("e");
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let sound = row(&nodes, "Sound");
+    assert_eq!(row(&nodes, "Display").y - sound.y - sound.h, gap);
+}
+
+#[test]
+fn font_family_selection_is_local_and_preserves_size() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1200.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let choose = nodes
+        .iter()
+        .find(|n| {
+            n.name.as_deref() == Some(locale.text(Message::InterfaceFont))
+                && n.role == A11yRole::Disclosure
+        })
+        .unwrap();
+    let options = click_at(&mut ui, &mut host, center(choose), size, &locale);
+    let serif = options
+        .iter()
+        .find(|n| n.name.as_deref() == Some("Serif"))
+        .unwrap();
+    click_at(&mut ui, &mut host, center(serif), size, &locale);
+    assert!(!host.has_outbox());
+    host.apply_selected();
+    assert!(
+        matches!(&host.take_outbox()[0].1, SettingsAction::SetDesktopPreferences{preferences} if preferences.font_name=="Serif 10")
+    );
+}
+
+#[test]
+fn switching_presets_clears_only_the_previous_theme_accent() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 760.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    let mut initial = snapshot(2);
+    initial.preferences.accent_color =
+        Some(tessera_desktop::settings::AccentColor::parse_hex("#3366FF").unwrap());
+    initial.preferences.icon_theme = "External".into();
+    host.apply_snapshot(initial);
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let forest = nodes
+        .iter()
+        .find(|n| n.name.as_deref() == Some("Forest"))
+        .unwrap();
+    let next = click_at(&mut ui, &mut host, center(forest), size, &locale);
+    let default = next
+        .iter()
+        .find(|n| n.name.as_deref() == Some("Default"))
+        .unwrap();
+    click_at(&mut ui, &mut host, center(default), size, &locale);
+    host.apply_selected();
+    assert!(!host.has_outbox());
+    click_at(&mut ui, &mut host, center(forest), size, &locale);
+    host.apply_selected();
+    assert!(
+        matches!(&host.take_outbox()[0].1, SettingsAction::SetDesktopPreferences{preferences} if preferences.accent_color.is_none() && preferences.icon_theme=="External")
+    );
+}
+
+#[test]
+fn desktop_preview_shares_apply_and_revert_but_simulated_power_stays_local() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1080.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    let mut laptop = snapshot(1);
+    laptop.power.has_battery = true;
+    host.apply_snapshot(laptop);
+    assert!(host.navigate("wallpaper"));
+    assert_eq!(host.selected().as_str(), "appearance");
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let mut choose = |host: &mut SettingsHost, name: &str| {
+        let nodes = present(&mut ui, host, &idle, size, &locale);
+        let node = nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some(name) && n.bounds.y < 950.)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        click_at(&mut ui, host, center(node), size, &locale);
+    };
+    choose(&mut host, "On battery");
+    assert!(matches!(
+        &host.panel,
+        Some((
+            _,
+            Panel::Desktop {
+                on_battery: true,
+                ..
+            }
+        ))
+    ));
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    choose(&mut host, "Forest");
+    choose(&mut host, "Video");
+    assert_eq!(
+        host.modules.draft_state(host.selected()),
+        DraftState::Invalid(Message::WallpaperInvalid)
+    );
+    host.apply_selected();
+    assert!(!host.has_outbox());
+    host.revert_selected();
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    choose(&mut host, "Ocean");
+    host.wallpaper_picked = Some(Ok((
+        tessera_desktop::settings::WallpaperMode::Image,
+        "/tmp/test.png".into(),
+    )));
+    present(&mut ui, &mut host, &idle, size, &locale);
+    assert!(
+        matches!(&host.panel,Some((_,Panel::Desktop{preferences,draft,..}))
+        if preferences.theme.as_deref()==Some("ocean") && draft.source.as_deref()==Some("/tmp/test.png"))
+    );
+    assert!(!host.has_outbox());
+    host.apply_selected();
+    assert!(matches!(
+        host.take_outbox().as_slice(),
+        [
+            (Some(1), SettingsAction::SetDesktopPreferences { .. }),
+            (Some(2), SettingsAction::SetWallpaper { .. })
+        ]
+    ));
+}
+
+#[test]
+fn battery_controls_follow_live_capabilities_without_a_revision_change() {
+    let mut host = connected();
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1400.);
+    let input = optics_ui::Input::new(size, 0.016);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    for (has_battery, on_battery) in [(false, false), (true, false), (true, true), (false, false)] {
+        let mut data = snapshot(1);
+        data.power.has_battery = has_battery;
+        data.power.on_battery = on_battery;
+        host.apply_snapshot(data);
+        for (page, label) in [
+            ("appearance", Message::WallpaperPauseOnBattery),
+            ("power", Message::PowerResetAll),
+            ("sound", Message::SoundBattery),
+        ] {
+            host.navigate(page);
+            present(&mut ui, &mut host, &input, size, &locale);
+            let nodes = present(&mut ui, &mut host, &input, size, &locale);
+            assert_eq!(
+                nodes
+                    .iter()
+                    .any(|n| n.name.as_deref() == Some(locale.text(label))),
+                has_battery,
+                "{page}"
+            );
+            if page == "appearance" {
+                assert!(
+                    matches!(host.panel,Some((_,Panel::Desktop{on_battery:value,..})) if value==on_battery)
+                );
+            }
+        }
+        assert!(!host.has_outbox());
+    }
+}
+
+#[test]
+fn named_palette_is_local_until_applied_and_survives_the_preview_reply() {
+    let mut host = connected();
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1400.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let press = |ui: &mut optics_ui::Ui, host: &mut SettingsHost, title: Message| {
+        let nodes = present(ui, host, &idle, size, &locale);
+        let node = nodes
+            .iter()
+            .find(|n| {
+                n.name.as_deref() == Some(locale.text(title))
+                    && matches!(n.role, A11yRole::Button | A11yRole::TextField)
+            })
+            .unwrap_or_else(|| panic!("missing {title:?}"));
+        click_at(ui, host, center(node), size, &locale);
+    };
+    press(&mut ui, &mut host, Message::PaletteNew);
+    press(&mut ui, &mut host, Message::PaletteName);
+    let mut text = optics_ui::Input::new(size, 0.016);
+    text.set_text("Aurora");
+    present(&mut ui, &mut host, &text, size, &locale);
+    let sample = present(&mut ui, &mut host, &idle, size, &locale)
+        .into_iter()
+        .find(|n| n.name.as_deref() == Some("Accent · Forest"))
+        .unwrap();
+    click_at(&mut ui, &mut host, center(&sample), size, &locale);
+    press(&mut ui, &mut host, Message::PaletteSave);
+    assert!(host.save_palette());
+    present(&mut ui, &mut host, &idle, size, &locale);
+    assert_eq!(
+        host.palettes["Aurora"].dark.accent,
+        tessera_theme::builtin("forest").unwrap().dark.accent
+    );
+    assert_eq!(
+        host.palettes["Aurora"].light,
+        tessera_theme::ColorTheme::default().light
+    );
+    assert!(!host.has_outbox());
+    host.apply_selected();
+    let actions = host.take_outbox();
+    let SettingsAction::SetDesktopPreferences { preferences } = &actions[0].1 else {
+        panic!()
+    };
+    assert_eq!(preferences.theme.as_deref(), Some("Aurora"));
+    let mut reply = snapshot(2);
+    reply.preferences = preferences.clone();
+    host.apply_snapshot(reply);
+    assert_eq!(
+        host.snapshot().unwrap().color_theme,
+        Some(host.palettes["Aurora"])
+    );
+}
+
+#[test]
+fn palette_editor_allows_switching_back_to_the_source_and_other_themes() {
+    let mut host = connected();
+    let locale = Localizer::new("en-US");
+    let size = (1080., 900.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let press = |ui: &mut optics_ui::Ui, host: &mut SettingsHost, label: &str| {
+        let nodes = present(ui, host, &idle, size, &locale);
+        let node = nodes
+            .iter()
+            .find(|n| {
+                n.name.as_deref() == Some(label)
+                    && matches!(n.role, A11yRole::Button | A11yRole::TextField)
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        click_at(ui, host, center(node), size, &locale);
+    };
+    let initial = *host.design();
+    press(&mut ui, &mut host, "New palette");
+    press(&mut ui, &mut host, "Collapse palette editor");
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    press(&mut ui, &mut host, "Ocean");
+    let ocean = *host.design();
+    assert_ne!(initial, ocean);
+    press(&mut ui, &mut host, "New palette");
+    press(&mut ui, &mut host, "Ocean");
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Dirty);
+    press(&mut ui, &mut host, "New palette");
+    press(&mut ui, &mut host, locale.text(Message::PaletteName));
+    let mut text = optics_ui::Input::new(size, 0.016);
+    text.set_text("Aurora");
+    present(&mut ui, &mut host, &text, size, &locale);
+    press(&mut ui, &mut host, "Accent · Forest");
+    let edited = *host.design();
+    assert_ne!(edited, ocean);
+    press(&mut ui, &mut host, locale.text(Message::SystemDefault));
+    assert_eq!(*host.design(), initial);
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    press(&mut ui, &mut host, "Resume palette");
+    assert_eq!(*host.design(), edited);
+    press(&mut ui, &mut host, locale.text(Message::PaletteSave));
+    assert!(host.save_palette());
+    assert!(host.palettes.contains_key("Aurora"));
+    assert!(!host.has_outbox());
+}
+
+#[test]
+fn wallpaper_selection_has_no_path_editor_and_can_return_to_builtin() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1400.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let initial = present(&mut ui, &mut host, &idle, size, &locale);
+    let file = initial
+        .iter()
+        .find(|node| node.name.as_deref() == Some("Choose file"))
+        .unwrap();
+    assert!(
+        !initial
+            .iter()
+            .any(|n| n.role == A11yRole::TextField && n.name.as_deref() == Some("Wallpaper file"))
+    );
+    click_at(&mut ui, &mut host, center(file), size, &locale);
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    host.wallpaper_picked = Some(Ok((
+        tessera_desktop::settings::WallpaperMode::Video,
+        "/tmp/stale.mp4".into(),
+    )));
+    present(&mut ui, &mut host, &idle, size, &locale);
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    host.wallpaper_picked = Some(Ok((
+        tessera_desktop::settings::WallpaperMode::Image,
+        "/tmp/My pictures/Lake.png".into(),
+    )));
+    let picked = present(&mut ui, &mut host, &idle, size, &locale);
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Dirty);
+    assert!(picked.iter().any(|n| n.name.as_deref() == Some("Lake.png")));
+    let reset = picked
+        .iter()
+        .find(|n| n.name.as_deref() == Some("Use default"))
+        .unwrap();
+    click_at(&mut ui, &mut host, center(reset), size, &locale);
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    assert!(!host.has_outbox());
+}
+
+#[test]
+fn size_menus_update_only_the_selected_property() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1600.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    present(&mut ui, &mut host, &idle, size, &locale);
+    for (label, choice) in [("10 pt", "12 pt"), ("100%", "125%"), ("24 px", "32 px")] {
+        let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+        let trigger = nodes
+            .iter()
+            .find(|n| n.role == A11yRole::Disclosure && n.name.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("missing {label}"));
+        let menu = click_at(&mut ui, &mut host, center(trigger), size, &locale);
+        let target = menu
+            .iter()
+            .find(|n| n.name.as_deref() == Some(choice))
+            .unwrap_or_else(|| panic!("missing {choice}"));
+        click_at(&mut ui, &mut host, center(target), size, &locale);
+    }
+    assert!(!host.has_outbox());
+    host.apply_selected();
+    assert!(
+        matches!(host.take_outbox().as_slice(),[(_,SettingsAction::SetDesktopPreferences{preferences})] if preferences.font_name=="Sans 12" && preferences.monospace_font_name=="Monospace 10" && preferences.text_scale==1.25 && preferences.cursor_size==32)
+    );
+}
+
+#[test]
+fn font_popup_is_anchored_searchable_and_keyboard_driven() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 1200.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = connected();
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let rect = |nodes: &[A11yNode], title: &str| {
+        nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some(title) && n.role == A11yRole::Disclosure)
+            .unwrap()
+            .bounds
+    };
+    let before = rect(&nodes, "Monospace font");
+    let trigger = rect(&nodes, "Interface font");
+    let at = (trigger.x + 10., trigger.y + 10.);
+    let opened = click_at(&mut ui, &mut host, at, size, &locale);
+    assert_eq!(rect(&opened, "Monospace font").y, before.y);
+    let popup = opened.iter().find(|n| n.role == A11yRole::Menu).unwrap();
+    assert!((popup.bounds.x - trigger.x).abs() < 1.);
+    assert!(
+        popup.bounds.y + popup.bounds.h <= trigger.y + 1.
+            || popup.bounds.y >= trigger.y + trigger.h - 1.
+    );
+    let mut input = optics_ui::Input::new(size, 0.016);
+    input.set_text("eri");
+    let filtered = present(&mut ui, &mut host, &input, size, &locale);
+    assert!(filtered.iter().any(|n| n.name.as_deref() == Some("Serif")));
+    assert!(
+        !filtered
+            .iter()
+            .any(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Monospace"))
+    );
+    let mut enter = optics_ui::Input::new(size, 0.016);
+    enter.push_key(optics_ui::key::RETURN, true, false);
+    present(&mut ui, &mut host, &enter, size, &locale);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    assert!(!host.overlay_open);
+    assert!(
+        matches!(&host.panel,Some((_,Panel::Desktop{preferences,..})) if preferences.font_name=="Serif 10")
+    );
+    click_at(&mut ui, &mut host, at, size, &locale);
+    let mut escape = optics_ui::Input::new(size, 0.016);
+    escape.push_key(optics_ui::key::ESCAPE, true, false);
+    present(&mut ui, &mut host, &escape, size, &locale);
+    assert!(!host.overlay_open);
+    assert!(!host.has_outbox());
+}
+
+#[test]
+fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
+    let locale = Localizer::new("en-US");
+    let size = (1080., 980.);
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let resources = crate::app::appearance::Resources {
+        fonts: (0..1000).map(|i| format!("Font {i}")).collect(),
+        ..Default::default()
+    };
+    let mut host = SettingsHost::with_modules(
+        crate::catalog::with_local_data(
+            Default::default(),
+            crate::modules::PrivacyModule::empty(),
+            resources,
+        ),
+        None,
+    );
+    let mut state = snapshot(1);
+    state.preferences.font_name = "Font 850 12".into();
+    host.apply_snapshot(state);
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let button = nodes
+        .iter()
+        .find(|n| n.role == A11yRole::Disclosure && n.name.as_deref() == Some("Interface font"))
+        .unwrap();
+    let open = click_at(&mut ui, &mut host, center(button), size, &locale);
+    let popup = open.iter().find(|n| n.role == A11yRole::Menu).unwrap();
+    assert!(popup.bounds.y + popup.bounds.h < button.bounds.y);
+    let rows: Vec<_> = open
+        .iter()
+        .filter(|n| n.role == A11yRole::MenuItem)
+        .collect();
+    assert!(rows.len() <= 10);
+    let selected = rows
+        .iter()
+        .find(|n| n.name.as_deref() == Some("Font 850"))
+        .unwrap();
+    assert!(
+        selected.bounds.y >= popup.bounds.y
+            && selected.bounds.y + selected.bounds.h <= popup.bounds.y + popup.bounds.h
+    );
+    let (x, y) = center(selected);
+    let mut wheel = optics_ui::Input::new(size, 0.016);
+    wheel.set_cursor(x, y).set_scroll(0., -1.);
+    let moved = present(&mut ui, &mut host, &wheel, size, &locale);
+    let next = moved
+        .iter()
+        .find(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Font 851"))
+        .unwrap();
+    assert!((next.bounds.y - selected.bounds.y).abs() < 0.5);
+    let mut touch = optics_ui::Input::new(size, 0.016);
+    touch.set_cursor(x, y).set_scroll_pixels(0., -7.);
+    let moved = present(&mut ui, &mut host, &touch, size, &locale);
+    let next = moved
+        .iter()
+        .find(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Font 851"))
+        .unwrap();
+    assert!((next.bounds.y - selected.bounds.y + 7.).abs() < 0.5);
+    let mut down = optics_ui::Input::new(size, 0.016);
+    down.push_key(optics_ui::key::DOWN, true, false);
+    for _ in 0..10 {
+        present(&mut ui, &mut host, &down, size, &locale);
+    }
+    let mut enter = optics_ui::Input::new(size, 0.016);
+    enter.push_key(optics_ui::key::RETURN, true, false);
+    present(&mut ui, &mut host, &enter, size, &locale);
+    assert!(
+        matches!(&host.panel, Some((_,Panel::Desktop{preferences,..})) if preferences.font_name=="Font 860 12")
+    );
+}
+
+#[test]
+fn window_controls_are_present_by_default_and_follow_compositor_state() {
+    let locale = Localizer::new("en-US");
+    for size in [(1080., 760.), (420., 360.)] {
+        let mut host = connected();
+        let mut ui = optics_ui::Ui::headless().unwrap();
+        tessera_design::icons::install(&mut ui).unwrap();
+        let input = optics_ui::Input::new(size, 0.016);
+        let find = |nodes: &[A11yNode], msg| {
+            nodes
+                .iter()
+                .find(|n| n.name.as_deref() == Some(locale.text(msg)))
+                .cloned()
+        };
+        let nodes = present(&mut ui, &mut host, &input, size, &locale);
+        assert!(find(&nodes, Message::CloseWindow).is_some());
+        for (msg, action) in [
+            (Message::MinimizeWindow, WindowAction::Minimize),
+            (Message::MaximizeWindow, WindowAction::Maximize),
+            (Message::RestoreWindow, WindowAction::Restore),
+            (Message::CloseWindow, WindowAction::Close),
+        ] {
+            host.chrome.maximized = action == WindowAction::Restore;
+            present(&mut ui, &mut host, &input, size, &locale);
+            let nodes = present(&mut ui, &mut host, &input, size, &locale);
+            let target = find(&nodes, msg).unwrap();
+            let drag = host.drag_area.unwrap();
+            assert!(
+                drag.w >= 32. && drag.x >= target.bounds.x + target.bounds.w,
+                "{drag:?}"
+            );
+            click_at(&mut ui, &mut host, center(&target), size, &locale);
+            assert_eq!(host.window_action.take(), Some(action));
+        }
+        host.chrome.capabilities = Some((false, false));
+        let nodes = present(&mut ui, &mut host, &input, size, &locale);
+        assert!(find(&nodes, Message::MinimizeWindow).is_none());
+        assert!(find(&nodes, Message::MaximizeWindow).is_none());
+        host.chrome.fullscreen = true;
+        let nodes = present(&mut ui, &mut host, &input, size, &locale);
+        assert!(find(&nodes, Message::CloseWindow).is_none());
+        assert!(host.drag_area.is_none());
+    }
+}
+
+#[test]
+fn sound_slider_keeps_its_track_stable_and_stacks_only_when_needed() {
+    for lang in ["en-US", "zh-CN"] {
+        let locale = Localizer::new(lang);
+        for (width, scale) in [(1080., 1.), (420., 1.), (420., 2.)] {
+            let mut ui = optics_ui::Ui::headless().unwrap();
+            let size = (width, 1200.);
+            let idle = optics_ui::Input::new(size, 0.016);
+            let mut host = SettingsHost::new(Some("sound"));
+            let mut previous = None;
+            for volume in [9, 10, 100] {
+                let mut state = snapshot(u64::from(volume));
+                state.preferences.text_scale = scale;
+                state.sounds.volume = volume;
+                host.apply_snapshot(state);
+                ui.set_text_scale(host.text_scale());
+                present(&mut ui, &mut host, &idle, size, &locale);
+                let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+                let target = nodes.iter().find(|n| n.role == A11yRole::Slider).unwrap();
+                let label = nodes
+                    .iter()
+                    .find(|n| {
+                        n.role != A11yRole::Slider
+                            && n.name.as_deref() == Some(locale.text(Message::SoundGain))
+                    })
+                    .unwrap();
+                let reading = format!("{volume}%");
+                assert_eq!(target.value.as_deref(), Some(reading.as_str()));
+                let track = target.bounds;
+                assert!(track.w >= metrics().slider_track_min, "{track:?}");
+                if scale == 1. {
+                    assert!((center(label).1 - center(target).1).abs() < 2.);
+                    assert!(track.x >= label.bounds.x + label.bounds.w);
+                } else {
+                    assert!(track.y >= label.bounds.y + label.bounds.h);
+                }
+                let geometry = (track.x, track.w);
+                if let Some(old) = previous.replace(geometry) {
+                    assert_eq!(old, geometry);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn account_rows_are_responsive_and_password_confirmation_has_no_secret_input() {
+    for (width, lang) in [(1080., "en-US"), (420., "zh-CN")] {
+        let mut host = SettingsHost::new(Some("users"));
+        let locale = Localizer::new(lang);
+        let mut ui = optics_ui::Ui::headless().unwrap();
+        let size = (width, 1100.);
+        let idle = optics_ui::Input::new(size, 0.016);
+        let find = |nodes: &[A11yNode], label: Message| {
+            nodes
+                .iter()
+                .find(|n| n.name.as_deref() == Some(locale.text(label)))
+                .cloned()
+        };
+        present(&mut ui, &mut host, &idle, size, &locale);
+        let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+        let left = find(&nodes, Message::AccountIdentity).unwrap();
+        let right = find(&nodes, Message::AccountSignIn).unwrap();
+        assert_eq!(left.bounds.y == right.bounds.y, width >= 600.);
+        let password = find(&nodes, Message::AccountPassword).unwrap();
+        let opened = click_at(&mut ui, &mut host, center(&password), size, &locale);
+        assert!(find(&opened, Message::AccountContinue).is_some());
+        assert!(opened.iter().all(|n| n.role != A11yRole::TextField
+            || n.bounds.x < metrics().sidebar_width && width >= 640.));
+        assert!(host.account_request.is_none());
+        let cancel = find(&opened, Message::Cancel).unwrap();
+        let closed = click_at(&mut ui, &mut host, center(&cancel), size, &locale);
+        assert!(find(&closed, Message::AccountContinue).is_none());
+        let link = find(&closed, Message::AccountScreenLock).unwrap();
+        click_at(&mut ui, &mut host, center(&link), size, &locale);
+        assert_eq!(host.selected().as_str(), "power");
+        assert!(host.take_outbox().is_empty());
+    }
+}
+
+#[test]
+fn account_actions_follow_capabilities_and_reset_needs_confirmation() {
+    let mut host = SettingsHost::new(Some("users"));
+    let account = host.account.as_mut().unwrap();
+    account.rename = false;
+    account.password = false;
+    host.portrait_custom = true;
+    let locale = Localizer::new("en-US");
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let size = (1080., 900.);
+    let idle = optics_ui::Input::new(size, 0.016);
+    let find = |nodes: &[A11yNode], label: Message| {
+        nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some(locale.text(label)))
+            .cloned()
+    };
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    for label in [
+        Message::AccountEdit,
+        Message::AccountPassword,
+        Message::AccountManage,
+        Message::AccountDefault,
+    ] {
+        assert!(find(&nodes, label).is_none());
+    }
+    let photo = find(&nodes, Message::AccountPhotoMenu).unwrap();
+    let opened = click_at(&mut ui, &mut host, center(&photo), size, &locale);
+    let reset = find(&opened, Message::AccountDefault).unwrap();
+    let confirm = click_at(&mut ui, &mut host, center(&reset), size, &locale);
+    assert!(find(&confirm, Message::AccountResetHint).is_some());
+    let cancel = find(&confirm, Message::Cancel).unwrap();
+    let closed = click_at(&mut ui, &mut host, center(&cancel), size, &locale);
+    assert!(find(&closed, Message::AccountResetHint).is_none());
+    assert!(host.portrait_custom && host.take_outbox().is_empty());
+}
+
+#[test]
+fn privacy_expands_and_confirms_before_revoking() {
+    use Message::*;
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut host = SettingsHost::with_modules(
+        crate::catalog::with_local_data(
+            Default::default(),
+            crate::modules::PrivacyModule::preview(),
+            Default::default(),
+        ),
+        Some("privacy"),
+    );
+    host.apply_snapshot(snapshot(1));
+    let size = (1080., 820.);
+    let locale = Localizer::new("en-US");
+    let mut nodes = present(
+        &mut ui,
+        &mut host,
+        &optics_ui::Input::new(size, 0.016),
+        size,
+        &locale,
+    );
+    let mut press = |label: Message| {
+        let pos = center(
+            nodes
+                .iter()
+                .find(|node| node.name.as_deref() == Some(locale.text(label)))
+                .unwrap_or_else(|| panic!("missing {}", locale.text(label))),
+        );
+        nodes = click_at(&mut ui, &mut host, pos, size, &locale);
+        nodes
+            .iter()
+            .filter(|node| node.name.as_deref() == Some(locale.text(PrivacyRevoke)))
+            .count()
+    };
+    assert_eq!(press(PrivacyDetails), 5);
+    press(PrivacyRevoke);
+    assert_eq!(press(Cancel), 5);
+    press(PrivacyRevoke);
+    press(PrivacyRevoke);
+    assert_eq!(press(PrivacyDetails), 4);
+    press(PrivacyRevokeAll);
+    assert_eq!(press(Cancel), 4);
+    press(PrivacyRevokeAll);
+    assert_eq!(press(PrivacyRevokeAll), 0);
+    assert_eq!(press(PrivacyRefresh), 0);
 }

@@ -11,7 +11,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "ink-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.InkPreview",
     title: "Tessera Ink Preview",
     summary: "Standalone interactive preview of the Ink screen annotation overlay",

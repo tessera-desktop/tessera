@@ -65,7 +65,8 @@ chrome symbols in `tessera_design::icons` so every sheet uses the same geometry.
 | Header action | 18 px | 36 px plateless circular hit target; ink-only hover/press |
 | Compact switch | 22 px | Rounded tile with a persistent accent when on |
 | Audio mute | 19 px | 30 px plateless circular hit target; ink-only hover/press |
-| Trailing disclosure | 16 px | 26 px plateless hit target on the chevron only (never wraps static readings) |
+| Wi-Fi and Bluetooth disclosure | 16 px | 28 × 36 px target with a centered 28 px circular tint |
+| Audio disclosure | 16 px | 26 px plateless hit target on the chevron only (never wraps static readings) |
 | Backlight step | 6 px high mark | Full row hit target per step, highlight confined to the mark |
 | Previous and next | 19 px | 36 px plateless circular hit target; ink-only hover/press, inert when unavailable |
 | Play or pause | 22 px | 40 px accent circle, show the available action |
@@ -74,19 +75,21 @@ chrome symbols in `tessera_design::icons` so every sheet uses the same geometry.
   ends. A mute diagonal stays within the silhouette's optical bounds, with
   a visible gap to both halves. Use solid rounded shapes for transport controls
   to keep their direction legible at small sizes.
-- **Restrained hover & press feedback**: Button-like tonal surfaces
-  (quick-toggle tiles, detail power switches, action pills such as Cancel and
-  Connect, and session strip buttons) keep their tonal surface **still on
-  hover** (no fill wash or transient hover border), waking only their
-  foreground glyph, label, or knob through `interaction::Progress` and deepening on
-  press. List rows apply a whisper-quiet neutral tint inside their contour on
-  hover and deepen on press (`hud.interaction.row_style(false)`). Inline icon
-  actions (header actions, back, scan, disclosure chevrons, mute buttons,
-  secondary transport controls, tray icons) **stay plateless** — transparent
-  background at rest, hover, and press — communicating state purely through
-  smooth foreground ink and opacity interpolation. Keep the glyph's semantic
-  color, especially for live capture and selected switches. Keyboard focus
-  retains its independent ring on every control.
+- Quick tiles and list rows share neutral hover and press colors. The tint
+  follows the rounded contour, lightens dark surfaces and darkens light
+  surfaces. The active fill stays visible. In normal dark mode, quick tiles
+  mix in a little accent when text and icon contrast allow it.
+- Wi-Fi and Bluetooth each have two actions. Hovering the body tints the tile.
+  Moving to the chevron returns the body to its resting fill and highlights
+  just the circle. Pressing the chevron intensifies only that circle. Keep
+  the keyboard focus ring on the full target.
+- Use the [shared avatar fallback](persona.md#visual-roles) in the header.
+  Center a 40 px disc in the 48 px slot without a decorative ring.
+- Detail power switches, action pills and session buttons keep their resting
+  fill on hover. Animate the glyph, label or knob with `interaction::Progress`
+  and deepen the fill on press. Header actions, back, scan, audio disclosures,
+  mute buttons, secondary transport controls and tray icons stay plateless.
+  Preserve semantic ink and the independent keyboard focus ring.
 - **Strict hit-target binding**: Bind click targets only to the actionable
   element itself; static readings (such as slider percentages) stay inert and
   separate from adjacent disclosure chevrons.
@@ -112,11 +115,9 @@ chrome symbols in `tessera_design::icons` so every sheet uses the same geometry.
   cross-fade and 14 px slide inside the clipped card bounds. Detail power
   switches slide their thumb and cross-fade their track on live toggles while
   snapping on page entry. The power session strip fades in as space opens.
-- Hovering quick-toggle tiles, detail switches, action pills, and session
-  buttons keeps their tonal surface still and smoothly wakes the resting glyph,
-  label, or knob while preserving semantic accent colors; hovering list rows
-  lifts their contour with a whisper-quiet neutral tint; press deepens the
-  surface. Inline icon actions stay plateless and animate ink color.
+- Use Optics hover and press progress for quick tiles and their disclosures.
+  Reduced motion applies the final tint immediately. Keep the slider group
+  background fixed as the pointer moves between controls.
 - Keyboard steps cross-fade their highlight along the indicator spring.
 - Tooltips appear after a 0.45 s dwell and leave at once.
 

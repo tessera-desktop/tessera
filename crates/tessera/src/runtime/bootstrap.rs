@@ -138,7 +138,10 @@ pub(super) fn init_shell_and_chrome(
     // Seed the tiling layout params (ADR-0024) and the focused output's
     // geometry (ADR-0028) from the config and the initial host size.
     if let Some(c) = config {
-        server.set_remember_window_positions(c.layout.remember_window_positions);
+        server.set_window_memory(
+            c.layout.remember_window_positions,
+            c.layout.remember_window_sizes,
+        );
         server.set_decoration_policy(c.ui.window_decorations);
         server.set_output_policies(c.output_policies());
         server.set_display_topology(c.display_topology());
@@ -595,6 +598,8 @@ pub(super) fn init_ipc_and_ingress(
             .as_ref()
             .map(|config| tessera_desktop::settings::WallpaperSettings::from(&config.wallpaper))
             .unwrap_or_default(),
+        power: system_status.power,
+        battery: system_status.battery,
         material: shell.material_resolution(),
     };
     live.set_settings(settings_snapshot.clone());

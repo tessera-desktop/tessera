@@ -1129,3 +1129,78 @@ fn content_type_rejects_unknown_enum_values() {
     assert!(!probe.saw("invalid-not-rejected"));
     probe.kill();
 }
+
+#[test]
+fn floating_size_on_the_wire_tracks_explicit_resizes_only() {
+    use tessera_primitives::Rect;
+    let (_build, binary) = build_popup_probe("placement");
+    let (runtime_dir, mut server) = new_test_server();
+    server.state.window_state_path = runtime_dir.path().join("window_state.json");
+    server.state.window_state_store = Default::default();
+
+    // Each client has a different intrinsic size and the same app ID.
+    // Assert both the first configure and the final mapped geometry.
+    let launch = |server: &mut Server,
+                  width: &str,
+                  height: &str,
+                  configure: (i32, i32),
+                  change: Option<Rect>| {
+        let mut probe =
+            ProbeChild::spawn(runtime_dir.path(), &binary, &["placement", width, height]).unwrap();
+        assert!(
+            pump_until(server, &probe, "toplevel-mapped", 200),
+            "{:?}",
+            probe.log()
+        );
+        pump(server, 5);
+        let (pos, size) = toplevel_rect(server);
+        let requested = (width.parse().unwrap(), height.parse().unwrap());
+        let expected = if configure == (0, 0) {
+            requested
+        } else {
+            configure
+        };
+        assert_eq!((size.w, size.h), expected);
+        let log = probe.log();
+        let first = log
+            .iter()
+            .find(|line| line.starts_with("toplevel-configure"))
+            .unwrap();
+        let dimensions = format!("w={} h={} ", configure.0, configure.1);
+        assert!(first.contains(&dimensions), "{first}");
+        if let Some(rect) = change {
+            let id = server
+                .state
+                .live_surfaces()
+                .find_map(|rec| unsafe { (*rec).mapped.then_some((*rec).window.id) })
+                .unwrap();
+            assert!(server.set_window_geometry(id, rect));
+            pump(server, 10);
+        }
+        probe.kill();
+        pump(server, 10);
+        (pos.x, pos.y)
+    };
+
+    // Moving alone must leave the next client free to pick its own size.
+    launch(
+        &mut server,
+        "640",
+        "480",
+        (0, 0),
+        Some(Rect::new(120, 100, 640, 480)),
+    );
+    let moved = launch(
+        &mut server,
+        "400",
+        "300",
+        (0, 0),
+        Some(Rect::new(120, 100, 880, 660)),
+    );
+    assert_eq!(moved, (120, 100));
+    assert_eq!(launch(&mut server, "320", "240", (880, 660), None), moved);
+
+    let rule = r#"{"app_id":"test.placement","remember_size":"never"}"#;
+    server.set_window_rules(vec![serde_json::from_str(rule).unwrap()]);
+    assert_eq!(launch(&mut server, "540", "360", (0, 0), None), moved);
+}

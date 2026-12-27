@@ -232,18 +232,14 @@ Use one of two recommended workflows for overlay debugging:
 
 ### 1. Auto-Open on Startup (Zero Keystrokes)
 
-Pass `TESSERA_PREVIEW=dial` to open Dial automatically
-when the nested compositor starts (build `tessera-shell-client` in the same
-profile, or run `./scripts/run-nested-session.sh` which builds all siblings):
+Use the isolated launcher to build matching companions and open Dial.
 
 ```bash
-cargo build --locked -p tessera -p tessera-shell-client
-mkdir -p /tmp/tessera-dev/tessera
-TESSERA_PREVIEW=dial \
-XDG_DATA_HOME=/tmp/tessera-dev \
-XDG_DATA_DIRS=$HOME/.local/share:/usr/local/share:/usr/share \
-cargo run --locked -p tessera
+TESSERA_PREVIEW=dial ./scripts/run-nested-session.sh --instance review
 ```
+
+See [nested session verification](verification/nested-verification.md) for
+all startup routes, mock services and the second terminal's IPC commands.
 
 ### 2. Configure Non-Super Keybindings
 

@@ -21,15 +21,16 @@ use tessera_settings::app;
 
 const PREVIEW_APP_ID: &str = "dev.tessera.SettingsPreview";
 
-const USAGE: &str = "\
+fn usage() -> String {
+    format!(
+        "\
 Usage: settings-preview [OPTIONS] [PAGE]
 
 Development-only inspection host for Tessera Settings (ADR-0278).
 Starts a wire-level mock compositor IPC server so Settings can be inspected,
 interacted with, and pixel-captured without launching a compositor.
 
-Pages: display, input, power, appearance, sound, dock, hot-zones, accessibility, users,
-       about
+Pages: {}
 
 Options:
   --benchmark          Run deterministic headless CPU scenarios with --preset
@@ -40,14 +41,17 @@ Options:
   --mode MODE          Link / authority mode: live (default), read-only,
                        reject-stale, reject-locked, disconnected
   --size WIDTHxHEIGHT  Initial logical window size (e.g. 540x720 for compact
-                       rail, 960x680 standard, 1440x900 wide)
+                       page menu, 960x680 standard, 1440x900 wide)
   --ready-fd FD        Write one byte to FD after the first presented frame
   --mock-server-only   Run only the mock IPC server (pair with --socket to
                        test unmodified production tessera-settings or CLI)
   --socket PATH        Explicit mock IPC socket path (required for
                        --mock-server-only; defaults to an ephemeral temp path)
   -h, --help           Show this help
-  -V, --version        Show the version";
+  -V, --version        Show the version",
+        tessera_settings::catalog::page_names()
+    )
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Args {
@@ -94,7 +98,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{}", usage());
                 return Ok(None);
             }
             "-V" | "--version" => {
@@ -267,7 +271,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Ok(Some(args)) => args,
         Ok(None) => return Ok(()),
         Err(error) => {
-            eprintln!("settings-preview: {error}\n\n{USAGE}");
+            eprintln!("settings-preview: {error}\n\n{}", usage());
             std::process::exit(2);
         }
     };

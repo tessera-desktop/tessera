@@ -15,11 +15,18 @@ default-members = [
     "crates/tessera-network-system",
     "crates/tessera-settings",
     "crates/tessera-shell-client",
+    # Keep component previews addressable by example name from the root.
+    "crates/tessera-shell-compositor",
+    "crates/tessera-shell-dial",
+    "crates/tessera-shell-dock",
+    "crates/tessera-shell-echo",
+    "crates/tessera-shell-pivot",
+    "crates/tessera-shell-skylight",
     "tests",
 ]
 
 [workspace.package]
-version = "0.0.137"
+version = "0.0.138"
 edition = "2024"
 # Workspace crates contain MIT-licensed source, including the bundled cursor
 # art under crates/tessera-assets/assets/cursors (original, generated in-tree).
@@ -56,20 +63,20 @@ tessera-audit = { path = "crates/tessera-audit" }
 # Tessera's native crates compile their Slang shaders in build.rs directly to
 # validated Vulkan 1.3 SPIR-V against Optics' `<optics/gfx/shader_abi.h>`
 # contract (Optics ADR-0210).
-optics-gfx = { git = "https://github.com/ming2k/optics", rev = "533f40bd13e3ae2cfffff9bff0d9637921cf47eb", features = ["static"] }
-optics-gfx-sys = { git = "https://github.com/ming2k/optics", rev = "533f40bd13e3ae2cfffff9bff0d9637921cf47eb", features = ["static"] }
+optics-gfx = { git = "https://github.com/ming2k/optics", rev = "20f7b540ab33fbb3385b875ca77dc7b9bda352f1", features = ["static"] }
+optics-gfx-sys = { git = "https://github.com/ming2k/optics", rev = "20f7b540ab33fbb3385b875ca77dc7b9bda352f1", features = ["static"] }
 # optics-ui (immediate-mode UI engine) is the Chrome layer above the graphics
 # canvas: layout, widget store, damage tracking, motion primitives, and the
 # accessibility tree. Since Optics v0.0.88 (Optics ADR-0174) it carries no
 # icon pack: Tessera registers its own vector glyphs per UI context
 # (`tessera-design::icons`). Since Optics v0.0.91 (Optics ADR-0177) it also
 # provides the pure Safe Rust motion primitives at `optics_ui::motion`.
-optics-ui = { git = "https://github.com/ming2k/optics", rev = "533f40bd13e3ae2cfffff9bff0d9637921cf47eb", features = ["static"] }
-optics-ui-sys = { git = "https://github.com/ming2k/optics", rev = "533f40bd13e3ae2cfffff9bff0d9637921cf47eb", features = ["static"] }
+optics-ui = { git = "https://github.com/ming2k/optics", rev = "20f7b540ab33fbb3385b875ca77dc7b9bda352f1", features = ["static"] }
+optics-ui-sys = { git = "https://github.com/ming2k/optics", rev = "20f7b540ab33fbb3385b875ca77dc7b9bda352f1", features = ["static"] }
 # optics-build is the shared Optics build-script plumbing (bindgen defaults,
 # rpath relaying, and -sys discovery). Tessera's native crates and session
 # binaries use it for bindgen output and rpath propagation.
-optics-build = { git = "https://github.com/ming2k/optics", rev = "533f40bd13e3ae2cfffff9bff0d9637921cf47eb" }
+optics-build = { git = "https://github.com/ming2k/optics", rev = "20f7b540ab33fbb3385b875ca77dc7b9bda352f1" }
 # Tessera-owned native graphics built on the Optics gfx public RHI (ADR-0262).
 # Optics v0.0.88 retired its material, scene and SVG libraries (Optics
 # ADR-0174); the frosted/liquid-glass backdrop materials moved here.
@@ -193,6 +200,7 @@ zeroize = "1.8"
 
 # CLI, automation, and shared utility tooling
 tempfile = "3"
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 # Property-based testing for the wire schema. The IPC wire is a versioned
 # serde surface with strict tags and serde-defaulted fields; generated
 # round-trips catch attribute regressions that example tests miss.

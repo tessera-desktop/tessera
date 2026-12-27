@@ -11,7 +11,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "vista-preview",
-    package: "tessera-shell-compositor",
     app_id: "dev.tessera.VistaPreview",
     title: "Tessera Vista Preview",
     summary: "Standalone interactive preview of Vista overview and ScreenCast pick chrome",

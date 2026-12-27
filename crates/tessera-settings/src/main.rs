@@ -4,19 +4,20 @@ use std::path::PathBuf;
 
 use tessera_settings::app;
 
-const USAGE: &str = "\
+fn usage() -> String {
+    format!("\
 Usage: tessera-settings [OPTIONS] [PAGE]
 
 Open Tessera Settings. When a Settings window is already open, it switches
 to PAGE instead of opening a second window.
 
-Pages: display, input, power, appearance, sound, dock, hot-zones, accessibility, users,
-       about
+Pages: {}
 
 Options:
   --socket PATH   Compositor IPC socket (default: $TESSERA_IPC_SOCKET or $XDG_RUNTIME_DIR/tessera.sock)
   -h, --help      Show this help
-  -V, --version   Show the version";
+  -V, --version   Show the version", tessera_settings::catalog::page_names())
+}
 
 struct Args {
     target: Option<String>,
@@ -31,7 +32,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{}", usage());
                 return Ok(None);
             }
             "-V" | "--version" => {
@@ -62,7 +63,7 @@ fn main() {
         Ok(Some(args)) => args,
         Ok(None) => return,
         Err(error) => {
-            eprintln!("tessera-settings: {error}\n\n{USAGE}");
+            eprintln!("tessera-settings: {error}\n\n{}", usage());
             std::process::exit(2);
         }
     };

@@ -42,7 +42,9 @@ fn page(snapshot: SettingsSnapshot, locale: &Localizer) -> Result<RgbaImage> {
     if stride != w * 4 {
         return Err("unexpected pixel stride".into());
     }
-    RgbaImage::from_raw(w, h, bytes).ok_or_else(|| "invalid canvas dimensions".into())
+    let mut page = RgbaImage::from_raw(w, h, bytes).ok_or("invalid canvas dimensions")?;
+    tessera_settings::app::paint_appearance_sample(&host, &mut ui, &mut page)?;
+    Ok(page)
 }
 
 fn main() -> Result<()> {

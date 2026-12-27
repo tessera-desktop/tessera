@@ -1,5 +1,4 @@
 use optics_ui::Frame;
-use tessera_design::icons::Glyph;
 use tessera_desktop::dock::MinimizeAnimationStyle;
 use tessera_desktop::settings::DockSettings;
 use tessera_desktop::settings::SettingsAction;
@@ -7,8 +6,7 @@ use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::Message;
 
 use crate::module::{
-    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
-    SettingsModule,
+    ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
 
 pub(crate) const DOCK_MODULE_ID: ModuleId = ModuleId::new("dock");
@@ -47,8 +45,7 @@ impl SettingsModule for DockModule {
             id: DOCK_MODULE_ID,
             title: Message::Dock,
             summary: Message::DockDescription,
-            icon: Glyph::Layout.id(),
-            tint: PageTint::Purple,
+            icon: tessera_design::icons::Glyph::Dock,
             category: ModuleCategory::Personalization,
             keywords: &["dock", "minimize", "animation", "genie", "scale", "suck"],
             apply_policy: ApplyPolicy::Instant,

@@ -49,13 +49,13 @@ nested instance, use the same name for startup and socket discovery.
 
 | Variable | Values | Purpose |
 |----------|--------|---------|
-| `TESSERA_PREVIEW` | `dial` (legacy `control-center`, `control_center`), `echo`, `skylight`, `vista`, `pivot`, `reel` (`switcher`) | **Opens the named surface at startup** and isolates dock state in a temporary directory. Bypasses `Super+S` and other keystrokes the host compositor captures in nested sessions. Presentation only. |
+| `TESSERA_PREVIEW` | `dial`, `echo`, `skylight`, `vista`, `pivot`, `reel` | Requests a startup surface and activates preview backends. See [routes, aliases and empty values](../guides/verification/nested-verification.md#2-startup-routes). |
 | `TESSERA_SETTINGS_TRACE_FRAMES` | `1` | Emits per-frame redraw and timing diagnostics from `tessera-settings`. |
 
 > [!NOTE]
-> No build seeds demo notifications or tray items. To populate Echo (`Super+N`),
-> post real notifications over IPC:
-> `tessera notification send "Summary" "Body"`.
+> The nested launcher defaults to Dial. For normal services pass
+> `TESSERA_PREVIEW=` to the launcher. Direct execution requires unsetting
+> the variable. [Post notifications to the correct socket](../guides/verification/nested-verification.md#check-echo).
 
 ---
 

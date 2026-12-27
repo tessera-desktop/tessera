@@ -5,7 +5,7 @@ its behavior by hand. See [Setup](setup.md) for build prerequisites.
 
 | What to check | Where to start |
 | :--- | :--- |
-| An individual UI surface or visual state | [Surface previews](verification/previews.md) |
+| An individual UI surface or visual state | [Surface previews](verification/previews/index.md) |
 | Shell behavior, configuration, or Wayland client interaction | [Start an isolated nested session](#1-start-a-session) |
 | Physical output, KMS, or input devices | [VT/DRM verification](verification/vt-drm-verification.md) |
 | Behavior that depends on the installed session, portals, or service limits | [Use a live systemd session](#against-the-live-systemd-session-user-drop-in) |
@@ -67,9 +67,9 @@ when locating a session from another terminal.
 ./scripts/run-nested-session.sh --print-bin-dir
 ```
 
-Nested sessions open Dial by default. Set `TESSERA_PREVIEW=`
-to disable it, or to `skylight`, `pivot`, `vista` or `reel` to open that
-surface instead. DRM uses a private D-Bus session when `dbus-run-session`
+The nested launcher opens Dial by default. Set `TESSERA_PREVIEW=` to disable
+preview mode. See [startup routes](verification/nested-verification.md#2-startup-routes)
+for the surface list and mock backend behavior. DRM uses a private D-Bus session when `dbus-run-session`
 is available. Set `TESSERA_DEV_DBUS_RUN_SESSION=0` to keep the host bus.
 
 ### Without the wrappers
@@ -167,7 +167,7 @@ switch back (`Ctrl+Alt+F1`) to sign in with the system binary.
 2. Identify the starting state, the action to take, and the expected result.
    For example, resize the outer nested window and check that the nested
    desktop adapts to the new size. If the change affects a client, use the
-   [inner-client instructions](verification/manual-verification.md#5-scenario-3-inner-client-injection--protocol-checks)
+   [inner-client instructions](verification/manual-verification.md#inner-clients)
    to open an application inside that session and repeat the check there.
 3. Perform the check and compare the observed result with the expected one.
    When it differs, use the [logs and debugger](#5-debug) to investigate.
@@ -177,7 +177,7 @@ switch back (`Ctrl+Alt+F1`) to sign in with the system binary.
    affects the outcome. Update the [Support Matrix](verification/support-matrix.md)
    when the run changes the recorded verification status.
 
-Use the [nested smoke checklist](verification/manual-verification.md#8-30-second-smoke-checklist)
+Use the [nested smoke checklist](verification/manual-verification.md#nested-smoke-checklist)
 to check startup, shell interaction, resize, and shutdown. Stop a nested
 session launched from a terminal with `Ctrl+C`.
 
@@ -291,7 +291,7 @@ For the lock screen's visual states, use the preview instead. It is faster and
 cannot lock the real session:
 
 ```bash
-cargo run --locked -p tessera-lock --example lock-preview -- --password 0000
+cargo run --example lock-preview -- --password 0000
 ```
 
 ### Network daemon
@@ -325,12 +325,12 @@ To iterate on pages and layouts without a compositor, run the preview. It
 drives the production window against an in-process mock IPC server:
 
 ```bash
-cargo run --locked -p tessera-settings --example settings-preview -- \
+cargo run --example settings-preview -- \
   --preset multi-display display
 ```
 
 Both previews are Cargo examples, never built by the commands above or
-installed. [Previews](verification/previews.md) lists every option.
+installed. [Previews](verification/previews/index.md) lists every option.
 
 ---
 
@@ -413,13 +413,11 @@ The host compositor keeps global `Super` shortcuts, so they never reach a
 nested Tessera window. Open a surface at startup instead:
 
 ```bash
-TESSERA_PREVIEW=dial \
-XDG_DATA_HOME=/tmp/tessera-dev/data \
-  cargo run --locked --profile release-fast -p tessera
+TESSERA_PREVIEW=dial ./scripts/run-nested-session.sh --instance review
 ```
 
-`TESSERA_PREVIEW` accepts `dial` (legacy `control-center`, `control_center`), `echo`, `skylight`,
-`vista`, `pivot`, and `reel` (`switcher`). For repeated overlay work, add a non-`Super` binding to the
+See [nested verification](verification/nested-verification.md) for the checks.
+For repeated overlay work, add a non-`Super` binding to the
 development `config.toml`:
 
 ```toml
@@ -438,7 +436,7 @@ action = "dial"
 | `$XDG_CONFIG_HOME/tessera/config.toml` | Re-read while the session runs, including `[ipc.scope_executables]` and `[wallpaper]`. A valid edit applies without a restart; an invalid one keeps the previous configuration and logs a diagnostic |
 | Wallpaper environment override (`TESSERA_WALLPAPER`) | Read at process start only |
 | Theme vector assets and icons | Decoded once into premultiplied BGRA at startup (ADR-0233) |
-| Avatar image | The centered lock and Dial reload changed photos and restore the built-in portrait on deletion. |
+| Avatar image | The centered lock and Dial reload changed photos and restore initials when the last photo is removed. |
 | Rust source | **Not** hot-reloaded: the code lives in the running executable |
 
 The configuration reload contract is normative in the
@@ -473,7 +471,7 @@ embed the resulting `.spv` files via C23 `#embed` against Optics' published
 - [Setup](setup.md) — toolchain, Optics installation, worktree choice
 - [Nested Backend Development](nested-backend.md) — runtime model and validation targets
 - [Development Environment Variables](../internals/environment-variables.md) — every override on this page
-- [Previews](verification/previews.md) — the lock and Settings previews in full
+- [Previews](verification/previews/index.md) — the lock and Settings previews in full
 - [Manual Verification Playbook](verification/manual-verification.md) — checks a machine cannot decide
 - [Testing Standards](../standards/testing.md) — runner rules and test layout
 - [Build and Run](../../how-to/build-and-run.md) — the user-facing build and start path

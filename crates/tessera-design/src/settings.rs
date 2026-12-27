@@ -5,42 +5,15 @@
 //! mirrored between schemes, in the shape of the Optics showcase design
 //! system: the canvas lowest, the navigation rail one step above it, cards
 //! above the rail, controls one plane above the card they rest on, and
-//! transient surfaces (menus, the apply bar) above everything.
+//! transient surfaces (menus, popovers) above everything.
 //!
-//! Borders and dividers stay opaque because linear-light blending makes
-//! translucent hairlines heavy. Navigation rows use the same neutral
+//! Tonal steps separate groups and controls. High contrast restores the
+//! shared tile edge. Navigation rows use the same neutral
 //! overlays as shell lists, composed over the opaque rail.
 
 use optics_ui::{Color, Shadow, Theme};
 
 use crate::Design;
-
-/// Identity hue of a settings page, drawn behind its glyph in the page
-/// header. Presentation metadata only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PageTint {
-    Blue,
-    Indigo,
-    Purple,
-    Pink,
-    Orange,
-    Green,
-    Teal,
-    Graphite,
-}
-
-impl PageTint {
-    pub const ALL: [PageTint; 8] = [
-        PageTint::Blue,
-        PageTint::Indigo,
-        PageTint::Purple,
-        PageTint::Pink,
-        PageTint::Orange,
-        PageTint::Green,
-        PageTint::Teal,
-        PageTint::Graphite,
-    ];
-}
 
 /// Spacing, geometry, and layout constants of the Settings window, in
 /// logical px at 1× text scale. Geometry that holds text grows with the
@@ -70,18 +43,23 @@ pub struct SettingsMetrics {
     /// Optical hang: prose above and below a card sits this far inside its
     /// edge so the rounded corner and the text's side bearing read aligned.
     pub hang: f32,
-    /// Narrowest gutter of a slider's end marks.
-    pub slider_end_min: f32,
+    /// Preferred width of a track and its trailing reading or preset menu.
+    pub slider_width: f32,
+    /// Keep enough pointer travel before moving the controls below the label.
+    pub slider_track_min: f32,
+    /// Fixed reading column, including localized units and sign.
+    pub slider_value_width: f32,
     pub sidebar_width: f32,
     pub sidebar_pad: f32,
     pub nav_row_height: f32,
+    pub nav_glyph_size: f32,
+    pub nav_label_gap: f32,
     /// Below this window width the sidebar becomes a top bar.
     pub compact_breakpoint: f32,
     /// The page column never stretches past a comfortable measure.
     pub page_max_width: f32,
     pub page_gutter: f32,
     pub page_gutter_compact: f32,
-    pub page_tile: f32,
 }
 
 impl SettingsMetrics {
@@ -92,25 +70,28 @@ impl SettingsMetrics {
         space_lg: 16.0,
         space_xl: 24.0,
         space_xxl: 32.0,
-        card_radius: 12.0,
+        card_radius: 14.0,
         control_radius: 8.0,
-        control_height: 30.0,
+        control_height: 32.0,
         choice_width: 200.0,
         field_width: 240.0,
-        row_min_height: 48.0,
-        row_pad_x: 16.0,
-        row_pad_y: 11.0,
+        row_min_height: 52.0,
+        row_pad_x: 20.0,
+        row_pad_y: 12.0,
         row_gap: 16.0,
         hang: 4.0,
-        slider_end_min: 32.0,
+        slider_width: 320.0,
+        slider_track_min: 144.0,
+        slider_value_width: 56.0,
         sidebar_width: 236.0,
-        sidebar_pad: 10.0,
-        nav_row_height: 32.0,
+        sidebar_pad: 12.0,
+        nav_row_height: 36.0,
+        nav_glyph_size: 18.0,
+        nav_label_gap: 10.0,
         compact_breakpoint: 640.0,
-        page_max_width: 680.0,
+        page_max_width: 744.0,
         page_gutter: 32.0,
         page_gutter_compact: 20.0,
-        page_tile: 44.0,
     };
 }
 
@@ -123,11 +104,33 @@ impl Default for SettingsMetrics {
 pub use crate::colors::SettingsColors;
 
 impl SettingsColors {
+    /// Navigation inherits the theme ink and leaves status colors to drafts.
+    #[must_use]
+    pub fn navigation_ink(&self, selected: bool) -> Color {
+        if selected || self.high_contrast {
+            self.text
+        } else {
+            self.text_secondary
+        }
+    }
+
     /// Optics paints a rectangular row wash whenever switch hover is
     /// enabled. Standalone pills retain their own track and focus ring.
     #[must_use]
     pub fn switch_style(self) -> optics_ui::Style {
         crate::interaction::ink_only().with_bg(self.switch_track)
+    }
+
+    /// The segmented track uses an inset thumb in normal contrast and a
+    /// visible outline in high contrast. Optics reads different thumb colors
+    /// for light borderless tracks and outlined or dark tracks.
+    #[must_use]
+    pub fn segment_theme(self, base: Theme) -> Theme {
+        base.with_bg(self.sunken)
+            .with_border(self.border)
+            .with_surface_elevated(self.segment_thumb)
+            .with_active(self.segment_thumb)
+            .with_border_width(self.border_width)
     }
 
     /// Use the resolved primary stops for both manual and toolkit buttons.
@@ -141,16 +144,10 @@ impl SettingsColors {
         style.with_accent(self.interaction.focus)
     }
 
-    /// A soft wash of a status hue for a callout body or edge.
+    /// A soft wash of a status hue for a callout body.
     #[must_use]
-    pub fn wash(&self, color: Color, strong: bool) -> Color {
-        let alpha = match (self.light, strong) {
-            (true, false) => 22,
-            (false, false) => 30,
-            (true, true) => 70,
-            (false, true) => 80,
-        };
-        color.with_alpha(alpha)
+    pub fn wash(&self, color: Color) -> Color {
+        color.with_alpha(if self.light { 22 } else { 30 })
     }
 
     /// Shadow under a floating surface (menus, the apply bar).
@@ -171,7 +168,9 @@ impl SettingsColors {
             .with_bg(self.canvas)
             .with_fg(self.text)
             .with_accent(self.accent)
-            .with_border(self.control_border)
+            // Keep the toolkit stroke width for focus and validation.
+            // Only the resting ink becomes transparent.
+            .with_border(self.border)
             .with_surface(self.card)
             .with_surface_sunken(self.sunken)
             .with_surface_elevated(self.elevated)
@@ -223,23 +222,19 @@ mod tests {
     }
 
     #[test]
-    fn boundaries_and_tracks_are_opaque() {
-        // Linear-light blending turns a translucent hairline into a heavy
-        // rule; every precomputed boundary must stay opaque.
+    fn nested_edges_follow_dial_across_materials() {
         for design in [Design::dark(), Design::light()] {
-            for contrast in [Contrast::Normal, Contrast::High] {
-                let c = SettingsColors::for_design(&design.with_contrast(contrast));
-                for color in [
-                    c.card_border,
-                    c.divider,
-                    c.control_border,
-                    c.switch_track,
-                    c.slider_track,
-                ] {
-                    assert_eq!(color.a(), 255);
-                }
-                for tint in PageTint::ALL {
-                    assert_eq!(c.tint(tint).a(), 255);
+            for material in tessera_desktop::settings::Material::ALL {
+                for contrast in [Contrast::Normal, Contrast::High] {
+                    let design = design.with_material(material).with_contrast(contrast);
+                    let c = SettingsColors::for_design(&design);
+                    assert_eq!(
+                        (c.border, c.border_width),
+                        design.dial_colors().tile_border(false)
+                    );
+                    assert_eq!(c.theme(&design).border(), c.border);
+                    assert_eq!(c.switch_track.a(), 255);
+                    assert_eq!(c.slider_track.a(), 255);
                 }
             }
         }
@@ -252,6 +247,15 @@ mod tests {
                 let design = design.with_contrast(contrast);
                 let c = SettingsColors::for_design(&design);
                 let dial = design.dial_colors();
+                assert_eq!(c.navigation_ink(true), c.text);
+                assert_eq!(
+                    c.navigation_ink(false),
+                    if contrast == Contrast::High {
+                        c.text
+                    } else {
+                        c.text_secondary
+                    }
+                );
                 assert_eq!(c.interaction, design.interaction);
                 assert_eq!(dial.interaction, design.interaction);
                 let hover = c.interaction.box_hover();
@@ -268,8 +272,14 @@ mod tests {
         for design in [Design::dark(), Design::light()] {
             let normal = SettingsColors::for_design(&design);
             let high = SettingsColors::for_design(&design.with_contrast(Contrast::High));
-            let card = luma(normal.card);
-            assert!((luma(high.divider) - card).abs() > (luma(normal.divider) - card).abs());
+            assert_eq!(normal.border, Color::TRANSPARENT);
+            assert_eq!(
+                high.border,
+                design
+                    .with_contrast(Contrast::High)
+                    .colors
+                    .high_contrast_border
+            );
             let text = luma(normal.text);
             assert!(
                 (luma(high.text_secondary) - text).abs()

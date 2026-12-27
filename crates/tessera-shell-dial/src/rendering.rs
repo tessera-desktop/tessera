@@ -10,8 +10,6 @@ pub(super) enum MenuRowAction {
 }
 
 pub(super) use tessera_shell::widgets::geom::contains;
-pub(super) use tessera_shell::widgets::shapes::render_disc;
-pub(super) use tessera_shell::widgets::shapes::render_ring;
 pub(super) use tessera_shell::widgets::tiered::{
     Tier, TieredIndicator, TieredOutcome, tiered_level,
 };
@@ -51,8 +49,8 @@ pub(super) fn inline_action(
     hover: Color,
     draw: impl FnOnce(&mut Frame),
 ) -> optics_ui::Response {
-    let base = f.theme();
     layout.style = inline_style();
+    let base = f.theme();
     let (response, ()) = f.row().with_opts(&layout).id_label(id, label).show(|f| {
         let state = f.response();
         let fg = Progress::from(state).ink(rest, hover);
@@ -72,8 +70,8 @@ fn level_button(width: f32) -> LayoutOpts {
     }
 }
 
-/// Icon-only preference buttons keep their tonal surface still on hover and
-/// respond purely through smooth foreground ink wake-up.
+/// The accent describes the toggle value. Both values remain actionable
+/// and receive the same neutral hover and press feedback.
 pub(super) fn render_compact_quick_toggle_tile(
     f: &mut Frame,
     id: &str,
@@ -101,14 +99,10 @@ pub(super) fn render_compact_quick_toggle_tile(
             width: size.0,
             height: size.1,
             corner_radii: optics_ui::CornerRadii::uniform(20.0),
-            bg: if active {
-                hud.selection_surface
-            } else {
-                hud.surface_recessed
-            },
+            bg: hud.quick_tile_surface(active),
             border,
             border_width,
-            style: tile_still_style(),
+            style: hud.interaction.row_style(false),
             ..Default::default()
         })
         .id_label(id, title)
@@ -121,6 +115,10 @@ pub(super) fn render_compact_quick_toggle_tile(
     f.set_theme(original);
     response
 }
+
+const TILE_INSET: f32 = 10.;
+const CONTENT_GAP: f32 = 8.;
+const DISCLOSURE_SIZE: f32 = 28.;
 
 pub(super) fn render_expandable_quick_toggle_tile(
     f: &mut Frame,
@@ -135,89 +133,117 @@ pub(super) fn render_expandable_quick_toggle_tile(
 ) -> (bool, bool) {
     let original = f.theme();
     let (border, border_width) = hud.tile_border(active);
-    let (bg, icon_fg) = if active {
-        (hud.selection_surface, hud.accent_text)
+    let bg = hud.quick_tile_surface(active);
+    let icon_fg = if active {
+        hud.accent_text
     } else {
-        (hud.surface_recessed, hud.text_muted)
+        hud.text_muted
     };
     f.set_theme(themes::hud(&hud).with_fg(icon_fg));
     let chevron_id = format!("{id}-chevron");
-    let mut chevron_clicked = false;
-
-    let (response, _) = f
+    let contour = optics_ui::CornerRadii::uniform(20.);
+    let draw_content = |f: &mut Frame, body: Progress| {
+        let hover_icon = if active {
+            hud.hover_ink(hud.accent_text, hud.surface)
+        } else {
+            hud.text
+        };
+        f.set_theme(themes::hud(&hud).with_fg(body.ink(icon_fg, hover_icon)));
+        f.icon(icon, 22.0);
+        let label_w = (size.0 - 2. * (TILE_INSET + CONTENT_GAP) - 22. - DISCLOSURE_SIZE).max(1.0);
+        let title = ellipsize(f, title, type_scale.body, label_w);
+        let subtitle = ellipsize(f, subtitle, type_scale.footnote, label_w);
+        f.column()
+            .with_opts(&LayoutOpts {
+                width: label_w,
+                height: 36.0,
+                gap: 1.0,
+                cross: Align::Start,
+                ..Default::default()
+            })
+            .show(|f| {
+                f.flex(1.0);
+                f.spacer(0.0);
+                f.set_theme(themes::hud(&hud).with_fg(hud.text));
+                display_label(f, &title, type_scale.body);
+                f.set_theme(themes::hud(&hud).with_fg(if active {
+                    hud.text
+                } else {
+                    hud.text_muted
+                }));
+                secondary_label(f, &subtitle, type_scale.footnote);
+                f.flex(1.0);
+                f.spacer(0.0);
+            });
+    };
+    let (response, chevron_clicked) = f
         .row()
         .with_opts(&LayoutOpts {
             width: size.0,
             height: size.1,
-            padding: optics_ui::Insets::all(10.0),
-            corner_radii: optics_ui::CornerRadii::uniform(20.0),
-            cross: Align::Center,
-            gap: 8.0,
+            corner_radii: contour,
             bg,
             border,
             border_width,
-            style: tile_still_style(),
+            style: inline_style(),
             ..Default::default()
         })
         .id_label(id, title)
         .show(|f| {
             let state = f.response();
-            let rest_icon = icon_fg;
-            let hover_icon = if active {
-                hud.hover_ink(hud.accent_text, hud.surface)
-            } else {
-                hud.text
-            };
-            f.set_theme(
-                themes::hud(&hud).with_fg(Progress::from(state).ink(rest_icon, hover_icon)),
-            );
-            f.icon(icon, 22.0);
-            let label_w = (size.0 - 20.0 - 22.0 - 8.0 - 28.0 - 8.0).max(1.0);
-            let title = ellipsize(f, title, type_scale.body, label_w);
-            let subtitle = ellipsize(f, subtitle, type_scale.footnote, label_w);
-            f.column()
-                .with_opts(&LayoutOpts {
-                    width: label_w,
-                    height: 36.0,
-                    gap: 1.0,
-                    cross: Align::Start,
-                    ..Default::default()
-                })
-                .show(|f| {
-                    f.flex(1.0);
-                    f.spacer(0.0);
-                    f.set_theme(themes::hud(&hud).with_fg(hud.text));
-                    display_label(f, &title, type_scale.body);
-                    f.set_theme(themes::hud(&hud).with_fg(if active {
-                        hud.text
-                    } else {
-                        hud.text_muted
-                    }));
-                    secondary_label(f, &subtitle, type_scale.footnote);
-                    f.flex(1.0);
-                    f.spacer(0.0);
-                });
-
-            // Chevron expand button
-            let chev_resp = inline_action(
-                f,
-                &chevron_id,
-                "Expand",
-                LayoutOpts {
-                    width: 28.0,
-                    height: 36.0,
-                    corner_radii: optics_ui::CornerRadii::uniform(14.0),
-                    cross: Align::Center,
-                    align: Align::Center,
-                    ..Default::default()
-                },
-                hud.text_muted,
-                hud.text,
-                |f| f.icon(Icon::ChevronRight, 16.0),
-            );
-            if chev_resp.clicked {
-                chevron_clicked = true;
-            }
+            // Resolve both hit targets before painting either tint. The focus
+            // rings stay on the full pressables, including the 36 px tall target.
+            f.stack().width(size.0).height(size.1).show(|f| {
+                let (_, arrow) = f
+                    .row()
+                    .width(size.0)
+                    .height(size.1)
+                    .padding(TILE_INSET)
+                    .align(Align::End)
+                    .cross(Align::Center)
+                    .show(|f| {
+                        f.row()
+                            .with_opts(&LayoutOpts {
+                                width: DISCLOSURE_SIZE,
+                                height: 36.,
+                                corner_radii: optics_ui::CornerRadii::uniform(
+                                    DISCLOSURE_SIZE * 0.5,
+                                ),
+                                style: inline_style(),
+                                ..Default::default()
+                            })
+                            .id_label(&chevron_id, "Expand")
+                            .empty()
+                    });
+                let disclosure = Progress::from(arrow);
+                let body = Progress::from(state).excluding(disclosure);
+                f.row()
+                    .width(size.0)
+                    .height(size.1)
+                    .padding(TILE_INSET)
+                    .gap(CONTENT_GAP)
+                    .cross(Align::Center)
+                    .corner_radii(contour)
+                    .bg(body.tint(hud.interaction.row))
+                    .show(|f| {
+                        draw_content(f, body);
+                        f.row()
+                            .width(DISCLOSURE_SIZE)
+                            .height(DISCLOSURE_SIZE)
+                            .corner_radii(DISCLOSURE_SIZE * 0.5)
+                            .bg(disclosure.tint(hud.interaction.row))
+                            .align(Align::Center)
+                            .cross(Align::Center)
+                            .show(|f| {
+                                f.set_theme(
+                                    themes::hud(&hud)
+                                        .with_fg(disclosure.ink(hud.text_muted, hud.text)),
+                                );
+                                f.icon(Icon::ChevronRight, 16.);
+                            });
+                    });
+                arrow.clicked
+            })
         });
     f.set_theme(original);
 

@@ -350,6 +350,7 @@ fn a_draining_battery_caps_glass_through_the_runtime_ceilings() {
             time: tessera_desktop::system::BatteryTime::Unknown,
         }),
         power: PowerState {
+            has_battery: true,
             on_battery: true,
             power_saver: false,
         },

@@ -13,7 +13,6 @@ use tessera_shell_preview::{
 
 const META: PreviewMeta = PreviewMeta {
     example: "dial-preview",
-    package: "tessera-shell-dial",
     app_id: "dev.tessera.DialPreview",
     title: "Tessera Dial Preview",
     summary: "Standalone interactive preview of Dial quick settings and Echo history sheet",

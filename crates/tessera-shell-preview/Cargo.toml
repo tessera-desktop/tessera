@@ -10,7 +10,6 @@ rust-version.workspace = true
 build = "build.rs"
 
 [dependencies]
-ash.workspace = true
 flate2.workspace = true
 optics-gfx.workspace = true
 optics-ui.workspace = true
@@ -18,7 +17,7 @@ tessera-design.workspace = true
 tessera-desktop.workspace = true
 tessera-primitives.workspace = true
 tessera-shell.workspace = true
-tessera-wl-client.workspace = true
+tessera-wl-client = { workspace = true, features = ["gpu"] }
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 

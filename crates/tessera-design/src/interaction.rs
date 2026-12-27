@@ -289,6 +289,24 @@ impl From<Response> for Progress {
 }
 
 impl Progress {
+    /// Nested pressables both report hover. Subtract the child follower so
+    /// the parent settles at rest over the child and fades back on exit.
+    #[must_use]
+    pub fn excluding(self, child: Self) -> Self {
+        Self {
+            hover: (self.hover - child.hover).max(0.),
+            press: (self.press - child.press).max(0.),
+        }
+    }
+
+    #[must_use]
+    pub fn tint(self, feedback: Feedback) -> Color {
+        feedback
+            .rest
+            .lerp(feedback.hover, self.hover)
+            .lerp(feedback.press, self.press)
+    }
+
     #[must_use]
     pub fn ink(self, rest: Color, hover: Color) -> Color {
         let ink = rest.lerp(hover, self.hover);

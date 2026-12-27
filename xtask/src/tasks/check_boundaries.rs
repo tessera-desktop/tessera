@@ -285,11 +285,39 @@ fn motion_lint_violations(root: &Path) -> BTreeSet<String> {
     errors
 }
 
+/// ADR-0356. Cargo resolves a root example across the default members and
+/// writes all example executables into a shared directory.
+fn check_previews(metadata: &workspace::Metadata, errors: &mut BTreeSet<String>) {
+    let mut owners = std::collections::BTreeMap::new();
+    for package in &metadata.packages {
+        for target in &package.targets {
+            let name = &target.name;
+            if !name.ends_with("-preview") || !target.kind.iter().any(|kind| kind == "example") {
+                continue;
+            }
+            let owner = &package.name;
+            if let Some(other) = owners.insert(name, owner) {
+                errors.insert(format!("duplicate preview {name} in {other} and {owner}"));
+            }
+            if !metadata.workspace_default_members.contains(&package.id) {
+                errors.insert(format!(
+                    "add {owner} to default-members for cargo run --example {name}"
+                ));
+            }
+            if !target.test {
+                errors.insert(format!("set test = true on {owner} example {name}"));
+            }
+        }
+    }
+}
+
 pub fn run() -> Result<()> {
-    let packages = workspace::packages()?;
-    let mut errors = violations(&packages);
+    let metadata = workspace::metadata()?;
+    let packages = &metadata.packages;
+    let mut errors = violations(packages);
+    check_previews(&metadata, &mut errors);
     errors.extend(motion_lint_violations(&workspace::root()));
-    interaction::check(&packages, &mut errors)?;
+    interaction::check(packages, &mut errors)?;
     if !errors.is_empty() {
         bail!("{}", errors.into_iter().collect::<Vec<_>>().join("\n"));
     }
@@ -307,6 +335,8 @@ mod tests {
 
     fn package(name: &str, edges: &[(&str, Option<&str>, bool)]) -> Package {
         Package {
+            id: name.to_owned(),
+            targets: vec![],
             name: name.to_owned(),
             manifest_path: "Cargo.toml".into(),
             dependencies: edges
@@ -317,6 +347,34 @@ mod tests {
                     optional: *optional,
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn root_previews_need_unique_names_default_membership_and_tests() {
+        let preview = |test| workspace::Target {
+            name: "hud-preview".into(),
+            kind: vec!["example".into()],
+            test,
+        };
+        let mut a = package("a", &[]);
+        a.targets.push(preview(true));
+        let mut metadata = workspace::Metadata {
+            packages: vec![a],
+            workspace_default_members: vec!["a".into()],
+        };
+        let mut errors = BTreeSet::new();
+        check_previews(&metadata, &mut errors);
+        assert!(errors.is_empty());
+        let mut b = package("b", &[]);
+        b.targets.push(preview(false));
+        metadata.packages.push(b);
+        check_previews(&metadata, &mut errors);
+        for hint in ["duplicate preview", "default-members", "test = true"] {
+            assert!(
+                errors.iter().any(|message| message.contains(hint)),
+                "{errors:?}"
+            );
         }
     }
 

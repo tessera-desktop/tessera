@@ -16,7 +16,7 @@ use crate::kit::{
     self, Callout, ChoiceSpec, ControlState, Name, SliderSpec, Tone, metrics, weight,
 };
 use crate::module::{
-    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, PageTint,
+    ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata,
     SettingsModule,
 };
 
@@ -290,28 +290,28 @@ impl DisplayModule {
         })
     }
 
-    /// One tile per output; pressing a tile edits that output.
-    ///
-    /// Only one display transaction can be pending (the outbox keeps the
-    /// newest `SetDisplay`), so while this display has unapplied edits the
-    /// other tiles are locked rather than silently discarding the draft.
+    /// Offer a choice only when another output exists. A pending edit
+    /// belongs to its connector until it is applied or reverted.
     fn render_picker(&mut self, frame: &mut Frame, kit: &Kit) {
+        let count = self.status.outputs.len();
+        if count < 2 {
+            return;
+        }
         let m = metrics();
         let i18n = kit.i18n();
         let p = *kit.palette();
         let locked = self.edited();
-        let count = self.status.outputs.len().max(1) as f32;
-        let tile_w = ((kit.width - m.space_md * (count - 1.0)) / count).clamp(
-            kit.scaled(120.0).min(kit.width),
-            kit.scaled(220.0).min(kit.width),
-        );
+        let columns = (((kit.width + m.space_sm) / (kit.scaled(200.) + m.space_sm)).floor()
+            as usize)
+            .clamp(1, count);
+        let tile_w = (kit.width + m.space_sm) / columns as f32 - m.space_sm;
         let mut picked = None;
         frame
             .row()
             .with_opts(&LayoutOpts {
                 width: kit.width,
-                gap: m.space_md,
-                row_gap: m.space_md,
+                gap: m.space_sm,
+                row_gap: m.space_sm,
                 wrap: true,
                 ..Default::default()
             })
@@ -322,54 +322,59 @@ impl DisplayModule {
                     let opts = LayoutOpts {
                         width: tile_w,
                         style: p.interaction.row_style(selected),
-                        padding: Insets::all(m.space_md),
-                        gap: 2.0,
-                        bg: p.card,
-                        border: if selected { p.accent } else { p.card_border },
-                        border_width: if selected {
-                            2.0 * kit.design.strokes.hairline
+                        padding: Insets::xy(m.space_lg, m.space_md),
+                        cross: optics_ui::Align::Center,
+                        gap: m.space_sm,
+                        bg: if selected { p.control } else { p.card },
+                        border: if selected && p.high_contrast {
+                            p.text
                         } else {
-                            kit.design.strokes.hairline
+                            p.border
                         },
-                        corner_radii: CornerRadii::uniform(m.card_radius),
+                        border_width: p.border_width,
+                        corner_radii: CornerRadii::uniform(m.control_radius),
                         ..Default::default()
                     };
-                    let text = if interactive {
-                        (p.text, p.text_secondary)
-                    } else {
-                        (p.text_tertiary, p.text_tertiary)
-                    };
                     let body = |frame: &mut Frame| {
-                        screen_shape(frame, kit, &output.geometry.mode, selected);
-                        kit.space(frame, m.space_sm);
-                        kit.label(
-                            frame,
-                            &output.connector,
-                            kit.body_size(),
-                            weight::SEMIBOLD,
-                            text.0,
-                        );
-                        kit.label(
-                            frame,
-                            &self.labels[index].current,
-                            kit.caption_size(),
-                            weight::REGULAR,
-                            text.1,
-                        );
-                        let caption = if index == 0 {
-                            Some((i18n.text(Message::PrimaryDisplay).to_owned(), p.accent_text))
+                        let role = if index == 0 {
+                            Some(i18n.text(Message::PrimaryDisplay).to_owned())
                         } else if output.role.is_mirror() {
-                            Some((role_text(&output.role, i18n), p.text_tertiary))
+                            Some(role_text(&output.role, i18n))
                         } else {
                             None
                         };
-                        if let Some((caption, color)) = caption {
-                            kit.label(frame, &caption, kit.caption_size(), weight::MEDIUM, color);
+                        let title = match role {
+                            Some(role) => format!("{} · {role}", output.connector),
+                            None => output.connector.clone(),
+                        };
+                        let text_w = (tile_w - 2. * m.space_lg - m.space_sm - 16.).max(1.);
+                        frame.column().width(text_w).gap(m.space_xs).show(|f| {
+                            f.text(&title)
+                                .size(kit.body_size())
+                                .weight(if selected {
+                                    weight::SEMIBOLD
+                                } else {
+                                    weight::REGULAR
+                                })
+                                .color(if interactive { p.text } else { p.text_tertiary })
+                                .max_width(text_w)
+                                .wrap(true)
+                                .show();
+                            kit.prose(
+                                f,
+                                &self.labels[index].current,
+                                kit.caption_size(),
+                                p.text_secondary,
+                                text_w,
+                            );
+                        });
+                        if selected {
+                            kit.glyph(frame, optics_ui::Icon::Check, 16., p.text);
                         }
                     };
                     if interactive {
                         let (response, ()) = frame
-                            .column()
+                            .row()
                             .with_opts(&opts)
                             .id_label(&self.labels[index].picker_id, &output.connector)
                             .show(body);
@@ -377,11 +382,11 @@ impl DisplayModule {
                             picked = Some(output.connector.clone());
                         }
                     } else {
-                        frame.column().with_opts(&opts).show(body);
+                        frame.row().with_opts(&opts).show(body);
                     }
                 }
             });
-        if locked && self.status.outputs.len() > 1 {
+        if locked {
             kit.footnote(frame, i18n.text(Message::DisplayFinishChangesFirst));
         }
         if let Some(connector) = picked {
@@ -402,8 +407,7 @@ impl SettingsModule for DisplayModule {
             id: DISPLAY_MODULE_ID,
             title: Message::Display,
             summary: Message::DisplayDescription,
-            icon: Glyph::Monitor.id(),
-            tint: PageTint::Blue,
+            icon: tessera_design::icons::Glyph::Monitor,
             category: ModuleCategory::Hardware,
             keywords: &["display", "monitor", "resolution", "refresh", "scale"],
             apply_policy: ApplyPolicy::Explicit,
@@ -450,6 +454,13 @@ impl SettingsModule for DisplayModule {
         self.render_picker(frame, kit);
         let output = &self.status.outputs[self.output_index];
         let labels = &self.labels[self.output_index];
+        let heading = (self.status.outputs.len() == 1).then(|| {
+            format!(
+                "{} · {}",
+                output.connector,
+                i18n.text(Message::PrimaryDisplay)
+            )
+        });
 
         if !self.status.configurable {
             kit.callout(
@@ -463,7 +474,7 @@ impl SettingsModule for DisplayModule {
             kit.group(
                 frame,
                 "display-summary",
-                Some(&output.connector),
+                heading.as_deref(),
                 None,
                 |group| {
                     group.value(
@@ -503,217 +514,208 @@ impl SettingsModule for DisplayModule {
         }
         let mut edited = false;
 
-        kit.group(
-            frame,
-            "display-output",
-            Some(&output.connector),
-            None,
-            |group| {
-                if can_mirror {
-                    // While automatic, say what the policy resolved this display
-                    // to, so the choice is never a mystery.
-                    let automatic = (self.role == ROLE_AUTO).then(|| {
-                        format!(
-                            "{} ({})",
-                            i18n.text(Message::FollowsAutomaticTopology),
-                            role_text(&output.role, i18n)
-                        )
-                    });
+        kit.group(frame, "display-output", heading.as_deref(), None, |group| {
+            if can_mirror {
+                // While automatic, say what the policy resolved this display
+                // to, so the choice is never a mystery.
+                let automatic = (self.role == ROLE_AUTO).then(|| {
+                    format!(
+                        "{} ({})",
+                        i18n.text(Message::FollowsAutomaticTopology),
+                        role_text(&output.role, i18n)
+                    )
+                });
+                edited |= group.choice(
+                    "display-role",
+                    i18n.text(Message::OutputRole),
+                    automatic.as_deref(),
+                    &mut self.role,
+                    &[
+                        i18n.text(Message::Automatic),
+                        i18n.text(Message::ExtendDesktop),
+                        i18n.text(Message::MirrorDisplay),
+                    ],
+                    true,
+                );
+            }
+            let mirroring = can_mirror && self.role == ROLE_MIRROR;
+
+            if mirroring {
+                let candidates = Self::mirror_candidates(&self.status.outputs, output);
+                if candidates.is_empty() {
+                    group.note(Some(Tone::Warning), i18n.text(Message::NoMirrorSource));
+                } else {
+                    let labels = candidates
+                        .iter()
+                        .map(|index| {
+                            let candidate = &self.status.outputs[*index];
+                            format!(
+                                "{} · {} × {}",
+                                candidate.connector,
+                                candidate.geometry.mode.width,
+                                candidate.geometry.mode.height
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    let items = labels.iter().map(String::as_str).collect::<Vec<_>>();
+                    self.mirror_source_index = self.mirror_source_index.min(candidates.len() - 1);
                     edited |= group.choice(
-                        "display-role",
-                        i18n.text(Message::OutputRole),
-                        automatic.as_deref(),
-                        &mut self.role,
-                        &[
-                            i18n.text(Message::Automatic),
-                            i18n.text(Message::ExtendDesktop),
-                            i18n.text(Message::MirrorDisplay),
-                        ],
+                        "display-mirror-source",
+                        i18n.text(Message::MirrorSource),
+                        Some(i18n.text(Message::MirrorFollowsSource)),
+                        &mut self.mirror_source_index,
+                        &items,
                         true,
                     );
                 }
-                let mirroring = can_mirror && self.role == ROLE_MIRROR;
+            }
 
-                if mirroring {
-                    let candidates = Self::mirror_candidates(&self.status.outputs, output);
-                    if candidates.is_empty() {
-                        group.note(Some(Tone::Warning), i18n.text(Message::NoMirrorSource));
-                    } else {
-                        let labels = candidates
-                            .iter()
-                            .map(|index| {
-                                let candidate = &self.status.outputs[*index];
-                                format!(
-                                    "{} · {} × {}",
-                                    candidate.connector,
-                                    candidate.geometry.mode.width,
-                                    candidate.geometry.mode.height
-                                )
-                            })
-                            .collect::<Vec<_>>();
-                        let items = labels.iter().map(String::as_str).collect::<Vec<_>>();
-                        self.mirror_source_index =
-                            self.mirror_source_index.min(candidates.len() - 1);
-                        edited |= group.choice(
-                            "display-mirror-source",
-                            i18n.text(Message::MirrorSource),
-                            Some(i18n.text(Message::MirrorFollowsSource)),
-                            &mut self.mirror_source_index,
-                            &items,
-                            true,
-                        );
-                    }
-                }
+            let items = labels.modes.iter().map(String::as_str).collect::<Vec<_>>();
+            self.mode_index = self.mode_index.min(items.len() - 1);
+            edited |= group.choice_with(
+                &ChoiceSpec {
+                    id: "display-mode",
+                    title: i18n.text(Message::ResolutionAndRefresh),
+                    subtitle: None,
+                    items: &items,
+                    enabled: true,
+                    width: MODE_W,
+                },
+                &mut self.mode_index,
+            );
+            if mirroring {
+                return;
+            }
 
-                let items = labels.modes.iter().map(String::as_str).collect::<Vec<_>>();
-                self.mode_index = self.mode_index.min(items.len() - 1);
-                edited |= group.choice_with(
-                    &ChoiceSpec {
-                        id: "display-mode",
-                        title: i18n.text(Message::ResolutionAndRefresh),
-                        subtitle: None,
-                        items: &items,
-                        enabled: true,
-                        width: MODE_W,
-                    },
-                    &mut self.mode_index,
+            let reading = format!("{:.0}%", self.scale * 100.0);
+            if group.slider(
+                &SliderSpec {
+                    id: "display-scale",
+                    title: i18n.text(Message::Scale),
+                    value_text: &reading,
+                    range: (0.25, 4.0),
+                    ends: Some(("25%", "400%")),
+                    state: ControlState::Enabled,
+                },
+                &mut self.scale,
+            ) {
+                self.scale = (self.scale * 4.0).round() / 4.0;
+                edited = true;
+            }
+
+            if output.vrr.capable {
+                edited |= group.segmented(
+                    "display-vrr",
+                    i18n.text(Message::AdaptiveSync),
+                    None,
+                    &mut self.vrr,
+                    &[
+                        i18n.text(Message::Off),
+                        i18n.text(Message::AdaptiveSyncAuto),
+                        i18n.text(Message::On),
+                    ],
                 );
-                if mirroring {
-                    return;
-                }
+            } else {
+                group.value(
+                    i18n.text(Message::AdaptiveSync),
+                    None,
+                    i18n.text(Message::AdaptiveSyncUnavailable),
+                );
+            }
 
-                let reading = format!("{:.0}%", self.scale * 100.0);
-                if group.slider(
-                    &SliderSpec {
-                        id: "display-scale",
-                        title: i18n.text(Message::Scale),
-                        value_text: &reading,
-                        range: (0.25, 4.0),
-                        ends: Some(("25%", "400%")),
-                        state: ControlState::Enabled,
-                    },
-                    &mut self.scale,
+            // Only another display can be promoted to primary.
+            if !current_primary {
+                let mut primary = self.primary;
+                if group.switch(
+                    "display-primary",
+                    i18n.text(Message::MakePrimary),
+                    None,
+                    &mut primary,
+                    true,
                 ) {
-                    self.scale = (self.scale * 4.0).round() / 4.0;
+                    self.primary = primary;
                     edited = true;
                 }
+            }
 
-                if output.vrr.capable {
-                    edited |= group.segmented(
-                        "display-vrr",
-                        i18n.text(Message::AdaptiveSync),
-                        None,
-                        &mut self.vrr,
-                        &[
-                            i18n.text(Message::Off),
-                            i18n.text(Message::AdaptiveSyncAuto),
-                            i18n.text(Message::On),
-                        ],
-                    );
-                } else {
-                    group.value(
-                        i18n.text(Message::AdaptiveSync),
-                        None,
-                        i18n.text(Message::AdaptiveSyncUnavailable),
-                    );
-                }
-
-                // There is always exactly one primary, and the picker tile already
-                // names it: only another display offers the switch, which can
-                // promote it but never demote the current primary.
-                if !current_primary {
-                    let mut primary = self.primary;
-                    if group.switch(
-                        "display-primary",
-                        i18n.text(Message::MakePrimary),
-                        None,
-                        &mut primary,
-                        true,
-                    ) {
-                        self.primary = primary;
-                        edited = true;
-                    }
-                }
-
-                if current_primary {
-                    group.value(
-                        i18n.text(Message::Arrangement),
-                        None,
+            if current_primary {
+                group.value(
+                    i18n.text(Message::Arrangement),
+                    None,
+                    i18n.text(Message::CustomPosition),
+                );
+            } else {
+                edited |= group.choice(
+                    "display-arrangement",
+                    i18n.text(Message::Arrangement),
+                    None,
+                    &mut self.layout,
+                    &[
+                        i18n.text(Message::RightOfPrimary),
+                        i18n.text(Message::LeftOfPrimary),
+                        i18n.text(Message::AbovePrimary),
+                        i18n.text(Message::BelowPrimary),
                         i18n.text(Message::CustomPosition),
-                    );
-                } else {
-                    edited |= group.choice(
-                        "display-arrangement",
-                        i18n.text(Message::Arrangement),
-                        None,
-                        &mut self.layout,
-                        &[
-                            i18n.text(Message::RightOfPrimary),
-                            i18n.text(Message::LeftOfPrimary),
-                            i18n.text(Message::AbovePrimary),
-                            i18n.text(Message::BelowPrimary),
-                            i18n.text(Message::CustomPosition),
-                        ],
-                        true,
-                    );
-                }
-                if self.layout == LAYOUT_CUSTOM {
-                    let gap = metrics().space_lg;
-                    let field_w = ((group.inner_width() - gap) / 2.0).max(80.0);
-                    group.custom(|f, kit| {
-                        let p = *kit.palette();
-                        f.row()
-                            .with_opts(&LayoutOpts {
-                                gap,
-                                wrap: true,
-                                row_gap: metrics().space_sm,
-                                ..Default::default()
-                            })
-                            .show(|f| {
-                                for (id, title, buffer) in [
-                                    (
-                                        "display-position-x",
-                                        Message::HorizontalPosition,
-                                        &mut self.x,
-                                    ),
-                                    ("display-position-y", Message::VerticalPosition, &mut self.y),
-                                ] {
-                                    f.column()
-                                        .with_opts(&LayoutOpts {
-                                            gap: metrics().space_xs + 2.0,
-                                            ..Default::default()
-                                        })
-                                        .show(|f| {
-                                            let title = i18n.text(title);
-                                            kit.label(
-                                                f,
+                    ],
+                    true,
+                );
+            }
+            if self.layout == LAYOUT_CUSTOM {
+                let gap = metrics().space_lg;
+                let field_w = ((group.inner_width() - gap) / 2.0).max(80.0);
+                group.custom(|f, kit| {
+                    let p = *kit.palette();
+                    f.row()
+                        .with_opts(&LayoutOpts {
+                            gap,
+                            wrap: true,
+                            row_gap: metrics().space_sm,
+                            ..Default::default()
+                        })
+                        .show(|f| {
+                            for (id, title, buffer) in [
+                                (
+                                    "display-position-x",
+                                    Message::HorizontalPosition,
+                                    &mut self.x,
+                                ),
+                                ("display-position-y", Message::VerticalPosition, &mut self.y),
+                            ] {
+                                f.column()
+                                    .with_opts(&LayoutOpts {
+                                        gap: metrics().space_xs + 2.0,
+                                        ..Default::default()
+                                    })
+                                    .show(|f| {
+                                        let title = i18n.text(title);
+                                        kit.label(
+                                            f,
+                                            title,
+                                            kit.caption_size(),
+                                            weight::REGULAR,
+                                            p.text_secondary,
+                                        );
+                                        edited |= kit::field(
+                                            f,
+                                            kit,
+                                            id,
+                                            Name {
                                                 title,
-                                                kit.caption_size(),
-                                                weight::REGULAR,
-                                                p.text_secondary,
-                                            );
-                                            edited |= kit::field(
-                                                f,
-                                                kit,
-                                                id,
-                                                Name {
-                                                    title,
-                                                    description: None,
-                                                },
-                                                buffer,
-                                                None,
-                                                field_w,
-                                            );
-                                        });
-                                }
-                            });
-                    });
-                    if custom_position(&self.x, &self.y).is_none() {
-                        group.note(Some(Tone::Critical), i18n.text(Message::InvalidPosition));
-                    }
+                                                description: None,
+                                            },
+                                            buffer,
+                                            None,
+                                            field_w,
+                                        );
+                                    });
+                            }
+                        });
+                });
+                if custom_position(&self.x, &self.y).is_none() {
+                    group.note(Some(Tone::Critical), i18n.text(Message::InvalidPosition));
                 }
-            },
-        );
+            }
+        });
         self.touched |= edited;
 
         if self.status.configurable {
@@ -860,62 +862,6 @@ fn format_output_mode(mode: &OutputMode) -> String {
         format!("{:.2} Hz", mode.refresh_mhz as f64 / 1_000.0)
     };
     format!("{} × {} · {refresh}", mode.width, mode.height)
-}
-
-/// A display drawn as its screen: a bezel at the mode's aspect ratio, filled
-/// with the accent when it is the one being edited. A shape, not a glyph, so
-/// the picker costs nothing from the glyph budget however many displays
-/// there are.
-fn screen_shape(frame: &mut Frame, kit: &Kit, mode: &OutputMode, selected: bool) {
-    const BOX_W: f32 = 56.0;
-    const BOX_H: f32 = 36.0;
-    let p = kit.palette();
-    let aspect = if mode.height > 0 {
-        mode.width as f32 / mode.height as f32
-    } else {
-        16.0 / 9.0
-    };
-    let (w, h) = if aspect >= BOX_W / BOX_H {
-        (BOX_W, (BOX_W / aspect).max(12.0))
-    } else {
-        ((BOX_H * aspect).max(12.0), BOX_H)
-    };
-    frame
-        .row()
-        .with_opts(&LayoutOpts {
-            width: BOX_W,
-            height: BOX_H,
-            cross: optics_ui::Align::End,
-            ..Default::default()
-        })
-        .show(|frame| {
-            frame
-                .row()
-                .with_opts(&LayoutOpts {
-                    width: w,
-                    height: h,
-                    padding: Insets::all(3.0),
-                    bg: if selected { p.accent } else { p.control },
-                    corner_radii: CornerRadii::uniform(5.0),
-                    ..Default::default()
-                })
-                .show(|frame| {
-                    frame
-                        .row()
-                        .with_opts(&LayoutOpts {
-                            flex: 1.0,
-                            height: h - 6.0,
-                            bg: if selected {
-                                p.wash(p.on_accent, true)
-                            } else {
-                                p.sunken
-                            },
-                            corner_radii: CornerRadii::uniform(3.0),
-                            ..Default::default()
-                        })
-                        .show(|_| {});
-                });
-        });
 }
 
 /// The localized description of an output role.

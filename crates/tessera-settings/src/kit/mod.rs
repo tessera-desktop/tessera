@@ -6,8 +6,7 @@
 //! [`SettingsMetrics`], and the product type scale), so every page reads as
 //! part of the same application. The shape follows the Optics showcase
 //! design system: an 8 px spacing scale, a single type ramp, a tonal plane
-//! hierarchy, hairline-bordered cards whose rows are separated by inset
-//! dividers, and a page column capped at a comfortable measure.
+//! hierarchy, tonal groups, and a page column capped at a comfortable measure.
 //!
 //! # Text scale
 //!
@@ -17,20 +16,17 @@
 //! and a row whose control would crowd its title stacks the control beneath
 //! the title instead.
 //!
-//! # Glyph budget
-//!
-//! optics-ui bakes every icon, at every device-pixel size, into its own mask
-//! image, and one canvas pass can order only a small, fixed number of sampled
-//! images (ADR-0295). The kit spends glyphs only where they identify
-//! something — the search field, the page tile, the menu chevrons — and marks
-//! tone and selection with shapes (dots, washes) instead.
+//! Navigation icons use the shared chrome registry. Keep the complete
+//! sidebar and an open menu covered by the GPU submission test (ADR-0295).
 
 mod controls;
 
+pub(crate) type WallpaperPick = Result<(tessera_desktop::settings::WallpaperMode, String), ()>;
+
 pub(crate) use controls::{
-    Name, button, choice, describe, field, segmented, segmented_width, slider, switch,
+    Name, button, choice, describe, field, search_choice, segmented, segmented_width, slider,
+    switch,
 };
-pub use tessera_design::PageTint;
 pub(crate) use tessera_design::SettingsColors as Palette;
 
 use optics_ui::IconId;
@@ -77,8 +73,36 @@ pub(crate) enum ZoneEvent {
     SelectEmpty(tessera_desktop::hot_zone::HotZonePlace),
 }
 
+/// Coordinates are fractions of the available travel after zooming.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Crop {
+    pub zoom: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Default for Crop {
+    fn default() -> Self {
+        Self {
+            zoom: 1.,
+            x: 0.5,
+            y: 0.5,
+        }
+    }
+}
+
+impl Crop {
+    pub fn square(self, w: u32, h: u32) -> (u32, u32, u32) {
+        let side = ((w.min(h) as f32 / self.zoom.clamp(1., 3.)).round() as u32).max(1);
+        let offset = |n: u32, t: f32| ((n - side) as f32 * t.clamp(0., 1.)).round() as u32;
+        (offset(w, self.x), offset(h, self.y), side)
+    }
+}
+
 pub(crate) enum PortraitChange {
-    Photo(Option<String>),
+    Choose,
+    Save,
+    Cancel,
     Automatic,
 }
 
@@ -102,8 +126,10 @@ pub(crate) enum Panel {
         style: tessera_desktop::dock::MinimizeAnimationStyle,
         replay: bool,
     },
-    Portrait(Option<PortraitChange>),
-    Wallpaper {
+    Portrait(Option<PortraitChange>, Crop),
+    Desktop {
+        preferences: Box<tessera_desktop::settings::DesktopPreferences>,
+        on_battery: bool,
         draft: tessera_desktop::settings::WallpaperSettings,
         pick: bool,
     },
@@ -120,10 +146,22 @@ pub(crate) struct Illustration {
 /// Everything a page needs to draw itself: resolved colors, the design
 /// tokens, the localizer, the width of the page column, and the text scale.
 pub struct Kit<'a> {
+    pub(crate) font_samples: Option<&'a std::collections::BTreeMap<String, optics_ui::IconId>>,
+    pub(crate) palettes: Option<&'a crate::app::appearance::Palettes>,
+    pub(crate) palette_request: std::cell::Cell<Option<(String, tessera_theme::ColorTheme)>>,
+    pub(crate) palette_error: Option<Message>,
+    pub(crate) compact: bool,
+    pub(crate) power: tessera_desktop::system::PowerState,
     pub(crate) panel: std::cell::Cell<Option<(u64, Panel)>>,
     pub(crate) zone_event: Option<ZoneEvent>,
+    pub(crate) account: Option<&'a crate::app::accounts::Account>,
+    pub(crate) account_request: std::cell::Cell<Option<crate::app::accounts::Request>>,
+    pub(crate) account_status: Option<Message>,
+    pub(crate) portrait_custom: bool,
+    pub(crate) portrait_editing: Option<(u32, u32)>,
     pub(crate) portrait_status: Option<Message>,
-    pub(crate) wallpaper_picked: Option<String>,
+    pub(crate) has_portrait_photo: bool,
+    pub(crate) wallpaper_picked: Option<WallpaperPick>,
     pub(crate) wallpaper_status: Option<WallpaperPreviewStatus>,
     pub(crate) illustration: std::cell::Cell<Option<Illustration>>,
     pub(crate) palette: Palette,
@@ -239,7 +277,7 @@ pub(crate) struct SliderSpec<'s> {
     /// technology.
     pub value_text: &'s str,
     pub range: (f32, f32),
-    /// Marks at the low and high ends of the track.
+    /// Range hint for hover and assistive technology.
     pub ends: Option<(&'s str, &'s str)>,
     pub state: ControlState,
 }
@@ -255,8 +293,20 @@ impl<'a> Kit<'a> {
         Self {
             illustration: Default::default(),
             panel: Default::default(),
+            compact: false,
+            power: Default::default(),
+            font_samples: None,
+            palettes: None,
+            palette_request: Default::default(),
+            palette_error: None,
             zone_event: None,
+            account: None,
+            account_request: Default::default(),
+            account_status: None,
+            portrait_custom: false,
+            portrait_editing: None,
             portrait_status: None,
+            has_portrait_photo: false,
             wallpaper_picked: None,
             wallpaper_status: None,
             palette,
@@ -304,9 +354,37 @@ impl<'a> Kit<'a> {
         }
     }
 
+    /// Reserve the interactive canvas slot inside the device card.
+    pub(crate) fn device_art(
+        &self,
+        f: &mut Frame,
+        family: tessera_design::device::Family,
+        width: f32,
+        height: f32,
+    ) {
+        // Keep the keyboard focus ring, but let the card show
+        // through the entire pointer target, even when pressed.
+        f.push_style(self.palette.interaction.icon_style());
+        let r = f
+            .column()
+            .with_opts(&LayoutOpts {
+                width,
+                height,
+                ..Default::default()
+            })
+            .id_label("device-art", self.i18n.text(Message::ReplayDevice))
+            .empty();
+        f.pop_style();
+        self.illustration.set(Some(Illustration {
+            node: r.id,
+            family,
+            replay: r.clicked,
+        }));
+    }
+
     /// The type ramp, from the product type scale.
     pub(crate) fn title_size(&self) -> f32 {
-        self.design.typography.hero
+        self.design.typography.title
     }
 
     pub(crate) fn headline_size(&self) -> f32 {
@@ -319,10 +397,6 @@ impl<'a> Kit<'a> {
 
     pub(crate) fn caption_size(&self) -> f32 {
         self.design.typography.label
-    }
-
-    pub(crate) fn eyebrow_size(&self) -> f32 {
-        self.design.typography.footnote
     }
 
     /// One line of text.
@@ -348,9 +422,8 @@ impl<'a> Kit<'a> {
         f.set_theme(original);
     }
 
-    /// A rounded square of `fill` with a centered glyph: a page's identity
-    /// tile and the empty-state mark.
-    pub(crate) fn tile(
+    /// A centered symbol for an empty state.
+    fn tile(
         &self,
         f: &mut Frame,
         icon: IconId,
@@ -378,51 +451,31 @@ impl<'a> Kit<'a> {
         spacer(f, height);
     }
 
-    /// The page header: identity tile, title, and one-line summary.
-    pub(crate) fn page_header(
-        &self,
-        f: &mut Frame,
-        icon: IconId,
-        tint: PageTint,
-        title: &str,
-        summary: &str,
-    ) {
+    /// Align the title and summary with the group headings below them.
+    pub(crate) fn page_header(&self, f: &mut Frame, title: &str, summary: &str) {
         let m = metrics();
-        let p = self.palette;
-        f.row()
-            .with_opts(&LayoutOpts {
-                width: self.width,
-                gap: m.space_lg,
-                cross: Align::Center,
-                padding: Insets::trbl(0.0, 0.0, 0.0, m.hang),
-                ..Default::default()
-            })
+        let width = (self.width - m.hang).max(1.);
+        f.column()
+            .width(self.width)
+            .gap(m.space_xs)
+            .padding(Insets::trbl(0., 0., 0., m.hang))
             .show(|f| {
-                self.tile(f, icon, p.tint(tint), p.on_tint, m.page_tile, 24.0);
-                f.column()
-                    .with_opts(&LayoutOpts {
-                        flex: 1.0,
-                        gap: 2.0,
-                        ..Default::default()
-                    })
-                    .show(|f| {
-                        f.text(title)
-                            .size(self.title_size())
-                            .weight(weight::BOLD)
-                            .color(p.text)
-                            .wrap(true)
-                            .max_width((self.width - m.page_tile - m.space_lg - m.hang).max(1.0))
-                            .show();
-                        if !summary.is_empty() {
-                            self.prose(
-                                f,
-                                summary,
-                                self.body_size(),
-                                p.text_secondary,
-                                self.width - m.page_tile - m.space_lg - m.hang,
-                            );
-                        }
-                    });
+                f.text(title)
+                    .size(self.title_size())
+                    .weight(weight::SEMIBOLD)
+                    .color(self.palette.text)
+                    .wrap(true)
+                    .max_width(width)
+                    .show();
+                if !summary.is_empty() {
+                    self.prose(
+                        f,
+                        summary,
+                        self.caption_size(),
+                        self.palette.text_secondary,
+                        width,
+                    );
+                }
             });
     }
 
@@ -456,15 +509,21 @@ impl<'a> Kit<'a> {
                             ..Default::default()
                         })
                         .show(|f| {
-                            self.label(f, title, self.body_size(), weight::SEMIBOLD, p.text);
+                            f.text(title)
+                                .size(self.headline_size())
+                                .weight(weight::SEMIBOLD)
+                                .color(p.text)
+                                .wrap(true)
+                                .max_width((self.width - m.hang).max(1.0))
+                                .show();
                         });
                 }
                 let result = f
                     .column()
                     .with_opts(&LayoutOpts {
                         bg: p.card,
-                        border: p.card_border,
-                        border_width: self.design.strokes.hairline,
+                        border: p.border,
+                        border_width: p.border_width,
                         corner_radii: CornerRadii::uniform(m.card_radius),
                         cross: Align::Stretch,
                         ..Default::default()
@@ -510,9 +569,9 @@ impl<'a> Kit<'a> {
                 padding: Insets::xy(m.space_lg, m.space_md),
                 gap: m.space_md,
                 cross: Align::Center,
-                bg: p.wash(color, false),
-                border: p.wash(color, true),
-                border_width: self.design.strokes.hairline,
+                bg: p.wash(color),
+                border: p.border,
+                border_width: p.border_width,
                 corner_radii: CornerRadii::uniform(m.card_radius),
                 ..Default::default()
             })
@@ -559,8 +618,8 @@ impl<'a> Kit<'a> {
                 gap: m.space_sm,
                 cross: Align::Center,
                 bg: p.card,
-                border: p.card_border,
-                border_width: self.design.strokes.hairline,
+                border: p.border,
+                border_width: p.border_width,
                 corner_radii: CornerRadii::uniform(m.card_radius),
                 ..Default::default()
             })
@@ -624,8 +683,7 @@ impl<'a> Kit<'a> {
     }
 }
 
-/// The rows of one settings card. Each row is separated from the previous one
-/// by a hairline inset to the row's text gutter.
+/// The rows of one settings card. High contrast adds inset row separators.
 pub(crate) struct Group<'g, 'fr, 'k> {
     f: &'g mut Frame<'fr>,
     kit: &'g Kit<'k>,
@@ -648,16 +706,16 @@ impl<'k> Group<'_, '_, 'k> {
         trailing > self.inner_width() * 0.55
     }
 
-    fn divider(&mut self) {
+    fn begin_row(&mut self) {
         let m = metrics();
-        if self.rows > 0 {
-            let color = self.kit.palette.divider;
-            let hairline = self.kit.design.strokes.hairline;
+        if self.rows > 0 && self.kit.palette.border_width > 0.0 {
+            let color = self.kit.palette.border;
+            let hairline = self.kit.palette.border_width;
             self.f
                 .row()
                 .with_opts(&LayoutOpts {
                     height: hairline,
-                    padding: Insets::trbl(0.0, 0.0, 0.0, m.row_pad_x),
+                    padding: Insets::xy(m.row_pad_x, 0.0),
                     ..Default::default()
                 })
                 .show(|f| {
@@ -678,7 +736,7 @@ impl<'k> Group<'_, '_, 'k> {
     /// id scope.
     pub(crate) fn custom<R>(&mut self, body: impl FnOnce(&mut Frame, &Kit<'k>) -> R) -> R {
         let m = metrics();
-        self.divider();
+        self.begin_row();
         let kit = self.kit;
         self.f.push_id_int(self.rows as i64);
         let result = self
@@ -708,7 +766,7 @@ impl<'k> Group<'_, '_, 'k> {
         trailing: impl FnOnce(&mut Frame, &Kit<'k>) -> R,
     ) -> R {
         let m = metrics();
-        self.divider();
+        self.begin_row();
         let kit = self.kit;
         let p = kit.palette;
         let stacked = self.stacks(trailing_w);
@@ -720,8 +778,8 @@ impl<'k> Group<'_, '_, 'k> {
         let text = |f: &mut Frame| {
             f.column()
                 .with_opts(&LayoutOpts {
-                    flex: 1.0,
-                    gap: 2.0,
+                    flex: if stacked { 0.0 } else { 1.0 },
+                    gap: m.space_xs,
                     ..Default::default()
                 })
                 .show(|f| {
@@ -871,10 +929,19 @@ impl<'k> Group<'_, '_, 'k> {
     /// Reserve a focusable canvas in the scrolled card. The renderer uses the
     /// resolved bounds, including the scroll offset, for painting and picking.
     pub(crate) fn canvas(&mut self, label: Message, height: f32) -> (u64, bool) {
+        self.canvas_with(label, height, |_, _| {})
+    }
+
+    pub(crate) fn canvas_with(
+        &mut self,
+        label: Message,
+        height: f32,
+        draw: impl FnOnce(&mut Frame, f32),
+    ) -> (u64, bool) {
         let width = self.inner_width();
         self.custom(|f, k| {
             f.push_style(k.palette.interaction.icon_style());
-            let r = f
+            let (r, ()) = f
                 .column()
                 .with_opts(&LayoutOpts {
                     width,
@@ -882,59 +949,10 @@ impl<'k> Group<'_, '_, 'k> {
                     ..Default::default()
                 })
                 .id_label("preview", k.i18n.text(label))
-                .empty();
+                .show(|f| draw(f, width));
             f.pop_style();
             (r.id, r.clicked)
         })
-    }
-
-    /// Keep the illustration in the same group and id scope as its caption.
-    pub(crate) fn device_header(
-        &mut self,
-        family: tessera_design::device::Family,
-        title: &str,
-        vendor: &str,
-    ) {
-        let width = self.inner_width();
-        self.custom(|f, k| {
-            f.column()
-                .with_opts(&LayoutOpts {
-                    width,
-                    cross: Align::Center,
-                    gap: metrics().space_sm,
-                    ..Default::default()
-                })
-                .show(|f| {
-                    // Keep the keyboard focus ring, but let the card show
-                    // through the entire pointer target, even when pressed.
-                    f.push_style(k.palette.interaction.icon_style());
-                    let r = f
-                        .column()
-                        .with_opts(&LayoutOpts {
-                            width,
-                            height: (width * 0.68).min(250.),
-                            ..Default::default()
-                        })
-                        .id_label("device-art", k.i18n.text(Message::ReplayDevice))
-                        .empty();
-                    f.pop_style();
-                    k.illustration.set(Some(Illustration {
-                        node: r.id,
-                        family,
-                        replay: r.clicked,
-                    }));
-                    f.text(title)
-                        .size(k.headline_size())
-                        .weight(weight::SEMIBOLD)
-                        .color(k.palette.text)
-                        .wrap(true)
-                        .max_width(width)
-                        .show();
-                    if !vendor.is_empty() {
-                        k.prose(f, vendor, k.body_size(), k.palette.text_secondary, width);
-                    }
-                });
-        });
     }
 
     /// A read-only value at the end of a row.
@@ -948,10 +966,60 @@ impl<'k> Group<'_, '_, 'k> {
         });
     }
 
-    /// A slider row: title and formatted reading on the first line, the track
-    /// between two end marks below. An unavailable slider reads
-    /// "Unavailable" instead of offering a dead control; a disabled one stays
-    /// in place, dimmed.
+    /// Reserve a stable trailing column for the track and its reading.
+    /// Measure the title, never the current reading, so dragging through a
+    /// digit boundary cannot change the mapping between pointer and value.
+    pub(crate) fn slider_row<R>(
+        &mut self,
+        title: &str,
+        enabled: bool,
+        reading_width: f32,
+        controls: impl FnOnce(&mut Frame, &Kit<'k>, f32) -> R,
+    ) -> R {
+        let m = metrics();
+        let kit = self.kit;
+        let inner = self.inner_width();
+        let title_w = kit.measure(self.f, title, kit.body_size()).ceil();
+        let available = inner - title_w - m.row_gap;
+        let minimum = m.slider_track_min + m.space_md + reading_width;
+        let stacked = available < minimum;
+        let width = if stacked {
+            inner
+        } else {
+            available.min(m.slider_width.max(minimum))
+        };
+        self.custom(|f, kit| {
+            let label = |f: &mut Frame| {
+                kit.prose(
+                    f,
+                    title,
+                    kit.body_size(),
+                    if enabled {
+                        kit.palette.text
+                    } else {
+                        kit.palette.text_tertiary
+                    },
+                    if stacked {
+                        inner
+                    } else {
+                        inner - width - m.row_gap
+                    },
+                );
+            };
+            if stacked {
+                label(f);
+                controls(f, kit, width)
+            } else {
+                f.row().width(inner).cross(Align::Center).show_flat(|f| {
+                    label(f);
+                    f.flex(1.);
+                    f.spacer(0.);
+                    controls(f, kit, width)
+                })
+            }
+        })
+    }
+
     pub(crate) fn slider(&mut self, spec: &SliderSpec<'_>, value: &mut f32) -> bool {
         if spec.state == ControlState::Unavailable {
             let unavailable = self.kit.i18n.text(Message::Unavailable);
@@ -959,83 +1027,40 @@ impl<'k> Group<'_, '_, 'k> {
             return false;
         }
         let m = metrics();
-        let inner = self.inner_width();
         let disabled = spec.state == ControlState::Disabled;
-        let kit = self.kit;
-        let end_w = spec.ends.map_or(0.0, |(low, high)| {
-            let size = kit.eyebrow_size();
-            kit.scaled(m.slider_end_min)
-                .max(kit.measure(self.f, low, size).ceil())
-                .max(kit.measure(self.f, high, size).ceil())
-        });
-        self.custom(|f, kit| {
-            let p = kit.palette;
-            let (title_color, mark_color) = if disabled {
-                (p.text_tertiary, p.text_tertiary)
-            } else {
-                (p.text, p.text_secondary)
-            };
+        let reading = self.kit.scaled(m.slider_value_width);
+        let hint = spec.ends.map(|(low, high)| format!("{low} → {high}"));
+        self.slider_row(spec.title, !disabled, reading, |f, k, width| {
             f.row()
-                .with_opts(&LayoutOpts {
-                    gap: m.space_md,
-                    cross: Align::Center,
-                    ..Default::default()
-                })
-                .show(|f| {
-                    f.text(spec.title)
-                        .size(kit.body_size())
-                        .color(title_color)
-                        .flex(1.0)
-                        .show();
-                    kit.label(
-                        f,
-                        spec.value_text,
-                        kit.body_size(),
-                        weight::MEDIUM,
-                        mark_color,
-                    );
-                });
-            let mut changed = false;
-            f.row()
-                .with_opts(&LayoutOpts {
-                    width: inner,
-                    gap: m.space_md,
-                    cross: Align::Center,
-                    ..Default::default()
-                })
-                .show(|f| {
-                    // End marks sit in equal gutters so every track in a
-                    // card starts and ends on the same vertical.
-                    if let Some((low, _)) = spec.ends {
-                        f.text(low)
-                            .size(kit.eyebrow_size())
-                            .color(p.text_tertiary)
-                            .width(end_w)
-                            .show();
-                    }
-                    let name = Name {
-                        title: spec.title,
-                        description: None,
-                    };
-                    changed = slider(
+                .width(width)
+                .gap(m.space_md)
+                .cross(Align::Center)
+                .show_flat(|f| {
+                    let changed = slider(
                         f,
                         spec.id,
-                        name,
+                        Name {
+                            title: spec.title,
+                            description: hint.as_deref(),
+                        },
                         spec.value_text,
                         value,
                         spec.range,
                         disabled,
                     );
-                    if let Some((_, high)) = spec.ends {
-                        f.text(high)
-                            .size(kit.eyebrow_size())
-                            .color(p.text_tertiary)
-                            .width(end_w)
-                            .align(Align::End)
-                            .show();
-                    }
-                });
-            changed
+                    f.text(spec.value_text)
+                        .size(k.body_size())
+                        .weight(weight::MEDIUM)
+                        .color(if disabled {
+                            k.palette.text_tertiary
+                        } else {
+                            k.palette.text_secondary
+                        })
+                        .width(reading)
+                        .align(Align::End)
+                        .show();
+                    changed
+                })
         })
     }
 

@@ -235,9 +235,6 @@ impl Dial {
         }
     }
 
-    /// Center of the header avatar inside `header_rect`, reserving the full
-    /// outer-ring footprint (`AVATAR_SLOT`) so the ring and its stroke stay
-    /// inside the card's `inner` clip rect.
     pub(crate) fn avatar_center(header_rect: Rect) -> (f32, f32) {
         (
             header_rect.x + AVATAR_SLOT * 0.5,
@@ -245,19 +242,8 @@ impl Dial {
         )
     }
 
-    /// User photo or built-in portrait inside a thin accent ring.
     fn render_avatar(&self, f: &mut Frame, center: (f32, f32)) {
-        let hud = self.panel_colors();
-        let style = self.design.avatars.for_role(AvatarRole::PersonaHeader);
-        render_ring(
-            f,
-            "dial-avatar-ring",
-            center,
-            AVATAR_RING_SIZE,
-            style.ring,
-            style.ring_width,
-        );
-        let inner = AVATAR_SIZE - 2.0;
+        let inner = AVATAR_SIZE;
         let rect = Rect {
             x: center.0 - inner * 0.5,
             y: center.1 - inner * 0.5,
@@ -280,19 +266,18 @@ impl Dial {
                 });
             }
             None => {
-                render_disc(f, "dial-avatar-disc", center, inner, style.fallback_surface);
-                let original = f.theme();
-                f.set_theme(themes::hud(&hud).with_fg(style.fallback_foreground));
+                let style = self
+                    .design
+                    .avatars
+                    .for_role(AvatarRole::PersonaHeader)
+                    .for_seed(self.profile.avatar_seed());
                 f.place(
                     "dial-avatar-initials",
                     &chrome_place(rect, transparent()),
                     |f| {
-                        f.centered(inner, inner, |f| {
-                            display_label(f, &self.profile.initials, inner * style.initials_scale);
-                        });
+                        style.render_fallback(f, &self.profile.initials, inner);
                     },
                 );
-                f.set_theme(original);
             }
         }
     }
