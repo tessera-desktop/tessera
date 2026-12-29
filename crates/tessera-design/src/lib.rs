@@ -12,6 +12,8 @@ pub mod icons;
 pub mod interaction;
 pub use interaction::{CursorShape, Interaction, PointerState};
 pub mod materials;
+/// Offline release of the shared Mosaic design tokens. Regenerate with Mosaic's export example.
+pub mod mosaic;
 pub mod motion;
 pub mod settings;
 pub mod sound;

@@ -34,6 +34,8 @@
 //! 8. Hard-kill & respawn `tessera-mcp`, verify `interaction_domain_lookup`
 //!    recovers the dispatched receipt, then `interaction_domain_reset` returns
 //!    control cleanly to `HUMAN_INTERACTION_DOMAIN`.
+//! 9. Hand both independent clients to a physical-workspace connector in
+//!    one reviewed transaction and return them to the human seat.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -53,7 +55,7 @@ use tessera_authority::interaction_domain::{
     HUMAN_INTERACTION_DOMAIN, InteractionDomainId, InteractionDomainSnapshot,
 };
 use tessera_desktop::window::{Window, WindowId};
-use tessera_desktop::workspace::{WorkspaceModel, WorkspaceSnapshot};
+use tessera_desktop::workspace::WorkspaceSnapshot;
 use tessera_ipc::{
     ActInInteractionDomainOutcome, CaptureInteractionDomainPayload, Handler, Server as IpcServer,
 };
@@ -737,6 +739,7 @@ use std::path::PathBuf;
 
 enum CompositorOp {
     Windows(mpsc::Sender<Vec<Window>>),
+    Workspaces(mpsc::Sender<WorkspaceSnapshot>),
     InteractionDomains(mpsc::Sender<InteractionDomainSnapshot>),
     InteractionDomainAction {
         subject: Option<String>,
@@ -832,6 +835,9 @@ fn spawn_real_wayland_compositor(
                 Ok(CompositorOp::Windows(reply)) => {
                     let _ = reply.send(server.derive_visible_windows(None).windows);
                 }
+                Ok(CompositorOp::Workspaces(reply)) => {
+                    let _ = reply.send(server.workspace_snapshot());
+                }
                 Ok(CompositorOp::InteractionDomains(reply)) => {
                     let _ = reply.send(server.interaction_domain_snapshot());
                 }
@@ -866,6 +872,17 @@ fn spawn_real_wayland_compositor(
                             mutations,
                         } => server
                             .transact_interaction_domains(expected_revision, &mutations)
+                            .map(|receipt| {
+                                observations.discard_all();
+                                InteractionDomainActionResult::TransactionCommitted { receipt }
+                            })
+                            .map_err(|e| e.to_string()),
+                        InteractionDomainAction::TransferWorkspace {
+                            workspace,
+                            expected_revision,
+                            mutations,
+                        } => server
+                            .transact_workspace_handoff(workspace, expected_revision, &mutations)
                             .map(|receipt| {
                                 observations.discard_all();
                                 InteractionDomainActionResult::TransactionCommitted { receipt }
@@ -1277,7 +1294,9 @@ impl Handler for RealWaylandIpcHandler {
         rx.recv().unwrap_or_default()
     }
     fn workspaces(&self) -> WorkspaceSnapshot {
-        WorkspaceModel::new().snapshot()
+        let (reply, rx) = mpsc::channel();
+        self.tx.send(CompositorOp::Workspaces(reply)).unwrap();
+        rx.recv().unwrap()
     }
     fn notifications(&self) -> Vec<tessera_desktop::notify::Notification> {
         Vec::new()
@@ -1496,12 +1515,22 @@ struct McpAiClient {
 
 impl McpAiClient {
     fn spawn(socket: &Path, runtime_dir: &Path, data_dir: &Path, instance_id: &str) -> Self {
+        Self::spawn_mode(socket, runtime_dir, data_dir, instance_id, "desktop")
+    }
+
+    fn spawn_mode(
+        socket: &Path,
+        runtime_dir: &Path,
+        data_dir: &Path,
+        instance_id: &str,
+        mode: &str,
+    ) -> Self {
         let mut child = Command::new(crate::common::binary("tessera-mcp"))
             .arg("serve")
             .env("TESSERA_MCP_SOCKET", socket)
             .env("XDG_RUNTIME_DIR", runtime_dir)
             .env("TESSERA_MCP_DATA_DIR", data_dir)
-            .env("TESSERA_MCP_MODE", "desktop")
+            .env("TESSERA_MCP_MODE", mode)
             .env("TESSERA_MCP_INSTANCE_ID", instance_id)
             .env("TESSERA_MCP_LABEL", "Real Wayland E2E AI")
             .stdin(Stdio::piped())
@@ -2143,8 +2172,64 @@ fn e2e_real_wayland_windows_concurrent_human_typing_vision_click_and_chinese_tex
         HUMAN_INTERACTION_DOMAIN
     );
 
-    // Tear down cleanly.
     drop(ai_reconnected);
+    let workspace = handler
+        .workspaces()
+        .outputs
+        .into_iter()
+        .flat_map(|output| output.workspaces)
+        .find(|ws| ws.toplevels.contains(&editor_win_id) && ws.toplevels.contains(&human_win_id))
+        .expect("both real clients share a physical workspace");
+    let mut bridge = McpAiClient::spawn_mode(
+        &ipc_socket,
+        &runtime_dir,
+        &data_dir,
+        "real-wl-workspace",
+        &format!("physical-workspace:{}", workspace.id.0),
+    );
+    let domain = tool_json(&bridge.call_tool("interaction_domain_ensure", json!({})));
+    let target = InteractionDomainId(domain["interaction_domain_id"].as_u64().unwrap());
+    let preview = tool_json(&bridge.call_tool(
+        "interaction_domain_preview_workspace",
+        json!({"workspace_id": workspace.id.0}),
+    ));
+    let review = &preview["transfer"];
+    assert_eq!(review["target_domain_id"], target.0);
+    assert_eq!(review["groups"].as_array().unwrap().len(), 2);
+    let assert_control = |expected| {
+        let snapshot = handler.interaction_domains();
+        for id in [editor_win_id, human_win_id] {
+            let group = snapshot
+                .interaction_groups
+                .iter()
+                .find(|g| g.windows.contains(&id))
+                .unwrap();
+            assert_eq!(group.control_interaction_domain, expected);
+            assert_eq!(
+                group
+                    .observer_interaction_domains
+                    .contains(&HUMAN_INTERACTION_DOMAIN),
+                expected != HUMAN_INTERACTION_DOMAIN
+            );
+        }
+    };
+    let mut partial = review.clone();
+    partial["groups"].as_array_mut().unwrap().pop();
+    let refused = bridge.call_tool("interaction_domain_transfer_workspace", partial);
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_control(HUMAN_INTERACTION_DOMAIN);
+    let commit =
+        tool_json(&bridge.call_tool("interaction_domain_transfer_workspace", review.clone()));
+    assert_eq!(commit["status"], "committed");
+    assert_eq!(commit["receipt"]["results"].as_array().unwrap().len(), 2);
+    assert_control(target);
+    let reset = tool_json(&bridge.call_tool("interaction_domain_reset", json!({})));
+    assert_eq!(reset["status"], "revoked");
+    assert_control(HUMAN_INTERACTION_DOMAIN);
+    assert_reclaimed();
+    bridge.finish();
+
+    // Tear down cleanly.
     let _ = editor_cmd_tx.send(ClientCmd::Stop);
     let _ = human_cmd_tx.send(ClientCmd::Stop);
     editor_handle.join().unwrap();

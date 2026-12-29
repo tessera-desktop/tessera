@@ -377,6 +377,11 @@ pub trait Chrome: Any {
     /// Handle one resolved key event while [`Chrome::captures_keyboard`] is true.
     fn key_char(&mut self, _kc: &tessera_primitives::input::KeyChar, _out: &mut ChromeEvents) {}
 
+    /// One captured physical primary-button edge, before frame coalescing.
+    /// Components requiring an exact click must use these positions. The
+    /// frame cursor can have moved after either edge.
+    fn primary_button(&mut self, _at: (f32, f32), _pressed: bool) {}
+
     /// Receive a universal host lifecycle broadcast.
     fn command(&mut self, _command: ChromeCommand, _out: &mut ChromeEvents) {}
 

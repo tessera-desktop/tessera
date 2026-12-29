@@ -167,7 +167,11 @@ fn edit_config(
             durability_warning: None,
         })
     } else {
-        let commit = if matches!(mode, EditMode::Confirm) {
+        // Whole-list hot-zone edits include a Dock drag derived from a
+        // snapshot. Never overwrite an external change awaiting reload.
+        let commit = if matches!(mode, EditMode::Confirm)
+            || matches!(&edit, ConfigEdit::SetHotZones { .. })
+        {
             store.confirm_snapshot(edit, watcher)
         } else {
             store.apply_snapshot(edit)
@@ -215,12 +219,39 @@ mod tests {
     }
 
     #[test]
+    fn hot_zone_edit_refuses_an_unobserved_external_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let (mut worker, wake) = worker(path.clone());
+        let external = "schema_version = 2\n[[hot_zones.binding]]\ntarget = 'dock'\nedge = 'left'\nat = 0.32\n";
+        std::fs::write(&path, external).unwrap();
+        worker
+            .submit(ConfigWork::Edit {
+                edit: ConfigEdit::SetHotZones {
+                    bindings: Some(vec![]),
+                },
+                mode: EditMode::Persist,
+            })
+            .unwrap();
+        assert!(matches!(
+            completion(&mut worker, &wake),
+            ConfigCompletion::Edit(Err(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
+        worker.submit(ConfigWork::Probe).unwrap();
+        assert!(matches!(
+            completion(&mut worker, &wake),
+            ConfigCompletion::Reload(Ok(Some(_)))
+        ));
+    }
+
+    #[test]
     fn first_probe_observes_edits_between_startup_and_worker_spawn() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let (config, source) = super::super::load_config(Some(&path));
         assert!(config.is_none());
-        std::fs::write(&path, "schema_version = 2\n[appearance]\ntheme = 'forest'").unwrap();
+        std::fs::write(&path, "schema_version = 2\n[appearance]\ntheme = 'iris'").unwrap();
         let (mut worker, wake) = start(source.unwrap());
         worker.submit(ConfigWork::Probe).unwrap();
         let ConfigCompletion::Reload(Ok(Some(config))) = completion(&mut worker, &wake) else {

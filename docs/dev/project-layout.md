@@ -16,12 +16,14 @@ crates/
   tessera-assets          theme asset decoding: vector sources and premultiplied-BGRA rasters (ADR-0233)
   tessera-audio           bounded short-form native PipeWire audio playback (ADR-0318)
   tessera-audit           bounded in-memory Actor audit event ring buffer (ADR-0260)
+  tessera-auth            supervised Polkit authentication agent for physical sessions (ADR-0359)
   tessera-authority       actor identity, credentials, grants, ceilings, capabilities, and observation leases
   tessera-avatar          profile contract, static portraits and live reload
   tessera-composite       GPU composition, damage tracking, scanout, streams, and capture encoding
   tessera-config          declarative configuration schema, loader, and live reload
   tessera-control         domain-oriented session control and command dispatch library for tessera
   tessera-dbus            minimal native D-Bus wire client and server runtime
+  tessera-mpris           MPRIS 2.2 controller, capabilities and signal subscriptions (ADR-0363)
   tessera-design          surface tokens, interaction feedback, cursor hints, sound cues and materials
   tessera-desktop         pure desktop state, windows, workspaces, layouts, and deterministic rules
   tessera-env             shared process environment, structured log seam, and runtime hygiene

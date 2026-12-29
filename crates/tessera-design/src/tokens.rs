@@ -2,6 +2,7 @@
 
 use crate::colors::{DialColors, DockColors, ProductColors, SceneColors};
 use crate::colors::{mix_opaque, opaque};
+use crate::mosaic::CORE;
 use optics_ui::Color;
 use tessera_desktop::settings::{ColorScheme, Contrast, DesktopPreferences, Material};
 use tessera_theme::{ColorTheme, Semantic, ThemePalette, Variant};
@@ -84,15 +85,15 @@ impl Design {
         let product = ProductColors::new(semantic, light, contrast == Contrast::High);
         let dock = DockColors::new(semantic, light);
         let radii = Radii {
-            menu_item: 7.0,
-            popover: 12.0,
-            panel_lg: 18.0,
-            control: 12.0,
-            card: 16.0,
+            menu_item: CORE.radius.control,
+            popover: CORE.radius.card,
+            panel_lg: CORE.radius.panel,
+            control: CORE.radius.control,
+            card: CORE.radius.card,
             scrollbar: 2.5,
             chip: 16.0,
-            cell: 22.0,
-            application: 24.0,
+            cell: CORE.radius.card,
+            application: CORE.radius.panel,
         };
         Self {
             scheme,
@@ -106,15 +107,7 @@ impl Design {
                 hairline: 1.0,
                 scrollbar: 5.0,
             },
-            surfaces: SurfaceStyles::new(
-                scheme,
-                Material::Opaque,
-                contrast,
-                &product,
-                &dock,
-                radii,
-                1.0,
-            ),
+            surfaces: SurfaceStyles::new(scheme, contrast, &product, &dock, radii, 1.0),
             interaction: crate::Interaction::new(
                 semantic,
                 contrast == Contrast::High,
@@ -209,10 +202,10 @@ impl Design {
             typography: TypeScale {
                 caption: 10.0,
                 footnote: 11.0,
-                label: 12.0,
-                body: 13.0,
+                label: CORE.typography.aux,
+                body: CORE.typography.body,
                 headline: 15.0,
-                title: 20.0,
+                title: CORE.typography.title,
                 hero: 24.0,
             },
             scene: colors.scene,
@@ -298,7 +291,6 @@ impl Design {
             opaque(self.semantic.hover).with_alpha(alpha.dock_collapsed);
         self.surfaces = SurfaceStyles::new(
             self.scheme,
-            material,
             self.contrast,
             &self.colors,
             &self.dock,
@@ -311,11 +303,8 @@ impl Design {
 
     /// The same appearance with `contrast` applied to surface boundaries.
     ///
-    /// Normal contrast keeps solid (`Opaque`) and `LiquidGlass` chrome
-    /// borderless — solid surfaces separate through analytic shadow and tonal
-    /// lift, and `LiquidGlass` draws its own optical rim in shader. High
-    /// contrast restores explicit, strong hairlines across every chrome edge
-    /// and Dial tile.
+    /// Normal contrast uses tonal separation and elevation in all materials.
+    /// High contrast restores explicit boundaries on floating bodies and tiles.
     #[must_use]
     pub fn with_contrast(self, contrast: Contrast) -> Self {
         if self.contrast == contrast {
@@ -581,45 +570,20 @@ pub struct SurfaceStyles {
 }
 
 impl SurfaceStyles {
-    /// Resolve the surface style for every role from one appearance triad.
-    ///
-    /// Edge policy is a single pure rule on `(Material, Contrast)`:
-    /// - `Contrast::High`: explicit high-contrast hairline on every floating body.
-    /// - `Material::Opaque`: borderless — solid chrome separates via analytic
-    ///   elevation shadow and surface tone rather than a wireframe outline.
-    /// - `Material::LiquidGlass`: borderless in UI — the compute shader renders
-    ///   its own directional `rim_light` and `ambient_fresnel`, which a flat
-    ///   UI stroke would clash with.
-    /// - `Material::Translucent | Material::Frosted`: subtle hairline rim,
-    ///   since neither draws an optical shader edge.
-    ///
-    /// Shadows are tuned per color scheme: dark chrome floats over dark
-    /// windows and needs a deeper shadow alpha than light chrome over bright
-    /// surfaces.
+    /// Materials change the body paint. A single contrast policy governs edges
+    /// on floating bodies and nested controls, including translucent surfaces.
     fn new(
         scheme: ColorScheme,
-        material: Material,
         contrast: Contrast,
         colors: &ProductColors,
         dock: &DockColors,
         radii: Radii,
         hairline: f32,
     ) -> Self {
-        let edge = |rim: Color| match (contrast, material) {
-            (Contrast::High, _) => (colors.high_contrast_border, hairline),
-            (Contrast::Normal, Material::Opaque | Material::LiquidGlass) => {
-                (Color::TRANSPARENT, 0.0)
-            }
-            (Contrast::Normal, Material::Translucent | Material::Frosted) => (rim, hairline),
-        };
-        // Nested controls have a known backdrop, independent of the outer material.
-        let (tile_border, tile_width) = match contrast {
+        let (border, width) = match contrast {
             Contrast::Normal => (Color::TRANSPARENT, 0.0),
             Contrast::High => (colors.high_contrast_border, hairline),
         };
-        let (panel_border, panel_border_w) = edge(colors.panel_border);
-        let (popover_border, popover_border_w) = edge(colors.popover_border);
-
         let is_light = scheme == ColorScheme::Light;
         let (chip_a, tooltip_a, menu_a, panel_a, prominent_a, dock_a) = if is_light {
             (0.16, 0.16, 0.20, 0.20, 0.24, 0.22)
@@ -630,8 +594,8 @@ impl SurfaceStyles {
         Self {
             chip: SurfaceStyle::new(
                 colors.panel_surface,
-                panel_border,
-                panel_border_w,
+                border,
+                width,
                 radii.chip,
                 chip_a,
                 6.0,
@@ -639,8 +603,8 @@ impl SurfaceStyles {
             ),
             tooltip: SurfaceStyle::new(
                 colors.panel_surface,
-                panel_border,
-                panel_border_w,
+                border,
+                width,
                 radii.chip,
                 tooltip_a,
                 10.0,
@@ -648,8 +612,8 @@ impl SurfaceStyles {
             ),
             menu: SurfaceStyle::new(
                 colors.popover_surface,
-                popover_border,
-                popover_border_w,
+                border,
+                width,
                 radii.popover,
                 menu_a,
                 18.0,
@@ -657,26 +621,26 @@ impl SurfaceStyles {
             ),
             floating_panel: SurfaceStyle::new(
                 colors.panel_surface,
-                panel_border,
-                panel_border_w,
+                border,
+                width,
                 radii.panel_lg,
                 panel_a,
-                18.0,
+                CORE.shadow.blur * 0.75,
                 8.0,
             ),
             prominent_panel: SurfaceStyle::new(
                 colors.panel_surface,
-                panel_border,
-                panel_border_w,
+                border,
+                width,
                 radii.panel_lg,
                 prominent_a,
-                22.0,
+                CORE.shadow.blur,
                 10.0,
             ),
             dock: SurfaceStyle::new(
                 dock.bar_surface_expanded,
-                panel_border,
-                panel_border_w,
+                border,
+                width,
                 radii.panel_lg,
                 dock_a,
                 18.0,
@@ -684,8 +648,8 @@ impl SurfaceStyles {
             ),
             tile: SurfaceStyle::new(
                 colors.card_surface,
-                tile_border,
-                tile_width,
+                border,
+                width,
                 radii.control,
                 0.0,
                 0.0,
@@ -904,7 +868,7 @@ mod tests {
             design,
             Design::for_preferences(&DesktopPreferences::default())
         );
-        assert_eq!(design.radii.menu_item, 7.0);
+        assert_eq!(design.radii.menu_item, CORE.radius.control);
     }
 
     #[test]
@@ -1075,29 +1039,14 @@ mod tests {
     }
 
     #[test]
-    fn surface_edge_policy_follows_material_and_contrast() {
+    fn surface_edge_policy_follows_contrast_for_every_material() {
         for material in Material::ALL {
             for design in every_appearance(material) {
                 for role in FLOATING_ROLES {
                     let style = design.surfaces.for_role(role);
                     assert!(style.radius > 0.0, "{role:?} has a rounded body");
-                    match material {
-                        Material::Opaque | Material::LiquidGlass => {
-                            assert_eq!(
-                                style.border_width, 0.0,
-                                "{role:?} in {material:?} is borderless in normal contrast"
-                            );
-                            assert_eq!(style.border, Color::TRANSPARENT);
-                        }
-                        Material::Translucent | Material::Frosted => {
-                            assert_eq!(
-                                style.border_width, design.strokes.hairline,
-                                "{role:?} in {material:?} carries a subtle hairline rim"
-                            );
-                            assert_ne!(style.border, Color::TRANSPARENT);
-                        }
-                    }
-
+                    assert_eq!(style.border_width, 0.0, "{role:?} in {material:?}");
+                    assert_eq!(style.border, Color::TRANSPARENT);
                     // High contrast always restores explicit strong borders.
                     let hc = design.with_contrast(Contrast::High);
                     let hc_style = hc.surfaces.for_role(role);
@@ -1422,10 +1371,10 @@ mod tests {
         let type_scale = Design::dark().typography;
         assert_eq!(type_scale.caption, 10.0);
         assert_eq!(type_scale.footnote, 11.0);
-        assert_eq!(type_scale.label, 12.0);
-        assert_eq!(type_scale.body, 13.0);
+        assert_eq!(type_scale.label, CORE.typography.aux);
+        assert_eq!(type_scale.body, CORE.typography.body);
         assert_eq!(type_scale.headline, 15.0);
-        assert_eq!(type_scale.title, 20.0);
+        assert_eq!(type_scale.title, CORE.typography.title);
         assert_eq!(type_scale.hero, 24.0);
         let steps = [
             type_scale.caption,
@@ -1442,11 +1391,15 @@ mod tests {
     }
 
     #[test]
-    fn new_radii_are_present_and_scheme_invariant() {
+    fn mosaic_radii_are_scheme_invariant() {
         let dark = Design::dark();
         assert_eq!(dark.radii.chip, 16.0);
-        assert_eq!(dark.radii.cell, 22.0);
-        assert_eq!(dark.radii.application, 24.0);
+        assert_eq!(dark.radii.card, CORE.radius.card);
+        assert_eq!(dark.radii.control, CORE.radius.control);
+        assert_eq!(dark.radii.panel_lg, CORE.radius.panel);
+        assert_eq!(dark.surfaces.prominent_panel.shadow_blur, CORE.shadow.blur);
+        assert_eq!(dark.radii.cell, CORE.radius.card);
+        assert_eq!(dark.radii.application, CORE.radius.panel);
         assert_eq!(Design::light().radii, dark.radii);
     }
 

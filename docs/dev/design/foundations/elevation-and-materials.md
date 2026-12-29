@@ -40,9 +40,9 @@ Floating chrome separates from arbitrary desktop content via analytic GPU
 shadows (`materials::elevation_shadow` attached by `materials::place_floating`)
 and surface tone — not by drawing a `1 px` box around solid surfaces. Shadow
 alpha is tuned per color scheme (deeper in dark appearance so dark surfaces
-lift cleanly off dark windows; softer in light appearance). Explicit borders
-are reserved for materials without an optical shader rim (`Translucent`,
-`Frosted`) and for `Contrast::High`.
+lift cleanly off dark windows; softer in light appearance). High contrast restores explicit boundaries on
+every material. The prominent panel uses Mosaic's 24 px shadow blur.
+A floating panel uses three quarters of that reach.
 
 ## Elevation rules
 

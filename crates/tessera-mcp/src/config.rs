@@ -13,6 +13,8 @@ pub enum BridgeMode {
     Desktop,
     /// Only sandboxed apps in the connector's private virtual output.
     Workspace,
+    /// An explicitly reviewed handoff of the groups on a physical workspace.
+    PhysicalWorkspace(u64),
     /// A single reviewed client group anchored at the configured window.
     Window(std::num::NonZeroU64),
 }
@@ -123,16 +125,21 @@ impl BridgeConfig {
         let mode = match optional_string(&mut get, "TESSERA_MCP_MODE")?.as_deref() {
             Some("desktop") => BridgeMode::Desktop,
             None | Some("workspace") => BridgeMode::Workspace,
-            Some(raw) => BridgeMode::Window(
-                raw.strip_prefix("window:")
-                    .and_then(|id| id.parse().ok())
-                    .ok_or_else(|| {
-                        invalid(
-                            "TESSERA_MCP_MODE",
-                            "expected desktop, workspace or window:<positive id>",
-                        )
-                    })?,
-            ),
+            Some(raw) => {
+                let bad_mode = || {
+                    invalid(
+                        "TESSERA_MCP_MODE",
+                        "expected desktop, workspace, physical-workspace:<id> or window:<positive id>",
+                    )
+                };
+                match raw.split_once(':') {
+                    Some(("physical-workspace", id)) => {
+                        BridgeMode::PhysicalWorkspace(id.parse().map_err(|_| bad_mode())?)
+                    }
+                    Some(("window", id)) => BridgeMode::Window(id.parse().map_err(|_| bad_mode())?),
+                    _ => return Err(bad_mode()),
+                }
+            }
         };
         let data_dir = bridge_data_dir(&mut get);
         let io_timeout = Duration::from_secs(parse_number(
@@ -343,8 +350,27 @@ mod tests {
     }
 
     #[test]
+    fn explicit_physical_workspace_has_a_pinned_target() {
+        let cfg = load(&[
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("TESSERA_MCP_INSTANCE_ID", "test"),
+            ("TESSERA_MCP_MODE", "physical-workspace:0"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.mode, BridgeMode::PhysicalWorkspace(0));
+    }
+
+    #[test]
     fn malformed_mode_never_falls_back_to_desktop() {
-        for mode in ["", "window", "window:0", "workspace:42", "all"] {
+        for mode in [
+            "",
+            "window",
+            "window:0",
+            "workspace:42",
+            "physical-workspace:-1",
+            "physical-workspace:",
+            "all",
+        ] {
             assert!(
                 load(&[
                     ("XDG_RUNTIME_DIR", "/run/user/1000"),

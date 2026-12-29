@@ -428,6 +428,8 @@ pub(super) fn authorize_subject_interaction_domain_action(
     action: &InteractionDomainAction,
     snapshot: &tessera_authority::interaction_domain::InteractionDomainSnapshot,
 ) -> Result<(), String> {
+    use tessera_authority::interaction_domain::InteractionDomainMutation;
+    let workspace = matches!(action, InteractionDomainAction::TransferWorkspace { .. });
     let owns =
         |interaction_domain| subject_owns_interaction_domain(snapshot, subject, interaction_domain);
     let transfer =
@@ -439,20 +441,24 @@ pub(super) fn authorize_subject_interaction_domain_action(
             fallback,
             ..
         } => owns(*interaction_domain) && transfer(*fallback),
-        InteractionDomainAction::Transact { mutations, .. } => mutations.iter().all(|mutation| {
-            match mutation {
-                tessera_authority::interaction_domain::InteractionDomainMutation::TransferWindow {
+        InteractionDomainAction::Transact { mutations, .. }
+        | InteractionDomainAction::TransferWorkspace { mutations, .. } => {
+            mutations.iter().all(|mutation| match mutation {
+                InteractionDomainMutation::TransferWindow {
                     window,
                     target,
+                    expected_members,
                     ..
                 } => snapshot
                     .interaction_groups
                     .iter()
                     .find(|group| group.windows.contains(window))
                     .is_some_and(|group| {
-                        transfer(group.control_interaction_domain) && transfer(*target)
+                        transfer(group.control_interaction_domain)
+                            && transfer(*target)
+                            && (!workspace || expected_members.as_ref() == Some(&group.windows))
                     }),
-                tessera_authority::interaction_domain::InteractionDomainMutation::SetObserver {
+                InteractionDomainMutation::SetObserver {
                     group,
                     interaction_domain,
                     ..
@@ -464,20 +470,22 @@ pub(super) fn authorize_subject_interaction_domain_action(
                             .find(|candidate| candidate.id == *group)
                             .is_some_and(|group| transfer(group.control_interaction_domain))
                 }
-                tessera_authority::interaction_domain::InteractionDomainMutation::ConfigureOutput {
-                    interaction_domain,
-                    ..
+                InteractionDomainMutation::ConfigureOutput {
+                    interaction_domain, ..
                 }
-                | tessera_authority::interaction_domain::InteractionDomainMutation::SetState {
-                    interaction_domain,
-                    ..
+                | InteractionDomainMutation::SetState {
+                    interaction_domain, ..
                 } => owns(*interaction_domain),
-            }
-        }),
+            })
+        }
     };
-    allowed
-        .then_some(())
-        .ok_or_else(|| "out of scope: InteractionDomain is owned by another principal".into())
+    if allowed {
+        Ok(())
+    } else if workspace {
+        Err("out of scope: workspace group membership or ownership changed".into())
+    } else {
+        Err("out of scope: InteractionDomain is owned by another principal".into())
+    }
 }
 
 /// Keep wire compatibility separate from the authoritative, live grant.
@@ -494,6 +502,9 @@ pub(super) fn wire_scope(mut scope: Scope, version: u32) -> Scope {
 pub(super) fn journal_decodable(entry: &JournalEntry, version: u32) -> bool {
     use ActorCapability::WriteSettingsSounds;
     use tessera_protocol::journal::AgentAuthAction;
+    if let JournalMutation::InteractionDomain { action, .. } = &entry.mutation {
+        return action.check_wire_version(version).is_ok();
+    }
     if let JournalMutation::Command {
         cmd:
             tessera_protocol::journal::AuditedCommand::System {

@@ -152,6 +152,7 @@ fn every_binary_entry_point_declares_a_bootstrap_dependency() {
     // explicitly recorded here with a justification.
     let binaries_requiring_seam = [
         "crates/tessera/Cargo.toml",
+        "crates/tessera-auth/Cargo.toml",
         "crates/tessera-lock/Cargo.toml",
         "crates/tessera-idle/Cargo.toml",
     ];

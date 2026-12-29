@@ -116,7 +116,7 @@ cargo run --example settings-preview -- --preset laptop appearance
 1. Check that the simulated desktop stays visible when you scroll to the
    bottom, including at 360 × 760. Search for wallpaper or 壁纸. Both
    should find Appearance. The old `wallpaper` argument opens the same page.
-2. Hover the swatches for Default, Forest and Ocean. Select each card in
+2. Hover the swatches for Default, Iris and Clay. Select each card in
    Dark and Light. The two halves should show both accents. Check the window,
    selected row, sliders, Dock and pointer. Switch pages and return.
    The draft should survive. Revert should restore the original palette.
@@ -173,24 +173,24 @@ cargo run --example settings-preview -- --preset laptop appearance
 
 ### Named palettes
 
-- Select Ocean, open **+**, then click Ocean again. The editor should
+- Select Clay, open **+**, then click Clay again. The editor should
   close immediately. Reopen it and click **−** to check the same behavior.
-- Enter a name and change a color. Click Default, Forest and Ocean in quick
-  succession. The selected outline and desktop should settle on Ocean
+- Enter a name and change a color. Click Default, Iris and Clay in quick
+  succession. The selected outline and desktop should settle on Clay
   without another pointer movement. Click the pencil to resume editing.
   Verify that both the name and the edited color survived. Cancel the copy
   and check that **+** returns. Repeat with reduced motion enabled.
 
 To verify saving and applying a copy, follow these steps.
 
-1. Select Forest and click **+**. Name the copy `Aurora`. In Dark, pick the
-   Ocean accent and check the preview. Switch to Light. Its colors should
-   still match Forest. Try a white background in Dark and check that Save
+1. Select Iris and click **+**. Name the copy `Aurora`. In Dark, pick the
+   Clay accent and check the preview. Switch to Light. Its colors should
+   still match Iris. Try a white background in Dark and check that Save
    stays disabled and the last readable preview remains visible.
 2. Fix the background, then save. The new card should be selected. Revert
    should restore the previous selection and leave the card available.
    Select it again, Apply, then leave and return. Try saving a duplicate
-   or the reserved name `forest`. Neither should replace existing artwork.
+   or the reserved name `iris`. Neither should replace existing artwork.
 3. The preview keeps new cards in memory. In a live test account, save a
    uniquely named card and reopen Settings to verify it persists.
 

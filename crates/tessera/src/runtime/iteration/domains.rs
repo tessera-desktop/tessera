@@ -31,12 +31,13 @@ impl CompositorRuntime<'_> {
                         )
                         })
                 }
-                tessera_protocol::InteractionDomainAction::Create { .. } => false,
+                tessera_protocol::InteractionDomainAction::Create { .. }
+                | tessera_protocol::InteractionDomainAction::TransferWorkspace { .. } => false,
             };
             let result = if self.server.session_locked() && !allowed_while_locked {
                 Err("session is locked".into())
             } else {
-                apply_interaction_domain_action(self.server, request.subject, request.action)
+                self.commit_domain_request(request.actor.as_ref(), request.action)
             };
             if result.is_ok() {
                 // Every observation carries the global Interaction Domain authority
@@ -160,20 +161,24 @@ impl CompositorRuntime<'_> {
                 self.interaction_domains.observations.discard(&token);
             }
         }
-        // Drain disconnects after observations: if an observe request and
+        // Drain disconnects and handoff revocations after observations: if an observe request and
         // EOF were queued in the same iteration, the just-issued token is
         // revoked before any action request can consume it.
         // Expiry also produces disconnect notices on this thread. That
         // sender must be able to enqueue while the frame loop owns the inbox.
         let mut disconnects_drained = false;
         for _ in 0..super::frame_mailbox::PER_ITERATION {
-            let Ok(conn_id) = self.ingress.actor_disconnect_rx.try_recv() else {
+            let Ok(conn_id) = self.ingress.actor_cleanup_rx.try_recv() else {
                 disconnects_drained = true;
                 break;
             };
             self.interaction_domains
                 .observations
                 .discard_connection(conn_id);
+            let returns = self.server.physical_handoffs_for_connection(conn_id);
+            if !returns.is_empty() {
+                self.reclaim_groups(&returns, tessera_protocol::Origin::Internal);
+            }
         }
         if !disconnects_drained {
             super::super::capture::signal_completion(&self.capture.capture_worker.wake_handle());
@@ -187,5 +192,102 @@ impl CompositorRuntime<'_> {
                     .discard_for_actor(&request.actor, &request.token);
             });
         disconnects_drained && discards_drained
+    }
+
+    /// Called only on the frame thread. IPC can end or pause a desktop
+    /// reservation concurrently, but only this thread can start one.
+    fn commit_domain_request(
+        &mut self,
+        actor: Option<&ActorBinding>,
+        action: tessera_protocol::InteractionDomainAction,
+    ) -> Result<tessera_protocol::InteractionDomainActionResult, String> {
+        use tessera_authority::interaction_domain::{
+            HUMAN_INTERACTION_DOMAIN, InteractionDomainMutation as Mutation,
+            InteractionDomainMutationResult,
+        };
+        use tessera_protocol::{InteractionDomainAction as Action, InteractionDomainActionResult};
+        if let Some(actor) = actor {
+            self.live.revalidate_actor_session(actor)?;
+        }
+        let check_domain = |domain| {
+            if let Some(actor) = actor {
+                self.server
+                    .validate_physical_recipient(domain, actor.connection_id)?;
+            }
+            Ok::<(), String>(())
+        };
+        let mut acquires = false;
+        match &action {
+            Action::Create { .. } => {}
+            Action::Revoke {
+                interaction_domain,
+                fallback,
+                ..
+            } => {
+                if *fallback != HUMAN_INTERACTION_DOMAIN {
+                    return Err("return control to the human seat before another handoff".into());
+                }
+                check_domain(*interaction_domain)?;
+            }
+            Action::TransferWorkspace { mutations, .. } | Action::Transact { mutations, .. } => {
+                if matches!(action, Action::TransferWorkspace { .. }) && actor.is_none() {
+                    return Err("workspace handoff requires a paired connection".into());
+                }
+                self.server.validate_physical_handoff(mutations)?;
+                for mutation in mutations {
+                    match mutation {
+                        Mutation::TransferWindow { window, target, .. } => {
+                            if let Some(actor) = actor
+                                && !self
+                                    .server
+                                    .physical_input_permitted(*window, actor.connection_id)
+                            {
+                                return Err("physical group belongs to another connection".into());
+                            }
+                            if *target != HUMAN_INTERACTION_DOMAIN {
+                                check_domain(*target)?;
+                                acquires = true;
+                            }
+                        }
+                        Mutation::ConfigureOutput {
+                            interaction_domain, ..
+                        }
+                        | Mutation::SetState {
+                            interaction_domain, ..
+                        }
+                        | Mutation::SetObserver {
+                            interaction_domain, ..
+                        } => check_domain(*interaction_domain)?,
+                    }
+                }
+            }
+        }
+        if acquires {
+            if let Some(actor) = actor {
+                self.live.revalidate_handoff(actor, &action)?;
+            }
+            self.live
+                .desktop_lease
+                .lock()
+                .map_err(|_| "desktop unavailable")?
+                .check_delegation(std::time::Instant::now())?;
+        }
+        let subject = actor
+            .and_then(|a| a.principal.as_deref())
+            .map(str::to_owned);
+        let result = apply_interaction_domain_action(self.server, subject, action)?;
+        if let (Some(actor), InteractionDomainActionResult::TransactionCommitted { receipt }) =
+            (actor, &result)
+        {
+            for operation in &receipt.results {
+                if let InteractionDomainMutationResult::Transferred { receipt } = operation
+                    && receipt.to != HUMAN_INTERACTION_DOMAIN
+                {
+                    self.server
+                        .bind_physical_handoff(receipt.group, actor.connection_id);
+                }
+            }
+        }
+        Ok(result)
     }
 }

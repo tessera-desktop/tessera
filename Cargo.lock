@@ -728,8 +728,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "optics-build"
-version = "0.0.131"
-source = "git+https://github.com/ming2k/optics?rev=20f7b540ab33fbb3385b875ca77dc7b9bda352f1#20f7b540ab33fbb3385b875ca77dc7b9bda352f1"
+version = "0.0.136"
+source = "git+https://github.com/ming2k/optics?rev=0b66f45f9a28d9da13164032778aaf62edfa1f45#0b66f45f9a28d9da13164032778aaf62edfa1f45"
 dependencies = [
  "bindgen",
  "pkg-config",
@@ -737,8 +737,8 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx"
-version = "0.0.131"
-source = "git+https://github.com/ming2k/optics?rev=20f7b540ab33fbb3385b875ca77dc7b9bda352f1#20f7b540ab33fbb3385b875ca77dc7b9bda352f1"
+version = "0.0.136"
+source = "git+https://github.com/ming2k/optics?rev=0b66f45f9a28d9da13164032778aaf62edfa1f45#0b66f45f9a28d9da13164032778aaf62edfa1f45"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -746,16 +746,16 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx-sys"
-version = "0.0.131"
-source = "git+https://github.com/ming2k/optics?rev=20f7b540ab33fbb3385b875ca77dc7b9bda352f1#20f7b540ab33fbb3385b875ca77dc7b9bda352f1"
+version = "0.0.136"
+source = "git+https://github.com/ming2k/optics?rev=0b66f45f9a28d9da13164032778aaf62edfa1f45#0b66f45f9a28d9da13164032778aaf62edfa1f45"
 dependencies = [
  "optics-build",
 ]
 
 [[package]]
 name = "optics-ui"
-version = "0.0.131"
-source = "git+https://github.com/ming2k/optics?rev=20f7b540ab33fbb3385b875ca77dc7b9bda352f1#20f7b540ab33fbb3385b875ca77dc7b9bda352f1"
+version = "0.0.136"
+source = "git+https://github.com/ming2k/optics?rev=0b66f45f9a28d9da13164032778aaf62edfa1f45#0b66f45f9a28d9da13164032778aaf62edfa1f45"
 dependencies = [
  "optics-build",
  "optics-gfx",
@@ -764,8 +764,8 @@ dependencies = [
 
 [[package]]
 name = "optics-ui-sys"
-version = "0.0.131"
-source = "git+https://github.com/ming2k/optics?rev=20f7b540ab33fbb3385b875ca77dc7b9bda352f1#20f7b540ab33fbb3385b875ca77dc7b9bda352f1"
+version = "0.0.136"
+source = "git+https://github.com/ming2k/optics?rev=0b66f45f9a28d9da13164032778aaf62edfa1f45#0b66f45f9a28d9da13164032778aaf62edfa1f45"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "tessera"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "flate2",
  "libc",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-assets"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "flate2",
  "pkg-config",
@@ -1247,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-audio"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "crossbeam-queue",
  "log",
@@ -1257,15 +1257,26 @@ dependencies = [
 
 [[package]]
 name = "tessera-audit"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "serde",
  "tessera-protocol",
 ]
 
 [[package]]
+name = "tessera-auth"
+version = "0.0.139"
+dependencies = [
+ "cc",
+ "libc",
+ "log",
+ "pkg-config",
+ "tessera-env",
+]
+
+[[package]]
 name = "tessera-authority"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "serde",
  "serde_json",
@@ -1276,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-avatar"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1289,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-bluetooth"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "serde",
@@ -1299,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-bluetooth-system"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1313,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-composite"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1329,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-config"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "serde",
@@ -1344,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-control"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "rustix",
  "serde",
@@ -1364,14 +1375,14 @@ dependencies = [
 
 [[package]]
 name = "tessera-dbus"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "tessera-design"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "optics-build",
  "optics-ui",
@@ -1381,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-desktop"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "serde",
  "serde_json",
@@ -1391,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-env"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1399,11 +1410,11 @@ dependencies = [
 
 [[package]]
 name = "tessera-i18n"
-version = "0.0.138"
+version = "0.0.139"
 
 [[package]]
 name = "tessera-idle"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1419,14 +1430,14 @@ dependencies = [
 
 [[package]]
 name = "tessera-image"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "pkg-config",
 ]
 
 [[package]]
 name = "tessera-ipc"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "serde",
@@ -1442,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-launch-services"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1453,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-lock"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1476,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-material"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "cc",
  "optics-build",
@@ -1486,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-mcp"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "serde",
  "serde_json",
@@ -1500,8 +1511,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tessera-mpris"
+version = "0.0.139"
+dependencies = [
+ "tessera-dbus",
+]
+
+[[package]]
 name = "tessera-network"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "serde",
@@ -1512,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-network-system"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1525,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-nora"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "log",
  "serde",
@@ -1538,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-platform"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "ash",
  "drm",
@@ -1559,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-primitives"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "proptest",
  "serde",
@@ -1567,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-protocol"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "proptest",
  "serde",
@@ -1582,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-settings"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1615,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "log",
  "optics-build",
@@ -1631,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-a11y"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "tessera-dbus",
  "tessera-primitives",
@@ -1639,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-catalog"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "flate2",
  "log",
@@ -1654,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-client"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1690,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-compositor"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "optics-build",
  "optics-gfx",
@@ -1709,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-dial"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "base64",
  "flate2",
@@ -1725,16 +1743,18 @@ dependencies = [
  "tessera-design",
  "tessera-desktop",
  "tessera-launch-services",
+ "tessera-mpris",
  "tessera-primitives",
  "tessera-shell",
  "tessera-shell-echo",
  "tessera-shell-preview",
+ "tessera-test-support",
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "tessera-shell-dock"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "optics-build",
  "optics-ui",
@@ -1747,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-echo"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "optics-build",
  "optics-ui",
@@ -1760,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-pivot"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "optics-build",
  "optics-gfx",
@@ -1776,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-preview"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "flate2",
  "optics-build",
@@ -1793,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-shell-skylight"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "calendrical_calculations",
  "libc",
@@ -1810,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-telemetry"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "serde",
@@ -1818,14 +1838,14 @@ dependencies = [
 
 [[package]]
 name = "tessera-test-support"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "tessera-tests"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "drm",
  "libc",
@@ -1865,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-theme"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "palette",
  "serde",
@@ -1874,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-wallpaper"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1885,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "tessera-wayland"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "libc",
  "log",
@@ -1907,14 +1927,14 @@ dependencies = [
 
 [[package]]
 name = "tessera-wayland-protocols"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "tessera-wl-client"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "ash",
  "libc",
@@ -2211,7 +2231,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.0.138"
+version = "0.0.139"
 dependencies = [
  "proc-macro2",
  "serde",

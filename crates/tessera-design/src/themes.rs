@@ -3,19 +3,34 @@
 use optics_ui::{Color, Shadow, Theme};
 
 use crate::Design;
+use crate::mosaic::CORE;
 
 pub use tessera_theme::PRESETS;
+
+/// Keep geometry and text metrics identical across Optics hosts. A zero border
+/// and focus width make the toolkit lift the input fill on keyboard focus.
+fn controls(base: Theme, edge_width: f32) -> Theme {
+    base.with_font_size(CORE.typography.body)
+        .with_font_size_sm(CORE.typography.aux)
+        .with_font_size_lg(CORE.typography.title)
+        .with_icon_size(CORE.size.icon)
+        .with_gap(CORE.space.base)
+        .with_corner_radius(CORE.radius.control)
+        .with_slider_track_thickness(CORE.size.track)
+        .with_border_width(edge_width)
+        .with_focus_ring_width(2.0 * edge_width)
+}
 
 /// Apply the shared compact menu appearance to an existing optics-ui theme.
 #[must_use]
 pub fn menu(base: Theme, design: &Design) -> Theme {
-    base.with_bg(design.colors.popover_surface)
+    controls(base, design.surfaces.menu.border_width)
+        .with_bg(design.colors.popover_surface)
         .with_fg(design.colors.menu_text)
         .with_border(design.colors.menu_border)
         .with_hover(design.interaction.row.hover)
         .with_active(design.interaction.current)
         .with_corner_radius(design.radii.menu_item)
-        .with_border_width(0.0)
 }
 
 /// Derive the subdued menu-heading theme without changing other menu tokens.
@@ -55,7 +70,6 @@ pub fn application(design: &Design) -> Theme {
         .with_success(design.colors.validation)
         .with_overlay_shadow(overlay_shadow)
         .with_corner_radius(design.radii.control)
-        .with_border_width(design.strokes.hairline)
         .with_slider_track_color(design.colors.slider_track)
         .with_slider_fill_color(design.colors.slider_fill)
         .with_slider_knob_color(design.colors.slider_knob)
@@ -73,7 +87,7 @@ pub fn application(design: &Design) -> Theme {
 /// desktop scheme changes so bare optics-ui widgets — vector icons and anything
 /// not explicitly styled — draw on the same tonal side as the design
 /// instead of the creation-time dark token set. It deliberately carries no
-/// background or border overrides: components supply their own
+/// background or border colors: components supply their own
 /// surface materials and only inherit the tonal defaults.
 #[must_use]
 pub fn application_base(design: &Design) -> Theme {
@@ -82,7 +96,8 @@ pub fn application_base(design: &Design) -> Theme {
     } else {
         Theme::dark()
     };
-    base.with_fg(design.colors.application_text)
+    controls(base, design.surfaces.tile.border_width)
+        .with_fg(design.colors.application_text)
         .with_accent(design.colors.application_accent)
         .with_surface(design.interaction.button.rest)
         .with_hover(design.interaction.button.hover)
@@ -97,14 +112,13 @@ pub fn hud(colors: &crate::DialColors) -> Theme {
     } else {
         Theme::dark()
     };
-    base.with_bg(colors.surface)
+    controls(base, colors.tile_border_width)
+        .with_bg(colors.surface)
         .with_fg(colors.text)
         .with_accent(colors.accent)
         .with_border(colors.border)
         .with_hover(colors.interaction.box_hover())
         .with_active(colors.interaction.row.press)
-        .with_corner_radius(8.0)
-        .with_border_width(0.0)
         .with_slider_track_color(colors.control_track)
         .with_slider_fill_color(colors.accent)
         .with_slider_knob_color(colors.control_knob)
@@ -128,6 +142,65 @@ pub fn hud_muted(theme: Theme, colors: &crate::DialColors) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mosaic_geometry_and_edge_policy_apply_to_all_hosts() {
+        use tessera_desktop::settings::Contrast;
+        let metrics = crate::SettingsMetrics::STANDARD;
+        assert_eq!(metrics.control_height, CORE.size.control);
+        assert_eq!(metrics.nav_row_height, CORE.size.row);
+        assert_eq!(metrics.nav_glyph_size, CORE.size.icon);
+        for design in [Design::dark(), Design::light()] {
+            for contrast in [Contrast::Normal, Contrast::High] {
+                let design = design.with_contrast(contrast);
+                let edge = design.surfaces.tile.border_width;
+                for theme in [
+                    application_base(&design),
+                    application(&design),
+                    menu(Theme::dark(), &design),
+                    hud(&design.dial_colors()),
+                    crate::SettingsColors::for_design(&design).theme(&design),
+                ] {
+                    assert_eq!(theme.font_size(), CORE.typography.body);
+                    assert_eq!(theme.font_size_sm(), CORE.typography.aux);
+                    assert_eq!(theme.font_size_lg(), CORE.typography.title);
+                    assert_eq!(theme.icon_size(), CORE.size.icon);
+                    assert_eq!(theme.gap(), CORE.space.base);
+                    assert_eq!(theme.corner_radius(), CORE.radius.control);
+                    assert_eq!(theme.slider_track_thickness(), CORE.size.track);
+                    assert_eq!(theme.border_width(), edge);
+                    assert_eq!(theme.focus_ring_width(), 2.0 * edge);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_palettes_match_the_vendored_mosaic_release() {
+        use crate::mosaic::{CLAY, DEFAULT, IRIS, Rgb};
+        let native = |Rgb(red, green, blue)| tessera_theme::Rgb { red, green, blue };
+        for (name, standard) in [("default", DEFAULT), ("iris", IRIS), ("clay", CLAY)] {
+            let theme = tessera_theme::builtin(name).expect("shipped theme");
+            for (p, expected) in [(theme.dark, standard.dark), (theme.light, standard.light)] {
+                assert_eq!(p.background, native(expected.background));
+                assert_eq!(p.surface, native(expected.surface));
+                assert_eq!(p.accent, native(expected.accent));
+                assert_eq!(p.foreground, native(expected.text));
+                assert_eq!(p.danger, native(expected.danger));
+                assert_eq!(p.success, native(expected.success));
+                assert_eq!(p.warning, native(expected.warning));
+            }
+        }
+        for (design, expected) in [
+            (Design::dark(), DEFAULT.dark),
+            (Design::light(), DEFAULT.light),
+        ] {
+            let settings = crate::SettingsColors::for_design(&design);
+            assert_eq!(settings.canvas.0, expected.background.argb());
+            assert_eq!(settings.card.0, expected.surface.argb());
+            assert_eq!(design.colors.application_accent.0, expected.accent.argb());
+        }
+    }
 
     #[test]
     fn menu_theme_uses_semantic_tokens() {

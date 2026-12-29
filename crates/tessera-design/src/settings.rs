@@ -14,6 +14,7 @@
 use optics_ui::{Color, Shadow, Theme};
 
 use crate::Design;
+use crate::mosaic::CORE;
 
 /// Spacing, geometry, and layout constants of the Settings window, in
 /// logical px at 1× text scale. Geometry that holds text grows with the
@@ -64,15 +65,15 @@ pub struct SettingsMetrics {
 
 impl SettingsMetrics {
     pub const STANDARD: SettingsMetrics = SettingsMetrics {
-        space_xs: 4.0,
-        space_sm: 8.0,
-        space_md: 12.0,
-        space_lg: 16.0,
-        space_xl: 24.0,
-        space_xxl: 32.0,
-        card_radius: 14.0,
-        control_radius: 8.0,
-        control_height: 32.0,
+        space_xs: CORE.space.base * 0.5,
+        space_sm: CORE.space.base,
+        space_md: CORE.space.base * 1.5,
+        space_lg: CORE.space.base * 2.0,
+        space_xl: CORE.space.base * 3.0,
+        space_xxl: CORE.space.base * 4.0,
+        card_radius: CORE.radius.card,
+        control_radius: CORE.radius.control,
+        control_height: CORE.size.control,
         choice_width: 200.0,
         field_width: 240.0,
         row_min_height: 52.0,
@@ -85,8 +86,8 @@ impl SettingsMetrics {
         slider_value_width: 56.0,
         sidebar_width: 236.0,
         sidebar_pad: 12.0,
-        nav_row_height: 36.0,
-        nav_glyph_size: 18.0,
+        nav_row_height: CORE.size.row,
+        nav_glyph_size: CORE.size.icon,
         nav_label_gap: 10.0,
         compact_breakpoint: 640.0,
         page_max_width: 744.0,
@@ -153,7 +154,7 @@ impl SettingsColors {
     /// Shadow under a floating surface (menus, the apply bar).
     #[must_use]
     pub fn float_shadow(&self) -> Shadow {
-        Shadow::new(0.0, 8.0, 24.0, 0.0, self.shadow)
+        Shadow::new(0.0, CORE.space.base, CORE.shadow.blur, 0.0, self.shadow)
     }
 
     /// The whole optics-ui theme of the Settings window.
@@ -168,8 +169,6 @@ impl SettingsColors {
             .with_bg(self.canvas)
             .with_fg(self.text)
             .with_accent(self.accent)
-            // Keep the toolkit stroke width for focus and validation.
-            // Only the resting ink becomes transparent.
             .with_border(self.border)
             .with_surface(self.card)
             .with_surface_sunken(self.sunken)

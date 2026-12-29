@@ -91,7 +91,7 @@ impl CompositorRuntime<'_> {
     pub(super) fn abandon_pending_secret_prompt(&mut self, reason: &str) {
         if let Some(pick) = self.prompts.pending_secret_prompt.take() {
             let _ = pick.reply.send(Err(reason.to_owned()));
+            self.shell.cancel_secret_prompt();
         }
-        self.shell.cancel_secret_prompt();
     }
 }

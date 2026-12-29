@@ -16,6 +16,7 @@ mod aperture;
 mod app_picker;
 mod capability_prompt;
 mod confirm_prompt;
+mod consent;
 mod controlled_window_guard;
 mod hot_zones;
 mod ink;
@@ -35,7 +36,7 @@ pub use ink::{Ink, InkAction, InkMode, InkStroke, InkText, InkTool};
 pub use preview::{PreviewCard, ReelPresentation};
 pub use privacy_indicator::PrivacyIndicator;
 pub use reel::Reel;
-pub use secret_prompt::SecretPrompt;
+pub use secret_prompt::{AuthEvent, AuthPromptParams, AuthUpdate, SecretPrompt};
 pub use types::{
     AgentActivity, AgentInputKind, AppPickParams, CapabilityFamily, CapabilityGroup,
     CapabilityPickParams, CapabilityPickResult, ConfirmAnswer, ConfirmPickParams, ConfirmPickStyle,

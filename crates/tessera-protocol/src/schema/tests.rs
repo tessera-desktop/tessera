@@ -2652,6 +2652,131 @@ fn paired_handoff_requires_the_preview_even_over_native_ipc() {
     }
 }
 
+fn workspace_transfer(window: u64, target: u64, members: &[u64]) -> InteractionDomainMutation {
+    InteractionDomainMutation::TransferWindow {
+        window: WindowId(window),
+        target: InteractionDomainId(target),
+        retain_source_as_observer: true,
+        expected_members: Some(members.iter().copied().map(WindowId).collect()),
+    }
+}
+
+fn workspace_handoff(mutations: Vec<InteractionDomainMutation>) -> InteractionDomainAction {
+    InteractionDomainAction::TransferWorkspace {
+        workspace: WorkspaceId(0),
+        expected_revision: 12,
+        mutations,
+    }
+}
+
+#[test]
+fn workspace_handoff_requires_v53_and_distinct_reviewed_groups() {
+    let first = workspace_transfer(7, 2, &[7, 9]);
+    let second = workspace_transfer(11, 2, &[11]);
+    let action = workspace_handoff(vec![first.clone(), second.clone()]);
+    let mut wire = serde_json::to_value(&action).unwrap();
+    assert_eq!(
+        serde_json::from_value::<InteractionDomainAction>(wire.clone()).unwrap(),
+        action
+    );
+    wire["mutations"][0]["expected_members"] = serde_json::json!([7, 7, 9]);
+    assert!(serde_json::from_value::<InteractionDomainAction>(wire).is_err());
+    assert!(action.validate_agent_transfer(PROTOCOL_VERSION).is_ok());
+    assert!(
+        action
+            .validate_agent_transfer(WORKSPACE_HANDOFF_VERSION - 1)
+            .is_err()
+    );
+    let mut hidden = second.clone();
+    if let InteractionDomainMutation::TransferWindow {
+        retain_source_as_observer,
+        ..
+    } = &mut hidden
+    {
+        *retain_source_as_observer = false;
+    }
+    let mut missing = second;
+    if let InteractionDomainMutation::TransferWindow {
+        expected_members, ..
+    } = &mut missing
+    {
+        *expected_members = None;
+    }
+    for mutations in [
+        vec![],
+        vec![missing],
+        vec![hidden],
+        vec![workspace_transfer(7, 1, &[7])],
+        vec![workspace_transfer(7, 2, &[])],
+        vec![workspace_transfer(7, 2, &[9])],
+        vec![workspace_transfer(7, 2, &(1..=257).collect::<Vec<_>>())],
+        vec![first.clone(), workspace_transfer(11, 3, &[11])],
+        vec![first.clone(), workspace_transfer(11, 2, &[9, 11])],
+        vec![
+            first,
+            InteractionDomainMutation::SetState {
+                interaction_domain: InteractionDomainId(2),
+                state: tessera_authority::interaction_domain::InteractionDomainState::Paused,
+            },
+        ],
+        (1..=65)
+            .map(|id| workspace_transfer(id, 2, &[id]))
+            .collect(),
+    ] {
+        let invalid = workspace_handoff(mutations);
+        assert!(invalid.validate().is_err(), "{invalid:?}");
+        assert!(invalid.validate_agent_transfer(PROTOCOL_VERSION).is_err());
+    }
+}
+
+#[test]
+fn workspace_handoff_scopes_cover_observations_and_all_affected_resources() {
+    use ActorCapability::{
+        ObserveInteractionDomains, ObserveWorkspaces, TransactInteractionDomain,
+    };
+    let action = workspace_handoff(vec![workspace_transfer(7, 2, &[7, 9])]);
+    for ask in [false, true] {
+        let mut scope = Scope {
+            ops: Some(vec![ObserveInteractionDomains, ObserveWorkspaces]),
+            windows: Some(vec![WindowId(7), WindowId(9)]),
+            interaction_domains: Some(vec![InteractionDomainId(2)]),
+            workspaces: Some(vec![WorkspaceId(0)]),
+            ..Scope::default()
+        };
+        let decide = |scope: &Scope| scope.decide_interaction_domain_action(&action);
+        assert_eq!(decide(&scope), AuthorizationDecision::Deny);
+        let expected = if ask {
+            scope.ask_ops = Some(vec![TransactInteractionDomain]);
+            AuthorizationDecision::Ask(TransactInteractionDomain)
+        } else {
+            scope.ops.as_mut().unwrap().push(TransactInteractionDomain);
+            AuthorizationDecision::Permit
+        };
+        assert_eq!(decide(&scope), expected);
+        for capability in [ObserveInteractionDomains, ObserveWorkspaces] {
+            let mut narrow = scope.clone();
+            narrow.ops.as_mut().unwrap().retain(|op| *op != capability);
+            assert_eq!(decide(&narrow), AuthorizationDecision::Deny);
+        }
+        for narrow in [
+            Scope {
+                workspaces: Some(vec![WorkspaceId(1)]),
+                ..scope.clone()
+            },
+            Scope {
+                windows: Some(vec![WindowId(7)]),
+                ..scope.clone()
+            },
+            Scope {
+                interaction_domains: Some(vec![]),
+                ..scope.clone()
+            },
+        ] {
+            assert_eq!(decide(&narrow), AuthorizationDecision::Deny);
+        }
+    }
+}
+
 #[test]
 fn flight_recorder_messages_roundtrip() {
     const { assert!(PROTOCOL_VERSION >= 47) };

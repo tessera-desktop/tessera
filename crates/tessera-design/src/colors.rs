@@ -88,8 +88,7 @@ pub struct ProductColors {
     /// Body of a floating chrome panel (dialogs, Reel, the pivot,
     /// live previews, Dial, notifications).
     pub panel_surface: Color,
-    /// Hairline boundary of a floating chrome panel (used by translucent and
-    /// frosted materials that lack an optical shader rim).
+    /// Semantic ring ink for identity marks and high-contrast edges.
     pub panel_border: Color,
     /// High-contrast boundary drawn around floating chrome when
     /// [`Contrast::High`] is active.
@@ -389,21 +388,9 @@ impl SettingsColors {
         let surface = opaque(s.surface);
         let control = opaque(s.control);
         let edge = opaque(s.border);
-        // Extend the built-in neutral ramp by one step to separate the
-        // canvas and groups. Preserve explicit theme planes.
-        let base = if light {
-            Design::light()
-        } else {
-            Design::dark()
-        };
-        let (canvas, card) =
-            if s.background != base.semantic.background || s.surface != base.semantic.surface {
-                (c.application_surface, surface)
-            } else if light {
-                (c.application_surface, opaque(s.recessed))
-            } else {
-                (opaque(s.recessed), surface)
-            };
+        // Preserve the theme's explicit planes, including the graphite canvas.
+        let canvas = c.application_surface;
+        let card = surface;
         Self {
             light,
             high_contrast: high,

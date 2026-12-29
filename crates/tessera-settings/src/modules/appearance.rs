@@ -619,11 +619,11 @@ mod tests {
         snapshot.preferences.theme = Some("custom".into());
         snapshot.color_theme = Some(Default::default());
         module.update_settings(&snapshot);
-        module.draft.theme = Some("forest".into());
+        module.draft.theme = Some("iris".into());
         module.touched = true;
         module.refresh_preview();
         module.apply(&mut ModuleEvents::default());
-        assert_eq!(module.authoritative.theme.as_deref(), Some("forest"));
+        assert_eq!(module.authoritative.theme.as_deref(), Some("iris"));
         module.draft.color_scheme = ColorScheme::Light;
         module.touched = true;
         module.refresh_preview();
@@ -643,12 +643,12 @@ mod tests {
             module.candidate().unwrap().accent_color,
             snapshot.preferences.accent_color
         );
-        module.select_theme(Some("forest".into()));
+        module.select_theme(Some("iris".into()));
         module.refresh_preview();
         assert_eq!(
             module.preview_design().unwrap().colors.application_accent,
             tessera_design::Design::for_preferences(&DesktopPreferences {
-                theme: Some("forest".into()),
+                theme: Some("iris".into()),
                 color_scheme: ColorScheme::Light,
                 ..Default::default()
             })
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn applying_a_draft_keeps_newer_accessibility_preferences() {
         let mut module = AppearanceModule::new();
-        module.draft.theme = Some("forest".into());
+        module.draft.theme = Some("iris".into());
         module.touched = true;
         let mut external = SettingsSnapshot::default();
         external.preferences.accessibility.visual.high_contrast = true;
@@ -744,7 +744,7 @@ mod tests {
         let mut out = ModuleEvents::default();
         module.apply(&mut out);
         assert!(
-            matches!(&out.actions[..], [SettingsAction::SetDesktopPreferences {preferences}] if preferences.accessibility.visual.high_contrast && preferences.theme.as_deref()==Some("forest"))
+            matches!(&out.actions[..], [SettingsAction::SetDesktopPreferences {preferences}] if preferences.accessibility.visual.high_contrast && preferences.theme.as_deref()==Some("iris"))
         );
     }
 

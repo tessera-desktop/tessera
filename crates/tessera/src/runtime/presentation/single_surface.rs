@@ -71,25 +71,24 @@ impl CompositorRuntime<'_> {
         // Read before the surface/canvas borrows below (ADR-0273).
         let composited_cursor = self.uses_software_cursor();
         let acquire_start = std::time::Instant::now();
-        let acquire_result = self
-            .surface
-            .begin_frame_timeout_with_damage(acquire_timeout_ns, &current_damage);
-        self.active_frame_profile.stages.acquire_us =
-            self.active_frame_profile.stages.acquire_us.saturating_add(
-                tessera_composite::presentation::duration_to_us(acquire_start.elapsed()),
-            );
+        let mut frame = 'acquire: {
+            let error = {
+                let result = self
+                    .surface
+                    .begin_frame_timeout_with_damage(acquire_timeout_ns, &current_damage);
+                self.active_frame_profile.stages.acquire_us =
+                    self.active_frame_profile.stages.acquire_us.saturating_add(
+                        tessera_composite::presentation::duration_to_us(acquire_start.elapsed()),
+                    );
+                match result {
+                    Ok(frame) => break 'acquire frame,
+                    Err(error) => error,
+                }
+            };
+            return self.handle_single_surface_acquire_error(error, &mut frame_capture, &damage);
+        };
         let render_stage_start = std::time::Instant::now();
         let mut single_surface_shell_us: u32 = 0;
-        let mut frame = match acquire_result {
-            Ok(frame) => frame,
-            Err(error) => {
-                return self.handle_single_surface_acquire_error(
-                    error,
-                    &mut frame_capture,
-                    &damage,
-                );
-            }
-        };
         use gpu_timing::CpuStage;
         let mut cpu = gpu_timing::CpuRecording::start();
         let frame_slot = frame.index() as usize;
@@ -354,6 +353,7 @@ impl CompositorRuntime<'_> {
             journal: &self.journal,
             live: &self.live,
             pending_app_pick: &mut self.prompts.pending_app_pick,
+            auth: &mut self.auth,
             pending_secret_prompt: &mut self.prompts.pending_secret_prompt,
             desktop: &mut self.desktop,
             pending_confirm_pick: &mut self.prompts.pending_confirm_pick,

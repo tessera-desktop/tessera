@@ -520,13 +520,16 @@ mod tests {
         assert_eq!(material.bg, opaque.colors.popover_surface);
         assert_eq!(material.border, Color::TRANSPARENT);
         assert_eq!(material.border_width, 0.0);
-        assert_eq!(material.corner_radii, CornerRadii::uniform(12.0));
+        assert_eq!(
+            material.corner_radii,
+            CornerRadii::uniform(crate::mosaic::CORE.radius.card)
+        );
         assert_eq!(material.padding, Insets::ZERO);
 
         let frosted = opaque.with_material(tessera_desktop::settings::Material::Frosted);
         let frosted_popover = popover(&frosted);
-        assert_eq!(frosted_popover.border, frosted.colors.popover_border);
-        assert_eq!(frosted_popover.border_width, frosted.strokes.hairline);
+        assert_eq!(frosted_popover.border, Color::TRANSPARENT);
+        assert_eq!(frosted_popover.border_width, 0.0);
 
         let hc = opaque.with_contrast(tessera_desktop::settings::Contrast::High);
         let hc_popover = popover(&hc);
@@ -547,7 +550,10 @@ mod tests {
         );
         assert_eq!(material.border, Color::TRANSPARENT);
         assert_eq!(material.border_width, 0.0);
-        assert_eq!(material.corner_radii, CornerRadii::uniform(18.0));
+        assert_eq!(
+            material.corner_radii,
+            CornerRadii::uniform(crate::mosaic::CORE.radius.panel)
+        );
         assert_eq!(material.cross, Align::Center);
 
         let dock = surface(&dark, SurfaceRole::Dock);
@@ -558,10 +564,7 @@ mod tests {
         assert_eq!(surface(&glass, SurfaceRole::Dock).border_width, 0.0);
 
         let frosted = dark.with_material(tessera_desktop::settings::Material::Frosted);
-        assert_eq!(
-            surface(&frosted, SurfaceRole::Dock).border_width,
-            frosted.strokes.hairline
-        );
+        assert_eq!(surface(&frosted, SurfaceRole::Dock).border_width, 0.0);
     }
 
     fn body_at(x: f32) -> Rect {
@@ -780,7 +783,10 @@ mod tests {
         let design = Design::dark();
         let material = card(&design);
         assert_eq!(material.bg, design.colors.card_surface);
-        assert_eq!(material.corner_radii, CornerRadii::uniform(16.0));
+        assert_eq!(
+            material.corner_radii,
+            CornerRadii::uniform(crate::mosaic::CORE.radius.card)
+        );
         assert_eq!(material.width, 0.0);
         assert_eq!(material.min_height, 0.0);
     }

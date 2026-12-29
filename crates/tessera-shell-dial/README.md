@@ -65,7 +65,11 @@ reserved edges. Only the active sheet contributes a body to the frame.
   one mark per level and a named reading (ADR-0168). Display and keyboard brightness share a row unless the
   panel is narrow or the keyboard needs five steps. The microphone keeps
   its own mute (ADR-0216).
-- **Now playing** shows MPRIS metadata and transport controls. The worker
+- **Now playing** shows metadata, playback progress and transport controls.
+  Playback options expose player volume, repeat, shuffle, speed, fullscreen,
+  player focus, queue navigation and playlist activation where supported.
+  With multiple players, cycle through pinned players and automatic selection.
+  The [MPRIS worker](../../docs/adr/0363-mpris-controller.md)
   decodes local or embedded cover art, retaining one cover. The render
   pre-pass uploads changed artwork. The application catalog supplies the
   desktop icon when the cover is unavailable.
@@ -77,8 +81,10 @@ Detail pages replace the whole main page, including the account header,
 with their own navigation bar and content. Sound lists playback devices. Microphone
 lists capture devices and shows the live capture banner. Each row offers a
 picker only when its own inventory contains multiple devices. Only a constrained list reserves a
-scrollbar gutter. Wi-Fi starts discovery on entry. Bluetooth
-requests one scan on entry only when the provider reports a powered adapter.
+scrollbar gutter. Wi-Fi and Bluetooth stay quiet on entry when already connected
+and start discovery on entry only when powered and disconnected/idle (ADR-0364);
+manual refresh triggers discovery on demand, and leaving Bluetooth or toggling
+its scan button stops active discovery immediately.
 The power switch and device rows follow confirmed snapshots. An unavailable
 adapter has no power switch. See the
 [Bluetooth regression checks](../tessera/README.md#bluetooth-regression-checks)

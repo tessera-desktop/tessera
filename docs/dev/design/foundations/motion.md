@@ -22,6 +22,14 @@ Keep the current position and velocity in the owning component.
 | Attention | FADE / EMPHASIS / HINT / FEEDBACK | Reel, Vista, Hot Zones, tooltips |
 | Spatial navigation | spatial / REFLOW_SECONDS | Vista reveal and layout reflow |
 
+Pivot uses Mosaic's `CORE.motion.enter` (320 ms) as the nominal settling
+time of a full reveal from rest. The spring carries the panel about 5%
+past its final position, roughly half a logical pixel for the 10 px slide.
+Placement, hit testing and damage share the same geometry. Opacity rises
+to one and stays there during the rebound. Check settlement on the spring
+itself, since the panel is still moving when the fade finishes. Dismissal
+retargets the same spring with the shorter `DISMISS` response.
+
 Window presentation and the Settings minimize preview share
 [WindowTransition](../../../../crates/tessera-desktop/src/transition.rs).
 The window manager owns its durations and the renderer owns ghost lifetimes.

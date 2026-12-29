@@ -2,15 +2,14 @@
 //! Domain record, and owner-only capture files (ADR-0125).
 //!
 //! One directory holds every artifact for one agent instance and
-//! authenticated subject. Holding the lock file's `flock` for the process
-//! lifetime prevents two processes sharing an instance and subject from
+//! authenticated subject. Holding the lock file's `flock` while managing a domain
+//! prevents two processes sharing an instance and subject from
 //! driving the same Interaction Domain; a crash releases the lock and the
 //! recovery record lets the successor adopt the still-live Interaction
 //! Domain.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -120,8 +119,8 @@ pub(crate) struct RecoveryRecord {
 }
 
 pub(crate) struct StateStore {
-    /// Holding this descriptor holds the non-blocking advisory lock for the
-    /// process lifetime. It also prevents two processes sharing an instance
+    /// Holding this descriptor holds the non-blocking advisory lock while this
+    /// store is alive. It also prevents two processes sharing an instance
     /// and authenticated subject from driving the same Interaction Domain.
     _lock: File,
     state_path: PathBuf,
@@ -132,11 +131,7 @@ pub(crate) struct StateStore {
 
 impl StateStore {
     pub(crate) fn acquire(dir: &Path, scope: &str) -> Result<Self, SessionError> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        prepare_directory(dir)?;
         let key = scope_key(scope);
         let lock_path = dir.join(format!("{key}.lock"));
         let state_path = dir.join(format!("{key}.interaction_domain.json"));
@@ -152,19 +147,14 @@ impl StateStore {
             .create(true)
             .truncate(false)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(&lock_path)?;
-        lock.set_permissions(fs::Permissions::from_mode(0o600))?;
-        // SAFETY: flock only observes the valid, owned file descriptor and
-        // does not retain a pointer. The descriptor lives in StateStore.
-        let rc = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if rc != 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::WouldBlock
-                || error.raw_os_error() == Some(libc::EWOULDBLOCK)
-            {
+        match lock.try_lock() {
+            Ok(()) => lock.set_permissions(fs::Permissions::from_mode(0o600))?,
+            Err(fs::TryLockError::WouldBlock) => {
                 return Err(SessionError::AlreadyRunning(scope.to_string()));
             }
-            return Err(error.into());
+            Err(fs::TryLockError::Error(error)) => return Err(error.into()),
         }
         let store = Self {
             _lock: lock,
@@ -173,14 +163,17 @@ impl StateStore {
             capture_path,
             capture_temp_path,
         };
-        // An earlier bridge may have died before releasing the handoff.
-        // Clean its image only after acquiring the exclusive recovery lock.
+        // Older connectors used a scope-wide desktop image. The recovery
+        // lock ensures none of them is still using that legacy file.
         store.clear_desktop_capture()?;
         Ok(store)
     }
 
-    pub(crate) fn read(&self) -> Result<Option<RecoveryRecord>, SessionError> {
-        let bytes = match fs::read(&self.state_path) {
+    /// Atomic replacement makes the record safe to inspect without taking
+    /// the writer's lock. It is only a hint until checked against live IPC.
+    pub(crate) fn read(dir: &Path, scope: &str) -> Result<Option<RecoveryRecord>, SessionError> {
+        let path = dir.join(format!("{}.interaction_domain.json", scope_key(scope)));
+        let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -276,11 +269,8 @@ impl StateStore {
         Self::write_capture_at(&self.capture_path, &self.capture_temp_path, png)
     }
 
-    pub(crate) fn write_capture_named(
-        &self,
-        name: &str,
-        png: &[u8],
-    ) -> Result<PathBuf, SessionError> {
+    #[cfg(test)]
+    fn write_capture_named(&self, name: &str, png: &[u8]) -> Result<PathBuf, SessionError> {
         let (path, temp) = self.named_capture_paths(name);
         Self::write_capture_at(&path, &temp, png)
     }
@@ -303,6 +293,83 @@ impl StateStore {
             File::open(parent)?.sync_all()?;
         }
         Ok(path.to_path_buf())
+    }
+}
+
+fn prepare_directory(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+}
+
+/// Physical captures are connection-local, independent of domain recovery.
+/// Reserve a private directory only on first capture. Skip occupied slots
+/// and clean leftovers from a crashed bridge when reusing its slot.
+pub(crate) struct CaptureSlot {
+    directory: PathBuf,
+    _reservation: File,
+}
+
+impl CaptureSlot {
+    pub(crate) fn reserve(dir: &Path, scope: &str) -> Result<Self, SessionError> {
+        prepare_directory(dir)?;
+        let key = scope_key(scope);
+        let mut slot = 0_u64;
+        loop {
+            let directory = dir.join(format!("{key}.captures-{slot}"));
+            match fs::DirBuilder::new().mode(0o700).create(&directory) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(error.into());
+                }
+                _ => {}
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(&directory)?;
+            match file.try_lock() {
+                Ok(()) => {
+                    file.set_permissions(fs::Permissions::from_mode(0o700))?;
+                    let captures = Self {
+                        directory,
+                        _reservation: file,
+                    };
+                    captures.clear()?;
+                    return Ok(captures);
+                }
+                Err(fs::TryLockError::WouldBlock) => slot += 1,
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+    }
+
+    pub(crate) fn write(&self, kind: &str, png: &[u8]) -> Result<PathBuf, SessionError> {
+        StateStore::write_capture_at(
+            &self.directory.join(format!("{kind}-capture.png")),
+            &self.directory.join(format!("{kind}-capture.png.tmp")),
+            png,
+        )
+    }
+
+    pub(crate) fn clear_desktop(&self) -> Result<(), SessionError> {
+        remove_if_exists(&self.directory.join("desktop-capture.png"))?;
+        remove_if_exists(&self.directory.join("desktop-capture.png.tmp"))?;
+        Ok(())
+    }
+
+    pub(crate) fn clear(&self) -> Result<(), SessionError> {
+        self.clear_desktop()?;
+        remove_if_exists(&self.directory.join("window-capture.png"))?;
+        remove_if_exists(&self.directory.join("window-capture.png.tmp"))?;
+        Ok(())
+    }
+}
+
+impl Drop for CaptureSlot {
+    fn drop(&mut self) {
+        let _ = self.clear();
     }
 }
 

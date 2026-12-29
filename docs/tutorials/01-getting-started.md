@@ -12,6 +12,8 @@ The nested launcher needs the following tools and development files.
 - Rust 1.89 or later, Git, Python 3.11+ and `readelf`
 - Meson, Ninja, `pkg-config`, a C23 compiler, libclang, `slangc` (Slang
   2026.17+), and `spirv-val` from SPIRV-Tools
+- `polkit-agent-1`, `gio-unix-2.0` and `libsystemd` development files to build
+  `tessera-auth`. The nested session never starts this agent.
 - Vulkan, Wayland, xkbcommon, libinput, libseat, PipeWire 0.3.50+ (`libpipewire-0.3-dev`),
   `libpng16`, `libturbojpeg`, `libwebp`, `librsvg-2.0` (>= 2.48), and `cairo` development files
 

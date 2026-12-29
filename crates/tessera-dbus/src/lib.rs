@@ -106,6 +106,7 @@ struct SignalFilter {
     interface: Option<String>,
     member: Option<String>,
     path: Option<String>,
+    arg0: Option<String>,
 }
 
 impl SignalFilter {
@@ -113,6 +114,7 @@ impl SignalFilter {
         let mut interface = None;
         let mut member = None;
         let mut path = None;
+        let mut arg0 = None;
         for part in rule.split(',') {
             let part = part.trim();
             if let Some(v) = part.strip_prefix("interface=") {
@@ -121,12 +123,15 @@ impl SignalFilter {
                 member = Some(v.trim_matches('\'').to_string());
             } else if let Some(v) = part.strip_prefix("path=") {
                 path = Some(v.trim_matches('\'').to_string());
+            } else if let Some(v) = part.strip_prefix("arg0=") {
+                arg0 = Some(v.trim_matches('\'').to_string());
             }
         }
         Self {
             interface,
             member,
             path,
+            arg0,
         }
     }
 
@@ -149,14 +154,25 @@ impl SignalFilter {
         {
             return false;
         }
+        if let Some(ref expected) = self.arg0
+            && msg.body.first().and_then(Value::as_str) != Some(expected.as_str())
+        {
+            return false;
+        }
         true
     }
 }
 
 struct SignalSubscription {
     id: u64,
-    filter: SignalFilter,
+    filters: Vec<SignalFilter>,
     tx: mpsc::Sender<Message>,
+}
+
+impl SignalSubscription {
+    fn matches(&self, msg: &Message) -> bool {
+        self.filters.iter().any(|filter| filter.matches(msg))
+    }
 }
 
 struct Shared {
@@ -208,6 +224,7 @@ impl Drop for ConnectionGuard {
 /// Thread-safe synchronous D-Bus connection.
 #[derive(Clone)]
 pub struct Connection {
+    reply_timeout: Option<std::time::Duration>,
     guard: Arc<ConnectionGuard>,
 }
 
@@ -233,7 +250,7 @@ fn reader_loop(
             MessageType::Signal => {
                 let mut streams = lock_or_recover(&shared.streams);
                 streams.retain(|sub| {
-                    if sub.filter.matches(&msg) {
+                    if sub.matches(&msg) {
                         sub.tx.send(msg.clone()).is_ok()
                     } else {
                         true
@@ -261,7 +278,10 @@ fn dispatch_loop(
             .path
             .as_ref()
             .and_then(|p| lock_or_recover(&shared.objects).get(p.as_str()).cloned());
-        let conn = Connection { guard };
+        let conn = Connection {
+            guard,
+            reply_timeout: None,
+        };
         if let Some(handler) = handler {
             let reply_serial = msg.serial;
             let dest = msg.sender.clone();
@@ -359,11 +379,28 @@ impl Connection {
             .name("tessera-dbus-reader".into())
             .spawn(move || reader_loop(reader, reader_shared, method_call_tx))?;
 
-        Ok(Self { guard })
+        Ok(Self {
+            guard,
+            reply_timeout: None,
+        })
     }
 
     fn shared(&self) -> &Arc<Shared> {
         &self.guard.shared
+    }
+
+    /// Actively close the underlying D-Bus transport, waking any blocked
+    /// [`MessageStream::next`] and pending calls even while clones exist
+    /// (ADR-0364).
+    pub fn close(&self) {
+        self.shared().mark_disconnected();
+        lock_or_recover(&self.shared().writer).shutdown();
+    }
+
+    /// Bound method reply waits on this handle and its future clones only.
+    pub fn with_reply_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.reply_timeout = Some(timeout);
+        self
     }
 
     pub fn unique_name(&self) -> Option<String> {
@@ -446,7 +483,17 @@ impl Connection {
             return Err(err);
         }
 
-        let incoming = rx.recv().map_err(|_| Error::Disconnected)??;
+        let incoming = if let Some(timeout) = self.reply_timeout {
+            rx.recv_timeout(timeout).map_err(|err| {
+                lock_or_recover(&shared.pending_calls).remove(&serial);
+                match err {
+                    mpsc::RecvTimeoutError::Disconnected => Error::Disconnected,
+                    mpsc::RecvTimeoutError::Timeout => Error::Io(io::ErrorKind::TimedOut.into()),
+                }
+            })??
+        } else {
+            rx.recv().map_err(|_| Error::Disconnected)??
+        };
         match incoming.msg_type {
             MessageType::MethodReturn => Ok(incoming),
             MessageType::Error => {
@@ -542,23 +589,35 @@ impl<'a> Proxy<'a> {
     }
 }
 
-/// Synchronous signal stream filtered by interface/member/path.
+/// Synchronous signal stream filtered by interface/member/path/arg0.
 pub struct MessageStream {
     conn: Connection,
     id: u64,
-    rule: String,
+    rules: Vec<String>,
     rx: Mutex<mpsc::Receiver<Message>>,
 }
 
 impl MessageStream {
-    /// Subscribe using a D-Bus match rule and return a stream.
+    /// Subscribe using a single D-Bus match rule and return a stream.
     ///
     /// The local subscription is registered before `AddMatch` returns so
     /// signals emitted immediately after `AddMatch` cannot be missed.
     pub fn for_match_rule(conn: &Connection, rule: &str) -> Result<Self> {
+        Self::for_match_rules(conn, &[rule])
+    }
+
+    /// Subscribe using one or more D-Bus match rules delivered on a single
+    /// stream (ADR-0364).
+    ///
+    /// All local filters are registered before `AddMatch` runs, and any
+    /// partial registration is rolled back if a later `AddMatch` fails.
+    pub fn for_match_rules(conn: &Connection, rules: &[&str]) -> Result<Self> {
         let shared = conn.shared();
         let id = shared.next_stream_id.fetch_add(1, Ordering::Relaxed);
-        let filter = SignalFilter::from_match_rule(rule);
+        let filters = rules
+            .iter()
+            .map(|rule| SignalFilter::from_match_rule(rule))
+            .collect();
         let (tx, rx) = mpsc::channel();
 
         {
@@ -566,26 +625,44 @@ impl MessageStream {
             if shared.disconnected.load(Ordering::Acquire) {
                 return Err(Error::Disconnected);
             }
-            streams.push(SignalSubscription { id, filter, tx });
+            streams.push(SignalSubscription { id, filters, tx });
         }
 
-        if let Err(err) = conn.call_method(
-            Some("org.freedesktop.DBus"),
-            "/org/freedesktop/DBus",
-            Some("org.freedesktop.DBus"),
-            "AddMatch",
-            &(rule,),
-        ) {
-            lock_or_recover(&shared.streams).retain(|sub| sub.id != id);
-            return Err(err);
+        let mut added: Vec<String> = Vec::with_capacity(rules.len());
+        for &rule in rules {
+            if let Err(err) = conn.call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "AddMatch",
+                &(rule,),
+            ) {
+                lock_or_recover(&shared.streams).retain(|sub| sub.id != id);
+                if !shared.disconnected.load(Ordering::Acquire) {
+                    for installed in added {
+                        remove_match_no_reply(shared, &installed);
+                    }
+                }
+                return Err(err);
+            }
+            added.push(rule.to_string());
         }
 
         Ok(Self {
             conn: conn.clone(),
             id,
-            rule: rule.to_string(),
+            rules: added,
             rx: Mutex::new(rx),
         })
+    }
+
+    /// Drain a ready signal without blocking. An empty live stream returns Ok(None).
+    pub fn try_next(&self) -> Result<Option<Message>> {
+        match lock_or_recover(&self.rx).try_recv() {
+            Ok(message) => Ok(Some(message)),
+            Err(mpsc::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Disconnected),
+        }
     }
 
     /// Block until the next matching signal arrives (or connection closes).
@@ -594,22 +671,28 @@ impl MessageStream {
     }
 }
 
+fn remove_match_no_reply(shared: &Arc<Shared>, rule: &str) {
+    let serial = shared.alloc_serial();
+    if let Ok(mut msg) = Message::method_call(
+        serial,
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        Some("org.freedesktop.DBus"),
+        "RemoveMatch",
+        (rule,).to_args(),
+    ) {
+        msg.flags |= FLAG_NO_REPLY_EXPECTED;
+        let _ = shared.send_message(&msg);
+    }
+}
+
 impl Drop for MessageStream {
     fn drop(&mut self) {
         let shared = self.conn.shared();
         lock_or_recover(&shared.streams).retain(|sub| sub.id != self.id);
         if !shared.disconnected.load(Ordering::Acquire) {
-            let serial = shared.alloc_serial();
-            if let Ok(mut msg) = Message::method_call(
-                serial,
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                "RemoveMatch",
-                (self.rule.as_str(),).to_args(),
-            ) {
-                msg.flags |= FLAG_NO_REPLY_EXPECTED;
-                let _ = shared.send_message(&msg);
+            for rule in &self.rules {
+                remove_match_no_reply(shared, rule);
             }
         }
     }
@@ -652,6 +735,37 @@ mod tests {
         let conn = Connection::from_authenticated_stream(client).expect("connection");
         let (srv_reader, srv_writer) = Transport::new(server).split().expect("split");
         (conn, srv_reader, srv_writer)
+    }
+
+    #[test]
+    fn reply_timeout_retires_only_the_timed_out_call() {
+        let (conn, mut reader, mut writer) = pair();
+        let short = conn.clone().with_reply_timeout(Duration::from_millis(10));
+        let err = short
+            .call_method(None, "/demo", None, "Slow", &())
+            .unwrap_err();
+        assert!(matches!(err, Error::Io(e) if e.kind()==io::ErrorKind::TimedOut));
+        assert!(lock_or_recover(&conn.shared().pending_calls).is_empty());
+        let server = thread::spawn(move || {
+            let late = reader.read_message().unwrap();
+            let next = reader.read_message().unwrap();
+            for (serial, request) in [(1, late), (2, next)] {
+                writer
+                    .send_message(&Message::method_return(
+                        serial,
+                        request.serial,
+                        None,
+                        vec![],
+                    ))
+                    .unwrap();
+            }
+        });
+        let reply = conn
+            .with_reply_timeout(Duration::from_secs(1))
+            .call_method(None, "/demo", None, "Next", &())
+            .unwrap();
+        assert_eq!(reply.serial, 2);
+        server.join().unwrap();
     }
 
     #[test]
@@ -846,6 +960,73 @@ mod tests {
             .call_method(Some("org.example"), "/", Some("org.example"), "Hang", &())
             .expect_err("must fail on disconnect");
         assert!(matches!(err, Error::Disconnected));
+        assert!(sig_thread.join().expect("sig").is_none());
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn match_rules_filter_arg0_and_close_wakes_blocked_stream() {
+        let (conn, mut srv_reader, mut srv_writer) = pair();
+
+        let server = thread::spawn(move || {
+            for serial in 1..=2 {
+                let add_match = srv_reader.read_message().expect("AddMatch");
+                assert_eq!(add_match.member.as_deref(), Some("AddMatch"));
+                srv_writer
+                    .send_message(&Message::method_return(
+                        serial,
+                        add_match.serial,
+                        None,
+                        vec![],
+                    ))
+                    .expect("reply AddMatch");
+            }
+            // Non-matching arg0 must be ignored locally.
+            let ignored = Message::signal(
+                10,
+                None,
+                "/org/bluez/hci0/dev_1",
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                vec![Value::String("org.bluez.MediaPlayer1".into())],
+            )
+            .expect("ignored signal");
+            srv_writer.send_message(&ignored).expect("send ignored");
+
+            // Matching arg0 must be delivered.
+            let matched = Message::signal(
+                11,
+                None,
+                "/org/bluez/hci0/dev_1",
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                vec![Value::String("org.bluez.Device1".into())],
+            )
+            .expect("matched signal");
+            srv_writer.send_message(&matched).expect("send matched");
+
+            // Keep socket open until the client explicitly closes it.
+            while srv_reader.read_message().is_ok() {}
+        });
+
+        let stream = MessageStream::for_match_rules(
+            &conn,
+            &[
+                "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'",
+                "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
+            ],
+        )
+        .expect("for_match_rules");
+
+        let msg = stream.next().expect("matched signal");
+        assert_eq!(
+            msg.body.first().and_then(Value::as_str),
+            Some("org.bluez.Device1")
+        );
+
+        let sig_thread = thread::spawn(move || stream.next());
+        thread::sleep(Duration::from_millis(20));
+        conn.close();
         assert!(sig_thread.join().expect("sig").is_none());
         server.join().expect("server");
     }

@@ -15,6 +15,7 @@ Run every command below from the Tessera repository root.
 | Rust 1.89 or newer | The workspace uses edition 2024; `rust-toolchain.toml` pins the exact compiler, so `rustup` selects it for you |
 | Meson, Ninja, `pkg-config`, a C23 compiler (Clang 19+ recommended, or GCC 15+), libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
 | PipeWire 0.3.50+ development headers (libpipewire-0.3-dev) | Native system sound playback |
+| `polkit-agent-1`, `gio-unix-2.0`, and `libsystemd` development files (`libpolkit-agent-1-dev`, `libglib2.0-dev`, `libsystemd-dev` on Debian and Ubuntu) | Build the session authentication agent |
 | Wayland client and cursor libraries, xkbcommon, libinput, libseat | Nested-host and input integration |
 | XKB keyboard layouts and X11 locale Compose tables | Dead keys and Compose sequences in the Wayland shell and settings client |
 | `libpng16`, `libturbojpeg`, `libwebp`, `librsvg-2.0` (>= 2.48), `cairo` development files | Screenshot encoding, wallpaper, theme assets, and cursors |
@@ -65,9 +66,9 @@ sudo ldconfig
 pkg-config --modversion optics-gfx optics-ui optics-text
 ```
 
-Each module must report `0.0.131`. Rebuild native libraries and Rust
-bindings together after an upgrade. The UI descriptor layout changed
-in this release. Run `python3 -B scripts/dev.py verify-graph` in the
+Each module must report `0.0.136`. Rebuild native libraries and Rust
+bindings together after an upgrade. Native headers and layouts can
+change across pre-1.0 releases. Run `python3 -B scripts/dev.py verify-graph` in the
 canonical checkout to verify that the five Rust bindings resolve to the
 commit pinned in `Cargo.toml`. The window pacing probe also needs
 `optics-window` and `optics-app` from that release.
@@ -80,14 +81,16 @@ directory of its own executable:
 
 ```bash
 cargo build --locked --profile release-fast \
-  -p tessera -p tessera-shell-client -p tessera-idle -p tessera-lock \
+  -p tessera -p tessera-shell-client -p tessera-auth -p tessera-idle -p tessera-lock \
   -p tessera-network-system -p tessera-bluetooth-system -p tessera-settings -p tessera-mcp -p tessera-nora
 ```
 
+`tessera-auth` handles Polkit authentication in physical sessions. Nested
+and headless sessions leave the host's authentication agent alone.
 `tessera-shell-client` provides `tessera-shell` (the supervised desktop shell),
 `tessera-network-system` provides `tessera-networkd`, and
-`tessera-bluetooth-system` provides `tessera-bluetoothd`. When a
-service is missing, the matching Dial page reports it as unavailable
+`tessera-bluetooth-system` provides `tessera-bluetoothd`. When either network
+or Bluetooth service is missing, the matching Dial page reports it as unavailable
 instead of showing stale state. `tessera-settings` is the standalone Settings
 application; the compositor admits a sibling `tessera-settings` in its own
 directory after ownership and mode verification, while a binary from a different
@@ -106,6 +109,7 @@ never replaces a `release-fast` sibling in `target/release-fast`.
 |--------|---------|-------------------------|
 | `tessera` | `tessera` | `cargo build --locked --profile release-fast -p tessera` |
 | `tessera-shell` | `tessera-shell-client` | `cargo build --locked --profile release-fast -p tessera-shell-client` |
+| `tessera-auth` | `tessera-auth` | `cargo build --locked --profile release-fast -p tessera-auth` |
 | `tessera-idle` | `tessera-idle` | `cargo build --locked --profile release-fast -p tessera-idle` |
 | `tessera-lock` | `tessera-lock` | `cargo build --locked --profile release-fast -p tessera-lock` |
 | `tessera-networkd` | `tessera-network-system` | `cargo build --locked --profile release-fast -p tessera-network-system` |
@@ -190,7 +194,7 @@ Release builds (`cargo build --locked --release`) link the Optics
 archives statically by default (pass `OPTICS_DYNAMIC=1` when packaging against
 shared system Optics libraries) and ship stripped binaries.
 
-Upgrade or roll back the compositor, shell and Settings together while the
+Upgrade or roll back the compositor, shell, `tessera-auth` and Settings together while the
 desktop session is stopped. [IPC version 52](../reference/ipc.md) retires wireless display
 controls. Unified Entry requires version 51. Settings profile and power updates require version 50.
 Panel protocol version 5 preserves earlier request
@@ -225,6 +229,7 @@ and license without compiled binaries, run `make install-data DESTDIR="$pkgdir"`
 | Source | Destination | Component |
 |--------|-------------|-----------|
 | `target/release/tessera` | `/usr/bin/tessera` | core |
+| `target/release/tessera-auth` | `/usr/bin/tessera-auth` | core |
 | `target/release/tessera-idle` | `/usr/bin/tessera-idle` | core |
 | `target/release/tessera-lock` | `/usr/bin/tessera-lock` | core |
 | `target/release/tessera-settings` | `/usr/bin/tessera-settings` | core |
@@ -247,6 +252,12 @@ and license without compiled binaries, run `make install-data DESTDIR="$pkgdir"`
 
 Notes for packagers and system installs:
 
+- **Polkit authentication** requires a local logind session, the system
+  Polkit service and its standard authentication helper. Install
+  `tessera-auth` alongside `tessera` as an ordinary executable. The
+  compositor supplies the private connection at launch. No separate
+  autostart entry, user unit, file capabilities or setuid bit is needed.
+  Avoid starting a second Polkit agent in the same session.
 - **Scheduling, CPU weight, and memory-reclaim drop-ins**:
   `data/systemd/system/user@.service.d/50-tessera-compositor-limits.conf`
   raises `RLIMIT_RTPRIO` / `RLIMIT_NICE` / `RLIMIT_MEMLOCK` (bounded to `512M`
@@ -375,7 +386,8 @@ and exits with an error if `systemctl` is missing.
 | Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | Install the matching Optics release, or point `PKG_CONFIG_PATH` at its `.pc` files |
 | `error while loading shared libraries: liboptics_gfx*.so` | Run `sudo ldconfig` after installing Optics, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.131` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.136` validates every shader artifact |
+| A system operation requiring authentication fails without a prompt | Check that `tessera-auth` is installed beside `tessera` and that a physical logind session has registered an agent. Review the Tessera journal for registration errors. Operations permitted outright by system policy require no prompt. |
 | Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |
 | Black screen from a hardware session | Check the modifier intersection in the log, and on a hybrid-GPU machine select the other card with `TESSERA_DRM_DEVICE` |

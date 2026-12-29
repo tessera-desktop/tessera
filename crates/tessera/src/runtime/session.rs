@@ -49,8 +49,12 @@ pub(crate) fn detach_from_frame_pin(command: &mut std::process::Command) {
 /// loses close-on-exec, and only in the child process between `fork` and
 /// `exec`.
 pub(super) fn inherit_wayland_socket(command: &mut std::process::Command, fd: std::os::fd::RawFd) {
-    use std::os::unix::process::CommandExt;
     command.env("WAYLAND_SOCKET", fd.to_string());
+    inherit_socket(command, fd);
+}
+
+pub(super) fn inherit_socket(command: &mut std::process::Command, fd: std::os::fd::RawFd) {
+    use std::os::unix::process::CommandExt;
     // SAFETY: `pre_exec` runs between fork and exec; `fcntl` is
     // async-signal-safe and the closure allocates nothing.
     unsafe {

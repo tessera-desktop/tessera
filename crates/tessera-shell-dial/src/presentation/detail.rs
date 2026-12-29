@@ -128,7 +128,7 @@ pub(super) fn render_detail_header(
                 result.refresh_clicked = inline_action(
                     f,
                     scan.id,
-                    "Scan",
+                    scan.label,
                     LayoutOpts {
                         disabled: !scan.enabled,
                         ..button

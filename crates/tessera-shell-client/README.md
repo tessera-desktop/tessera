@@ -19,9 +19,11 @@ private `tessera_shell_v1` panel role.
   targets and backdrop shapes, all applied with the frame's commit.
 - Read compositor state and act through the IPC socket under the
   `tessera-shell` scope; lock and power transitions go over the panel role.
-- Own the Dock's persistent state (`$XDG_STATE_HOME/tessera/dock_state.json`),
-  seeded from `[dock]` in the configuration, and discover applications and
-  decode their icons for its own components.
+- Own the Dock's pins and standalone edge in
+  `$XDG_STATE_HOME/tessera/dock_state.json`, seeded from `[dock]`. An explicit
+  Dock hot zone owns the edge while configured. A completed drag requests an
+  revisioned settings change over the existing IPC link (ADR-0362).
+- Discover applications and decode their icons for shell components.
 
 ## Build-Time Chrome Selection
 

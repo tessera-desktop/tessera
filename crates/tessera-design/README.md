@@ -3,6 +3,24 @@
 `tessera-design` defines the product-specific visual language shared by tessera
 chrome components on top of optics-ui.
 
+## Mosaic release
+
+[The vendored Mosaic module](src/mosaic.rs) supplies shared geometry,
+type and color references. To update it, run the following from the chosen
+Mosaic checkout. Set `TESSERA` to this checkout's absolute path.
+
+```sh
+cargo run --offline --locked --example export -- "$TESSERA/crates/tessera-design/src/mosaic.rs"
+```
+
+Review the changed release alongside the [TOML presets](../tessera-theme/themes/).
+Copy the default palette's two variants, mapping `text` to `foreground`.
+Iris and Clay inherit the default status colors through the existing
+file schema. The `shipped_palettes_match_the_vendored_mosaic_release` test
+compares every declared input with the generated release. Building Tessera
+requires no Mosaic checkout. Theme resolution, user overrides and contrast
+adjustment remain local to Tessera.
+
 ## Responsibilities
 
 - Own cursor semantics, state feedback, focus and motion preferences in
@@ -25,10 +43,8 @@ chrome components on top of optics-ui.
   `canvas_panel`, `card`) plus the shared transparent and fixed-size container
   helpers.
 - Resolve the complete appearance triad `(ColorScheme, Material, Contrast)`
-  into `SurfaceStyles`: body fill/alpha, edge policy (borderless for solid
-  `Opaque` and `LiquidGlass` in normal contrast, subtle hairline rim for
-  `Translucent`/`Frosted`, explicit high-contrast hairline for
-  `Contrast::High`), corner radii, and scheme-tuned analytic elevation shadows.
+  into `SurfaceStyles`: body fill/alpha, edge policy (borderless across all
+  materials at normal contrast, explicit hairline at high contrast), corner radii, and scheme-tuned analytic elevation shadows.
 - Keep the default appearance consistent across independently packaged chrome
   components.
 

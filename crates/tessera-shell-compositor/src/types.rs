@@ -65,8 +65,8 @@ pub struct SecretPromptParams {
     pub reason: Option<String>,
 }
 
-/// The dialog style: a plain yes/no consent, or the four-option runtime-grant
-/// consent (ADR-0088).
+/// Binary consent, deliberate desktop handoff, or a duration selector
+/// with explicit grant/deny actions (ADR-0361).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConfirmPickStyle {
     #[default]

@@ -108,8 +108,7 @@ impl Dispatch<TesseraShellPanelV1, ()> for App {
                     Wire::Right => DockPosition::Right,
                     _ => return,
                 };
-                crate::chrome::summon_dock(&mut app.shell, edge);
-                app.dirty = true;
+                app.summon_dock(edge);
             }
             tessera_shell_panel_v1::Event::DismissModal => {
                 app.shell.dismiss_modal_overlays();

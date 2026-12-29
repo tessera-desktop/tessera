@@ -38,6 +38,17 @@ impl DesktopLease {
             .map(|_| self.generation)
     }
 
+    /// A group or workspace can leave the physical seat only when nobody
+    /// has reserved the desktop. A pause retains the reservation.
+    pub fn check_delegation(&self, now: Instant) -> Result<(), &'static str> {
+        if self.owner(now).is_some() {
+            return Err(
+                "physical desktop reserved; end desktop control before handing off windows",
+            );
+        }
+        Ok(())
+    }
+
     pub fn can_start(&self, actor: &ActorBinding, now: Instant) -> bool {
         actor.principal.is_some()
             && self
@@ -121,6 +132,21 @@ mod tests {
             connection_id: id,
             principal: Some(ActorPrincipal::new("paired").unwrap()),
         }
+    }
+
+    #[test]
+    fn delegation_waits_for_release_or_expiry_even_during_pause() {
+        let mut lease = DesktopLease::default();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(5);
+        assert!(lease.check_delegation(now).is_ok());
+        lease.start_confirmed(actor(1), deadline, now).unwrap();
+        assert!(lease.check_delegation(now).is_err());
+        lease.pause();
+        assert!(lease.check_delegation(now).is_err());
+        assert!(lease.check_delegation(deadline).is_ok());
+        lease.end();
+        assert!(lease.check_delegation(now).is_ok());
     }
 
     #[test]

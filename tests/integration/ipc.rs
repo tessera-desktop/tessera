@@ -485,6 +485,9 @@ impl Handler for TestHandler {
                         },
                 })
             }
+            InteractionDomainAction::TransferWorkspace { .. } => {
+                Err("IPC fixture has no transferable groups".into())
+            }
             InteractionDomainAction::Revoke {
                 interaction_domain,
                 fallback,

@@ -16,7 +16,9 @@ target/release/tessera-mcp check          # probe the compositor-granted scope
 TESSERA_MCP_MODE=desktop target/release/tessera-mcp smoke          # live, reversible Interaction Domain smoke test
 ```
 
-Choose the scope in the MCP client environment before pairing.
+Choose the scope in the MCP client environment before pairing. Use one
+stable instance ID per independent agent. Tool discovery and status
+inspection share a pairing without claiming the domain recovery lock.
 
 - `TESSERA_MCP_MODE=workspace` is the default and requires native IPC 43 or later. Use `apps_list`
   and `interaction_domain_launch_app` to run several sandboxed apps in a
@@ -24,6 +26,10 @@ Choose the scope in the MCP client environment before pairing.
   `window_opened` using the saved view cursor.
 - `TESSERA_MCP_MODE=window:42` limits handoff to the reviewed group of
   window 42. This profile omits app launch and desktop management.
+- `TESSERA_MCP_MODE=physical-workspace:0` hands off all reviewed groups
+  on physical workspace 0 with IPC 53 or later. Use
+  `interaction_domain_preview_workspace` before `interaction_domain_transfer_workspace`.
+  Physical window and workspace handoffs return on disconnect.
 - `TESSERA_MCP_MODE=desktop` adds desktop management. On native IPC 42,
   `desktop_control` requests a temporary handoff. Use `desktop_observe`,
   `desktop_capture` and `desktop_act` while active. Hardware input pauses

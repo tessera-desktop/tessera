@@ -47,6 +47,8 @@ iy = "iy"
 Inh = "Inh"
 # GPU shader level-of-detail parameter (`lod`).
 lod = "lod"
+# MPRIS 2.2 D-Bus Player.Seeked signal name.
+Seeked = "Seeked"
 
 [files]
 extend-exclude = [

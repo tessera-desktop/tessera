@@ -15,6 +15,7 @@ use crate::backend::{BackendKind, NetworkBackend, NetworkError, NetworkSnapshot}
 pub struct MockState {
     pub enabled: bool,
     pub state: WifiLinkState,
+    pub scanning: bool,
     pub active_ssid: Option<String>,
     pub networks: Vec<WifiNetwork>,
     pub last_connected_passphrase: Option<String>,
@@ -25,6 +26,7 @@ impl Default for MockState {
         Self {
             enabled: true,
             state: WifiLinkState::Disconnected,
+            scanning: false,
             active_ssid: None,
             networks: vec![
                 WifiNetwork {
@@ -100,6 +102,7 @@ impl MockNetworkBackend {
             },
             wifi_enabled: Some(state.enabled),
             wifi_state: state.state,
+            wifi_scanning: state.enabled && state.scanning,
             wifi_ssid: state.active_ssid.clone(),
             wifi_networks: state.networks.clone(),
             last_error: None,
@@ -129,12 +132,18 @@ impl NetworkBackend for MockNetworkBackend {
                 "the wireless radio is disabled".to_string(),
             ));
         }
-        state.state = if state.active_ssid.is_some() {
-            WifiLinkState::Connected
-        } else {
-            WifiLinkState::Disconnected
-        };
+        state.scanning = true;
         Ok(())
+    }
+
+    fn poll(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if state.scanning {
+            state.scanning = false;
+            true
+        } else {
+            false
+        }
     }
 
     fn connect(&self, ssid: &str, passphrase: Option<&str>) -> Result<(), NetworkError> {
@@ -229,6 +238,7 @@ impl NetworkBackend for MockNetworkBackend {
         state.enabled = enabled;
         if !enabled {
             state.state = WifiLinkState::Disabled;
+            state.scanning = false;
             state.active_ssid = None;
             for network in &mut state.networks {
                 network.is_connected = false;

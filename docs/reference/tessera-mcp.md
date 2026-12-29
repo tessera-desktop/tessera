@@ -68,7 +68,7 @@ toast or a queued response alone is not proof that an operation was applied.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TESSERA_MCP_MODE` | `workspace` | Connector profile. Use `workspace` for private multi-app work or `window:42` for the reviewed group containing window 42. |
+| `TESSERA_MCP_MODE` | `workspace` | Connector profile. Use `workspace` for private multi-app work, `window:42` for a group, `physical-workspace:0` for a reviewed physical workspace, or `desktop` for temporary desktop control. |
 | `TESSERA_MCP_SOCKET` | `$TESSERA_IPC_SOCKET`, then `$XDG_RUNTIME_DIR/tessera.sock` | Tessera IPC socket. When unset, the session-wide `TESSERA_IPC_SOCKET` applies and must be an absolute path; see [Socket Path](ipc.md#socket-path). |
 | `TESSERA_MCP_LABEL` | the Interaction Domain label | Cosmetic display label presented at pairing; set it per agent product so principals stay distinguishable. 1–128 bytes. |
 | `TESSERA_MCP_INSTANCE_ID` | required | Stable connector-installation namespace for the credential, lock, and recovery state. `print-config` emits a random value; keep it stable and unique per MCP entry. 1–128 bytes. |
@@ -85,6 +85,29 @@ owner-only data directory. Identity loading uses `O_NOFOLLOW`, validates the
 owner, mode, regular-file type, link count, size, principal, and bounded
 credential before accepting it. Serialized/read credential buffers and
 in-memory credential copies are zeroized after use; debug output is redacted.
+
+## Concurrent agents
+
+Save a separate stable `TESSERA_MCP_INSTANCE_ID` per independent agent.
+Use `print-config` once for each entry. Choose a project-local entry when
+only one project needs desktop access. A shared configuration alone does
+not give each process a separate identity.
+
+Multiple processes can connect, discover tools and call
+`interaction_domain_status` with the same pairing. The result distinguishes
+a live managed domain from the calling bridge's `owns_recovery_lock`.
+Listing tools can require pairing but never reserves a domain or seat.
+A process creating or adopting a domain acquires its recovery lock.
+While held, a competing domain operation returns MCP `isError: true`
+with JSON `code: "interaction_domain_busy"` and `retryable: true` in the
+first text item. Wait for the owner to reset or exit, then inspect status
+again. Do not remove the lock file or retry a handoff with a stale review.
+
+For independent agents, the compositor permits disjoint groups and
+workspaces. One Wayland client connection can cover several windows.
+Desktop control excludes physical handoffs in both directions, even
+during pause. Private sandbox domains use independent seats. Authorized
+observation does not take a physical control reservation.
 
 ## Choose a work scope
 
@@ -126,6 +149,32 @@ accept only that anchor. Review the entire client group before handoff.
 The app's related windows and dialogs share control under the existing
 group model. The transfer preserves their desktop placement. Use
 `window_local` or `capture_pixel` for input. Reset the domain when done.
+
+### Physical workspace handoff
+
+Use `TESSERA_MCP_MODE=physical-workspace:0` with native IPC 53 or later.
+Replace `0` with the current physical workspace ID. Zero is a valid ID.
+This profile has its own pairing and omits the launcher, individual
+window transfers and global desktop commands.
+
+1. Call `interaction_domain_ensure` and then
+   `interaction_domain_preview_workspace` with `{"workspace_id":0}`.
+2. Review the destination, all window groups and read-only mirrors with
+   the user. Empty workspaces, mixed control and groups spanning
+   workspaces require a different selection. A handoff covers at most
+   64 groups of up to 256 members each.
+3. Pass the unchanged `transfer` object to
+   `interaction_domain_transfer_workspace`. On a conflict, obtain a new
+   preview and approval. Use `interaction_domain_observe` before input.
+4. Finish with `interaction_domain_reset`. Pausing retains the reservation.
+   Connection loss returns the physical groups. Reconnecting to a
+   preserved domain requires a fresh handoff.
+
+New independent windows stay under human control. Another agent cannot
+take them while the workspace is reserved. Related dialogs retain their
+group's routing and remain subject to scope checks. The reservation lasts
+until the last reviewed group returns or closes. A mirror move never
+expands control.
 
 ### Temporary desktop control
 
@@ -295,6 +344,8 @@ transfer, observe, capture, act, lookup and wait.
 | `interaction_domain_status` | `query` / `ObserveOwnInteractionDomains` or `ObserveInteractionDomains` | Inspect the bridge-managed Interaction Domain without creating it. |
 | `interaction_domain_ensure` ▲ | `interaction_domain` / `CreateInteractionDomain` | Create or recover the private Agent Interaction Domain. |
 | `interaction_domain_launch_app` ▲ | `interaction_domain` / `LaunchInInteractionDomain` | Launch a catalogued application in its sandbox. |
+| `interaction_domain_preview_workspace` | `query` / `ObserveWorkspaces` and `ObserveInteractionDomains` | Review the pinned physical workspace, target, revision and complete member sets (protocol 53). |
+| `interaction_domain_transfer_workspace` ▲ | Preview permissions plus `interaction_domain` / `TransactInteractionDomain` | Transfer all reviewed groups atomically and reserve the workspace (protocol 53). |
 | `interaction_domain_preview_transfer` | `query` / `ObserveInteractionDomains` | Show the scoped group and proposed transfer after ensure (protocol 40). |
 | `interaction_domain_transfer_window` ▲ | Preview permissions plus `interaction_domain` / `TransactInteractionDomain` | Commit the reviewed group and revision to the agent or human Interaction Domain (protocol 40). |
 | `interaction_domain_set_state` ▲ | `interaction_domain` / `SetInteractionDomainState` or `TransactInteractionDomain` | Pause or resume with an optimistic receipt. |
@@ -400,18 +451,19 @@ Interaction Domain is reset or cleanly revoked.
 
 `window_capture` follows the same dual-channel contract for windows on the
 human desktop: standard MCP `image` content plus an atomically written
-owner-only file at `{key}.window-capture.png` under the connector's runtime
-directory (the directed Interaction Domain capture keeps `{key}.capture.png`,
-so the two kinds never overwrite each other). Its JSON metadata carries
+owner-only file at `{key}.captures-{slot}/window-capture.png` under the
+connector's runtime directory. Concurrent bridges reserve separate slots.
+The directed Interaction Domain capture keeps `{key}.capture.png`. Its JSON metadata carries
 `window_id`, physical `width`/`height`, `scale_milli`, the toplevel's logical
 `rect`, `image_bytes`, `image_attached`, and `image_path`. Unlike
 `interaction_domain_capture` it returns no observation token: pixels from the
 human desktop never carry input authority.
 
 
-`desktop_capture` keeps a separate owner-only `{key}.desktop-capture.png`.
-The bridge removes this file when it receives a paused or inactive control
-report, on graceful shutdown, or when it next acquires the recovery lock.
+`desktop_capture` uses `desktop-capture.png` in the same private slot.
+The bridge removes this image on a paused or inactive control report.
+Both physical capture files are cleaned on normal shutdown, successful
+domain revocation and slot reuse after a crash.
 A hardware interruption blocks new delivery immediately. The bridge can
 learn of that interruption later, so a previously delivered file may remain
 until the next status check or cleanup. Clients must protect their own copies.

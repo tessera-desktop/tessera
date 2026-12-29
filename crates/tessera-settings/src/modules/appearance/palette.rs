@@ -4,8 +4,20 @@ use super::AppearanceModule;
 use crate::kit::{self, Group, Kit, Name, Tone, metrics};
 use optics_ui::{Align, Color, Frame, LayoutOpts, TextBuf};
 use tessera_desktop::settings::ColorScheme;
-use tessera_i18n::Message;
+use tessera_i18n::{Localizer, Message};
 use tessera_theme::{ColorTheme, Rgb};
+
+// Localize only built-ins. A user-provided name is always shown verbatim.
+fn presets(i: &Localizer) -> impl Iterator<Item = (&'static str, &'static str)> {
+    tessera_theme::PRESETS.iter().map(move |&(id, label)| {
+        let name = match id {
+            "iris" => i.text(Message::PaletteIris),
+            "clay" => i.text(Message::PaletteClay),
+            _ => label,
+        };
+        (id, name)
+    })
+}
 
 fn color(rgb: Rgb) -> Color {
     Color::rgb(rgb.red, rgb.green, rgb.blue)
@@ -150,11 +162,7 @@ impl AppearanceModule {
             original.filter(|s| *s == "default"),
             i.text(Message::SystemDefault),
         )];
-        cards.extend(
-            tessera_theme::PRESETS
-                .iter()
-                .map(|&(id, label)| (Some(id), label)),
-        );
+        cards.extend(presets(i).map(|(id, label)| (Some(id), label)));
         if let Some(library) = kit.palettes {
             cards.extend(
                 library
@@ -301,7 +309,7 @@ impl AppearanceModule {
                         let mut custom = true;
                         for (idx, (id, name)) in
                             std::iter::once(("default", i.text(Message::SystemDefault)))
-                                .chain(tessera_theme::PRESETS.iter().copied())
+                                .chain(presets(i))
                                 .enumerate()
                         {
                             let theme = tessera_theme::builtin(id).unwrap_or_default();

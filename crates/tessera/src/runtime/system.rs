@@ -76,11 +76,13 @@ pub(super) fn apply_network_snapshot(
         status.wifi_enabled = None;
         status.wifi_ssid = None;
         status.wifi_state = tessera_desktop::system::WifiLinkState::Disconnected;
+        status.wifi_scanning = false;
         status.wifi_networks.clear();
         return;
     }
     status.wifi_enabled = snapshot.wifi_enabled;
     status.wifi_state = snapshot.wifi_state;
+    status.wifi_scanning = snapshot.wifi_scanning;
     status.wifi_ssid = snapshot.wifi_ssid.clone();
     status.wifi_networks = snapshot.wifi_networks.clone();
     if snapshot.network_authoritative {
@@ -479,11 +481,13 @@ pub(super) fn apply_system_action(
             status.wifi_enabled = Some(enabled);
             if !enabled {
                 status.wifi_state = tessera_desktop::system::WifiLinkState::Disabled;
+                status.wifi_scanning = false;
             }
         }
+        // Publish scan state only from provider-confirmed snapshots so a manual
+        // scan while connected never clobbers live link state (ADR-0364).
         SystemAction::ScanWifi => {
             network.request_scan();
-            status.wifi_state = tessera_desktop::system::WifiLinkState::Scanning;
         }
         SystemAction::ConnectWifi { ssid, passphrase } => {
             network.connect(ssid, passphrase);
@@ -521,6 +525,7 @@ pub(super) fn apply_system_action(
         // Publish only provider-confirmed changes via the probe revision.
         SystemAction::SetBluetooth { enabled } => bluetooth.set_enabled(enabled),
         SystemAction::ScanBluetooth => bluetooth.request_scan(),
+        SystemAction::StopBluetoothScan => bluetooth.stop_scan(),
         SystemAction::PairBluetooth { address } => bluetooth.pair(address),
         SystemAction::ConnectBluetooth { address } => bluetooth.connect(address),
         SystemAction::DisconnectBluetooth { address } => bluetooth.disconnect(address),

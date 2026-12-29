@@ -1,11 +1,77 @@
 # Session Service Commands
 
 `tessera` supervises `tessera-shell`, `tessera-idle`, `tessera-networkd`,
-and `tessera-bluetoothd`. `tessera-idle` starts `tessera-lock`. Installed session binaries must be
+`tessera-bluetoothd` and, in physical sessions, `tessera-auth`.
+`tessera-idle` starts `tessera-lock`. Installed session binaries must be
 siblings of `tessera`: the compositor resolves each one next to its own
 executable, verifies ownership and mode, and refuses a replacement found on
 `PATH`. A missing sibling is reported as an unavailable service rather than
 silently substituted.
+
+## System Authentication
+
+In a physical DRM login, Tessera starts `tessera-auth` automatically.
+Nested, headless and preview sessions leave registration to their host.
+Install the [core package](../how-to/build-and-run.md) including the
+matching sibling binary. Do not run it by hand or start it as a second
+service. `tessera-auth --version` and `--help` work without a session.
+
+If another provider manages authentication, set
+`TESSERA_AUTH_AGENT=external` in the compositor's launch environment.
+That provider must arrange its own startup. A recognized registration
+conflict leaves the existing provider in place for the session. Otherwise
+the supervisor backs off after failure for up to 60 seconds between attempts.
+A missing listener does not prevent login. The system retains its existing
+policies, including outright denials and operations allowed without a prompt.
+
+### Respond to a challenge
+
+Check the action ID, description and account before continuing. Use Left
+and Right to choose among offered accounts, Up and Down to read additional
+pages, then Tab and Enter or click Continue. Enter submits one masked answer.
+Escape or Ctrl+Alt+Escape cancels. Unexpected request? Cancel it. No caller
+identity is inferred from the description.
+
+A challenge expires after 120 seconds. Another prompt, a locked session,
+an inactive VT or powered-off outputs can prevent it from opening. Locking
+or leaving the VT cancels an open conversation. The panel displays no
+plaintext answer, but a display share may show the action and account.
+The listener keeps no password history. A failed attempt requires a new
+request. The system helper and its PAM configuration determine supported
+authentication methods.
+
+### Verification
+
+Use the simulated panel to check layout, localization and keyboard operation.
+Use dummy input only. This preview cannot authorize a system operation.
+
+```sh
+cargo run --locked --example prompts-preview -- --kind auth
+```
+
+For physical acceptance use a disposable local login on a test machine.
+Check the user journal for the registration message, then choose an installed
+action which requires authentication under that account's policy. For
+example, if UDisks is installed:
+
+```sh
+journalctl --user -u tessera.service -b -g 'tessera-auth|auth:'
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process "$$"
+pkcheck --action-id org.freedesktop.udisks2.filesystem-mount-system --process "$$" --allow-user-interaction
+```
+
+These checks request an authorization decision without mounting a disk.
+Check cancellation first. Confirm the requester returns, focus recovers and
+no input reaches an underlying editor. Repeat while locking, switching VT
+and closing the requester. In a fresh test session check a successful
+conversation last, since the policy can retain authorization. Verify that
+logging out removes registration and a subsequent login registers once.
+If a check is allowed outright or explicitly denied, it cannot exercise
+interactive authentication. Do not weaken policy to force a prompt.
+
+See [ADR-0359](../adr/0359-session-polkit-agent.md) for process boundaries
+and the [listener tests](../../crates/tessera-auth/README.md) for isolated
+registration, failure and cancellation coverage.
 
 ## Lock Screen
 

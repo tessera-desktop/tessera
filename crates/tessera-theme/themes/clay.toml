@@ -1,0 +1,14 @@
+# Mosaic clay palette. Status colors inherit the matching default variant.
+schema_version = 1
+
+[dark]
+accent = "#FF9E7E"
+background = "#201B19"
+surface = "#2B2422"
+foreground = "#FFF6EF"
+
+[light]
+accent = "#AE4A2F"
+background = "#F5F1ED"
+surface = "#FBFAF7"
+foreground = "#30251F"

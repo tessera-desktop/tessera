@@ -162,6 +162,18 @@ impl Shell {
         }
     }
 
+    /// Route a physical edge to the foremost participating pointer owner.
+    pub fn primary_button(&mut self, at: (f32, f32), display: (f32, f32), pressed: bool) {
+        let exclusivity = max_exclusivity(&self.components);
+        if let Some(owner) = self.components.iter_mut().rfind(|c| {
+            participates_in_shell_pass(c.as_ref(), self.aperture_freeze, exclusivity)
+                && c.captures_pointer(at.0, at.1, display, &self.windows, &self.workspaces)
+        }) {
+            owner.primary_button(at, pressed);
+            self.dirty = true;
+        }
+    }
+
     /// The union of every component's [`Chrome::reserved`] edges.
     pub fn reserved(&self) -> Reserved {
         let mut r = Reserved::default();

@@ -8,8 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use tessera_primitives::WindowId;
-use tessera_primitives::{Rect, Size};
+use tessera_primitives::{Rect, Size, WindowId, WorkspaceId};
+
+mod physical;
+use physical::PhysicalDelegation;
 
 pub use tessera_primitives::{
     ClientId, HUMAN_INTERACTION_DOMAIN, HUMAN_PRINCIPAL, HUMAN_SEAT, InteractionDomainId,
@@ -387,6 +389,10 @@ pub enum InteractionDomainError {
     InteractionDomainNotActive(InteractionDomainId),
     ControlInteractionDomainCannotObserve(InteractionDomainId),
     AlreadyControlledBy(InteractionDomainId),
+    DuplicateGroupTransfer(InteractionGroupId),
+    WorkspaceReserved(WorkspaceId),
+    WorkspaceMembershipChanged(WorkspaceId),
+    InvalidWorkspaceHandoff,
     CannotRevokeHumanInteractionDomain,
     InvalidFallbackInteractionDomain(InteractionDomainId),
     InteractionDomainHasNoVirtualOutput(InteractionDomainId),
@@ -453,6 +459,29 @@ impl fmt::Display for InteractionDomainError {
                     id.0
                 )
             }
+            InteractionDomainError::DuplicateGroupTransfer(id) => {
+                write!(
+                    f,
+                    "multiple transfers of interaction group {} in one transaction",
+                    id.0
+                )
+            }
+            InteractionDomainError::WorkspaceReserved(_) => {
+                write!(f, "physical workspace is already reserved")
+            }
+            InteractionDomainError::WorkspaceMembershipChanged(id) => {
+                write!(
+                    f,
+                    "physical workspace {} changed or contains a group spanning workspaces",
+                    id.0
+                )
+            }
+            InteractionDomainError::InvalidWorkspaceHandoff => {
+                write!(
+                    f,
+                    "workspace handoff requires complete reviewed groups and one agent target"
+                )
+            }
             InteractionDomainError::CannotRevokeHumanInteractionDomain => {
                 write!(f, "the human interaction_domain cannot be revoked")
             }
@@ -513,6 +542,9 @@ pub struct InteractionDomainModel {
     clients: BTreeMap<ClientId, Client>,
     interaction_groups: BTreeMap<InteractionGroupId, InteractionGroup>,
     window_groups: BTreeMap<WindowId, InteractionGroupId>,
+    // Only groups delegated from the human seat. Private launches can have
+    // identical observers and placement, so neither is evidence of delegation.
+    physical_delegations: BTreeMap<InteractionGroupId, PhysicalDelegation>,
     next_principal_id: u64,
     next_interaction_domain_id: u64,
     next_seat_id: u64,
@@ -560,6 +592,7 @@ impl InteractionDomainModel {
             clients: BTreeMap::new(),
             interaction_groups: BTreeMap::new(),
             window_groups: BTreeMap::new(),
+            physical_delegations: BTreeMap::new(),
             next_principal_id: 2,
             next_interaction_domain_id: 2,
             next_seat_id: 2,
@@ -1074,6 +1107,7 @@ impl InteractionDomainModel {
         };
         if empty {
             self.interaction_groups.remove(&group);
+            self.physical_delegations.remove(&group);
         }
         self.bump_revision();
         Ok(())
@@ -1162,6 +1196,7 @@ impl InteractionDomainModel {
                 .remove(&source_interaction_domain);
             false
         };
+        self.record_control_change(group, source_interaction_domain, target_interaction_domain);
         let revision = self.bump_revision();
         Ok(AuthorityTransfer {
             group,
@@ -1248,6 +1283,9 @@ impl InteractionDomainModel {
             .filter(|group| group.control_interaction_domain == interaction_domain)
             .map(|group| group.id)
             .collect::<Vec<_>>();
+        for &group in &transferred_groups {
+            self.record_control_change(group, interaction_domain, fallback);
+        }
         for group in self.interaction_groups.values_mut() {
             group
                 .observer_interaction_domains
@@ -1365,6 +1403,17 @@ impl InteractionDomainModel {
             }
             if !self.principals.contains_key(&seat.principal) {
                 return Err(InteractionDomainError::UnknownPrincipal(seat.principal));
+            }
+        }
+        for id in self.physical_delegations.keys() {
+            let group = self
+                .interaction_groups
+                .get(id)
+                .ok_or(InteractionDomainError::UnknownInteractionGroup(*id))?;
+            if group.control_interaction_domain == HUMAN_INTERACTION_DOMAIN {
+                return Err(InteractionDomainError::AlreadyControlledBy(
+                    HUMAN_INTERACTION_DOMAIN,
+                ));
             }
         }
         let mut seen_windows = BTreeSet::new();

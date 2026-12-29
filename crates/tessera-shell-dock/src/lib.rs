@@ -352,15 +352,37 @@ impl Dock {
         }
     }
 
+    /// End an old panel gesture before applying a new settings revision.
+    /// Tile drags are unrelated and must not be interrupted.
+    pub fn sync_position(&mut self, position: DockPosition) {
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|press| matches!(press.target, PressTarget::Panel))
+        {
+            self.cancel_press();
+        }
+        self.pending_position = None;
+        self.set_position(position);
+    }
+
+    fn cancel_press(&mut self) {
+        if let Some(press) = self.press.take()
+            && press.dragging
+        {
+            self.drag_retire_frames = 5;
+            if matches!(press.target, PressTarget::Panel) {
+                self.set_position(press.start_position);
+            }
+        }
+        self.drag_remove_progress = 0.0;
+    }
+
     /// Request explicit dock dismissal (Escape or click outside).
     pub fn request_dismiss(&mut self) {
         self.dismiss_latched = true;
         self.autohide_idle = AUTOHIDE_IDLE_TIMEOUT;
-        if self.press.as_ref().is_some_and(|p| p.dragging) {
-            self.drag_retire_frames = 5;
-        }
-        self.press = None;
-        self.drag_remove_progress = 0.0;
+        self.cancel_press();
     }
 
     /// Whether the dock adaptively hides (when a window is maximized or overlaps the dock).
@@ -753,14 +775,10 @@ impl Dock {
             }
             self.menu_retire_frames = 5;
         }
-        if self.press.as_ref().is_some_and(|p| p.dragging) {
-            self.drag_retire_frames = 5;
-        }
         self.app_menu.dismiss();
         self.menu_tile = None;
         self.menu_last_envelope = None;
-        self.press = None;
-        self.drag_remove_progress = 0.0;
+        self.cancel_press();
         self.hovered_tile = None;
         self.hover_elapsed = 0.0;
         self.tooltip_tile = None;

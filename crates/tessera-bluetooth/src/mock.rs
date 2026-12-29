@@ -125,8 +125,13 @@ impl BluetoothBackend for MockBluetoothBackend {
         if !st.enabled {
             return Err("bluetooth adapter is disabled".to_string());
         }
-        st.state = BluetoothLinkState::Scanning;
         st.scanning = true;
+        Ok(())
+    }
+
+    fn stop_scan(&self) -> Result<(), String> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.scanning = false;
         Ok(())
     }
 
@@ -135,6 +140,7 @@ impl BluetoothBackend for MockBluetoothBackend {
         if !st.enabled {
             return Err("bluetooth adapter is disabled".to_string());
         }
+        st.scanning = false;
         let device = st
             .devices
             .iter_mut()
@@ -153,6 +159,7 @@ impl BluetoothBackend for MockBluetoothBackend {
         if !st.enabled {
             return Err("bluetooth adapter is disabled".to_string());
         }
+        st.scanning = false;
         if !st.devices.iter().any(|device| device.address == address) {
             return Err(format!("device '{address}' not found"));
         }
@@ -198,15 +205,8 @@ impl BluetoothBackend for MockBluetoothBackend {
     fn poll(&self) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // A scan settles on the next poll: the enumerated device list is
-        // already present, so discovery only clears the `Scanning` flag.
-        if st.scanning {
-            st.scanning = false;
-            st.state = if st.devices.iter().any(|device| device.connected) {
-                BluetoothLinkState::Connected
-            } else {
-                BluetoothLinkState::Idle
-            };
-        }
+        // already present, so discovery only clears the `scanning` flag.
+        st.scanning = false;
     }
 
     fn enabled(&self) -> Option<bool> {
@@ -215,6 +215,11 @@ impl BluetoothBackend for MockBluetoothBackend {
 
     fn state(&self) -> BluetoothLinkState {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).state
+    }
+
+    fn scanning(&self) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.enabled && st.scanning
     }
 
     fn devices(&self) -> Vec<BluetoothDevice> {
@@ -247,11 +252,22 @@ mod tests {
     fn mock_backend_connect_disconnect_and_scan() {
         let mock = MockBluetoothBackend::new();
         assert!(mock.scan().is_ok());
-        assert_eq!(mock.state(), BluetoothLinkState::Scanning);
+        assert!(mock.scanning());
+        assert_eq!(mock.state(), BluetoothLinkState::Idle);
+        assert!(mock.stop_scan().is_ok());
+        assert!(!mock.scanning());
+
+        assert!(mock.scan().is_ok());
+        assert!(mock.scanning());
         mock.poll();
+        assert!(!mock.scanning());
         assert_eq!(mock.state(), BluetoothLinkState::Idle);
 
         assert!(mock.connect("AC:12:34:56:78:9A").is_ok());
+        assert_eq!(mock.state(), BluetoothLinkState::Connected);
+        // Manual scan while connected keeps Connected link state orthogonal.
+        assert!(mock.scan().is_ok());
+        assert!(mock.scanning());
         assert_eq!(mock.state(), BluetoothLinkState::Connected);
         let connected = mock
             .devices()

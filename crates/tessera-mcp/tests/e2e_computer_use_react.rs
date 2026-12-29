@@ -29,7 +29,7 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -414,6 +414,7 @@ impl MockCompositorState {
 
 struct MockCompositorHandler {
     state: Mutex<MockCompositorState>,
+    workspaces: WorkspaceModel,
     desktop: Mutex<tessera_authority::authority::DesktopLease>,
 }
 
@@ -421,6 +422,7 @@ impl MockCompositorHandler {
     fn new() -> Self {
         Self {
             state: Mutex::new(MockCompositorState::new()),
+            workspaces: WorkspaceModel::new(),
             desktop: Default::default(),
         }
     }
@@ -534,7 +536,7 @@ impl Handler for MockCompositorHandler {
     }
 
     fn workspaces(&self) -> WorkspaceSnapshot {
-        WorkspaceModel::new().snapshot()
+        self.workspaces.snapshot()
     }
 
     fn notifications(&self) -> Vec<tessera_desktop::notify::Notification> {
@@ -686,6 +688,22 @@ impl Handler for MockCompositorHandler {
                 let receipt = st
                     .model
                     .transact(expected_revision, &mutations)
+                    .map_err(|e| e.to_string())?;
+                st.observations.discard_all();
+                Ok(InteractionDomainActionResult::TransactionCommitted { receipt })
+            }
+            InteractionDomainAction::TransferWorkspace {
+                workspace,
+                expected_revision,
+                mutations,
+            } => {
+                let source = self
+                    .workspaces
+                    .workspace(workspace)
+                    .ok_or("unknown workspace")?;
+                let receipt = st
+                    .model
+                    .transact_workspace_handoff(source, expected_revision, &mutations)
                     .map_err(|e| e.to_string())?;
                 st.observations.discard_all();
                 Ok(InteractionDomainActionResult::TransactionCommitted { receipt })
@@ -938,7 +956,6 @@ impl Handler for MockCompositorHandler {
 
 struct McpAiClient {
     child: Child,
-    stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
 }
@@ -955,10 +972,22 @@ impl McpAiClient {
         instance_id: &str,
         mode: &str,
     ) -> Self {
+        Self::spawn_configured(socket, runtime_dir, data_dir, instance_id, mode, false)
+    }
+
+    fn spawn_configured(
+        socket: &Path,
+        runtime_dir: &Path,
+        data_dir: &Path,
+        instance_id: &str,
+        mode: &str,
+        revoke_on_exit: bool,
+    ) -> Self {
         let bin = env!("CARGO_BIN_EXE_tessera-mcp");
         let mut child = Command::new(bin)
             .arg("serve")
             .env("TESSERA_MCP_MODE", mode)
+            .env("TESSERA_MCP_REVOKE_ON_EXIT", revoke_on_exit.to_string())
             .env("XDG_DATA_HOME", data_dir)
             .env("TESSERA_MCP_SOCKET", socket)
             .env("XDG_RUNTIME_DIR", runtime_dir)
@@ -970,11 +999,9 @@ impl McpAiClient {
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn tessera-mcp serve");
-        let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Self {
             child,
-            stdin,
             stdout,
             next_id: 1,
         }
@@ -997,8 +1024,9 @@ impl McpAiClient {
             "method": method,
             "params": params
         });
-        writeln!(self.stdin, "{msg}").expect("write mcp request");
-        self.stdin.flush().expect("flush mcp request");
+        let stdin = self.child.stdin.as_mut().unwrap();
+        writeln!(stdin, "{msg}").expect("write mcp request");
+        stdin.flush().expect("flush mcp request");
         let mut line = String::new();
         let n = self.stdout.read_line(&mut line).expect("read mcp response");
         assert!(n > 0, "tessera-mcp closed stdout unexpectedly");
@@ -1015,6 +1043,11 @@ impl McpAiClient {
                 "arguments": arguments
             }),
         )
+    }
+
+    fn shutdown(mut self) {
+        // Child::wait closes stdin, signalling normal MCP EOF.
+        assert!(self.child.wait().unwrap().success());
     }
 
     fn kill_hard(mut self) {
@@ -1315,6 +1348,269 @@ fn e2e_ai_mcp_react_vision_occlusion_chinese_text_and_crash_recovery() {
     );
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn bridge_test_paths() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!(
+        "tessera-peers-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let socket = root.join("tessera.sock");
+    (root, data, socket)
+}
+
+#[test]
+fn same_instance_peers_discover_and_inspect_but_only_one_can_drive_the_domain() {
+    let (root, data, socket) = bridge_test_paths();
+    let _server = Server::start(&socket, Arc::new(MockCompositorHandler::new())).unwrap();
+    let peer = |revoke| {
+        McpAiClient::spawn_configured(&socket, &root, &data, "shared", "workspace", revoke)
+    };
+    let status =
+        |ai: &mut McpAiClient| tool_json(&ai.call_tool("interaction_domain_status", json!({})));
+    let ensure = |ai: &mut McpAiClient| {
+        let response = ai.call_tool("interaction_domain_ensure", json!({}));
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        tool_json(&response)["interaction_domain_id"]
+            .as_u64()
+            .unwrap()
+    };
+
+    let mut waiting = peer(false);
+    assert_eq!(status(&mut waiting)["managed"], false);
+    assert!(!root.join("tessera-mcp").exists());
+    let mut owner = peer(false);
+    let id = ensure(&mut owner);
+    assert_eq!(status(&mut owner)["owns_recovery_lock"], true);
+
+    let mut viewer = peer(true);
+    assert!(viewer.request("tools/list", json!({}))["result"]["tools"].is_array());
+    let view = status(&mut viewer);
+    assert_eq!(view["interaction_domain"]["id"], id);
+    assert_eq!(view["owns_recovery_lock"], false);
+    viewer.shutdown();
+
+    for name in [
+        "interaction_domain_ensure",
+        "interaction_domain_observe",
+        "interaction_domain_reset",
+    ] {
+        let response = waiting.call_tool(name, json!({}));
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        let error = tool_json(&response);
+        assert_eq!(error["code"], "interaction_domain_busy");
+        assert_eq!(error["retryable"], true);
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("TESSERA_MCP_INSTANCE_ID")
+        );
+    }
+    assert_eq!(status(&mut waiting)["owns_recovery_lock"], false);
+    assert_eq!(ensure(&mut owner), id);
+    owner.shutdown();
+    // A read-only peer with revoke-on-exit cannot adopt an idle domain either.
+    let mut viewer = peer(true);
+    assert_eq!(status(&mut viewer)["interaction_domain"]["id"], id);
+    viewer.shutdown();
+    assert_eq!(ensure(&mut waiting), id);
+    assert_eq!(
+        tool_json(&waiting.call_tool("interaction_domain_reset", json!({})))["status"],
+        "revoked"
+    );
+    assert_eq!(status(&mut waiting)["owns_recovery_lock"], false);
+
+    let mut next = peer(true);
+    assert_ne!(ensure(&mut next), id);
+    next.shutdown();
+    assert_eq!(status(&mut waiting)["managed"], false);
+    waiting.shutdown();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn physical_workspace_requires_the_exact_pinned_review_and_commits_every_group() {
+    const PREVIEW: &str = "interaction_domain_preview_workspace";
+    const COMMIT: &str = "interaction_domain_transfer_workspace";
+    let (root, data, socket) = bridge_test_paths();
+    let mut compositor = MockCompositorHandler::new();
+    let output = compositor.workspaces.add_output("Virtual-1");
+    let workspace = compositor.workspaces.current_workspace(output).unwrap();
+    assert_eq!(workspace.0, 0);
+    let other = WindowId(201);
+    let model = &mut compositor.state.get_mut().unwrap().model;
+    let client = model.register_client(None);
+    model
+        .create_interaction_group(client, &[other], HUMAN_INTERACTION_DOMAIN)
+        .unwrap();
+    for window in [EDITOR_WIN, EDITOR_SIBLING_WIN, other] {
+        compositor.workspaces.place_toplevel(workspace, window);
+    }
+    let handler = Arc::new(compositor);
+    let _server = Server::start(&socket, Arc::clone(&handler)).unwrap();
+    let mut ai = McpAiClient::spawn_mode(&socket, &root, &data, "physical", "physical-workspace:0");
+    let list = ai.request("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    for name in [PREVIEW, COMMIT] {
+        let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+        let schema = &tool["inputSchema"]["properties"]["workspace_id"];
+        assert_eq!(schema["const"], 0);
+        assert_eq!(schema["minimum"], 0);
+    }
+    for tool in [
+        "desktop_control",
+        "interaction_domain_transfer_window",
+        "interaction_domain_launch_app",
+    ] {
+        assert!(!tools.iter().any(|t| t["name"] == tool));
+    }
+    let domain =
+        tool_json(&ai.call_tool("interaction_domain_ensure", json!({})))["interaction_domain_id"]
+            .as_u64()
+            .unwrap();
+    let rejected = ai.call_tool(PREVIEW, json!({"workspace_id":1}));
+    assert_eq!(rejected["result"]["isError"], true);
+    assert!(
+        tool_json(&rejected)["message"]
+            .as_str()
+            .unwrap()
+            .contains("configured physical workspace")
+    );
+    let preview = tool_json(&ai.call_tool(PREVIEW, json!({"workspace_id":0})));
+    let review = &preview["transfer"];
+    assert_eq!(review["workspace_id"], 0);
+    assert_eq!(review["target_domain_id"], domain);
+    assert_eq!(
+        review["groups"],
+        json!([[EDITOR_WIN.0, EDITOR_SIBLING_WIN.0], [other.0]])
+    );
+    assert_eq!(preview["retain_source_as_observer"], true);
+    for (field, invalid) in [
+        ("workspace_id", json!(1)),
+        ("target_domain_id", json!(domain + 1)),
+        (
+            "expected_revision",
+            json!(review["expected_revision"].as_u64().unwrap() - 1),
+        ),
+        ("groups", json!([[EDITOR_WIN.0, EDITOR_SIBLING_WIN.0]])),
+        ("groups", json!([[EDITOR_WIN.0], [other.0]])),
+    ] {
+        let mut altered = review.clone();
+        altered[field] = invalid;
+        let response = ai.call_tool(COMMIT, altered);
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        if field == "workspace_id" {
+            assert!(
+                tool_json(&response)["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("configured physical workspace")
+            );
+        }
+        assert!(
+            !handler
+                .state
+                .lock()
+                .unwrap()
+                .model
+                .has_physical_delegations()
+        );
+    }
+
+    let committed = tool_json(&ai.call_tool(COMMIT, review.clone()));
+    assert_eq!(committed["status"], "committed", "{committed}");
+    let snapshot = handler.interaction_domains();
+    assert_eq!(snapshot.interaction_groups.len(), 2);
+    for group in snapshot.interaction_groups {
+        assert_eq!(group.control_interaction_domain.0, domain);
+        assert!(
+            group
+                .observer_interaction_domains
+                .contains(&HUMAN_INTERACTION_DOMAIN)
+        );
+    }
+    assert_eq!(
+        ai.call_tool(COMMIT, review.clone())["result"]["isError"],
+        true
+    );
+    assert_eq!(
+        tool_json(&ai.call_tool("interaction_domain_reset", json!({})))["status"],
+        "revoked"
+    );
+    assert!(
+        !handler
+            .state
+            .lock()
+            .unwrap()
+            .model
+            .has_physical_delegations()
+    );
+    ai.shutdown();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn legacy_compositor_cannot_publish_physical_workspace_tools() {
+    use tessera_ipc::codec::{read_msg, write_msg};
+    use tessera_protocol::{AgentIssued, Request, Response, WORKSPACE_HANDOFF_VERSION};
+
+    let (root, data, socket) = bridge_test_paths();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let legacy = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let Request::Hello { caps, .. } = read_msg::<_, Request>(&mut stream).unwrap() else {
+            panic!("expected Hello");
+        };
+        write_msg(
+            &mut stream,
+            &Response::Hello {
+                version: WORKSPACE_HANDOFF_VERSION - 1,
+                caps,
+                scope: Scope::default(),
+                lease: None,
+                session: None,
+                agent: Some(AgentIssued {
+                    principal: "prin_e2e_ai".into(),
+                    credential: Some("cred_e2e_ai_0123456789abcdef0123456789abcdef".into()),
+                }),
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            read_msg::<_, Request>(&mut stream).unwrap(),
+            Request::GetConnectionState
+        ));
+        write_msg(
+            &mut stream,
+            &Response::ConnectionState {
+                caps,
+                scope: Scope::default(),
+                lease: None,
+                session: None,
+            },
+        )
+        .unwrap();
+    });
+    let mut ai = McpAiClient::spawn_mode(&socket, &root, &data, "legacy", "physical-workspace:0");
+    let list = ai.request("tools/list", json!({}));
+    assert!(list["result"]["tools"].is_null());
+    assert!(
+        list["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("requires Tessera protocol v53"),
+        "{list}"
+    );
+    legacy.join().unwrap();
+    ai.shutdown();
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

@@ -186,6 +186,7 @@ impl CompositorRuntime<'_> {
         self.drain_idle_controls();
         self.drain_pick_controls();
         self.drain_app_pick_controls();
+        self.drain_auth();
         self.drain_secret_prompt_controls();
         self.drain_confirm_pick_controls();
         self.drain_capability_pick_controls();

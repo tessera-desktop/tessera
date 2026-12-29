@@ -1292,3 +1292,111 @@ fn agent_input_outside_a_toplevel_requires_a_mapped_popup_of_that_target() {
     popup.popup_parent = other.as_mut();
     assert!(prepare(-20).is_none());
 }
+
+#[test]
+fn workspace_handoff_rechecks_live_placement_then_returns_every_group_on_disconnect() {
+    use tessera_primitives::WindowId;
+
+    let mut server = Server::new_without_listener().unwrap();
+    let agent = server
+        .create_agent_interaction_domain("agent", SeatCapabilities::POINTER_KEYBOARD)
+        .unwrap();
+    let output = server.state.output;
+    let workspace = server.state.workspaces.current_workspace(output).unwrap();
+    let mut plan = Vec::new();
+    for members in [&[WindowId(1), WindowId(2)][..], &[WindowId(3)]] {
+        let client = server.state.authority.register_client(None);
+        for &window in members {
+            server.state.register_window(client, window).unwrap();
+            server.state.workspaces.place_toplevel(workspace, window);
+        }
+        plan.push(InteractionDomainMutation::TransferWindow {
+            window: members[0],
+            target: agent.interaction_domain,
+            retain_source_as_observer: true,
+            expected_members: Some(members.iter().copied().collect()),
+        });
+    }
+
+    let revision = server.interaction_domain_revision();
+    let other = server.state.workspaces.output(output).unwrap().workspaces[1];
+    server.state.workspaces.move_toplevel(WindowId(2), other);
+    assert_eq!(revision, server.interaction_domain_revision());
+    assert!(matches!(
+        server.transact_workspace_handoff(workspace, revision, &plan),
+        Err(InteractionDomainRuntimeError::Model(
+            InteractionDomainError::WorkspaceMembershipChanged(id)
+        )) if id == workspace
+    ));
+    assert!(!server.has_physical_delegations());
+    assert!(server.human_controls_window(WindowId(3)));
+
+    server
+        .state
+        .workspaces
+        .move_toplevel(WindowId(2), workspace);
+    let receipt = server
+        .transact_workspace_handoff(workspace, revision, &plan)
+        .unwrap();
+    assert!(server.has_physical_delegations());
+    assert_eq!(receipt.results.len(), 2);
+    for entry in receipt.results {
+        let InteractionDomainMutationResult::Transferred { receipt } = entry else {
+            panic!("expected a complete handoff");
+        };
+        server.bind_physical_handoff(receipt.group, 52);
+        for window in receipt.windows {
+            assert!(
+                server
+                    .state
+                    .authority
+                    .seat_controls_window(agent.seat, window)
+            );
+        }
+    }
+
+    assert!(server.physical_input_permitted(WindowId(2), 52));
+    assert!(!server.physical_input_permitted(WindowId(2), 9));
+    assert!(
+        server
+            .validate_physical_recipient(agent.interaction_domain, 9)
+            .is_err()
+    );
+    server
+        .validate_physical_recipient(agent.interaction_domain, 52)
+        .unwrap();
+
+    // A newly arrived, unrelated client stays human-controlled, and no
+    // competing handoff can take it while the workspace is reserved.
+    let client = server.state.authority.register_client(None);
+    server.state.register_window(client, WindowId(4)).unwrap();
+    server
+        .state
+        .workspaces
+        .place_toplevel(workspace, WindowId(4));
+    let late = [InteractionDomainMutation::TransferWindow {
+        window: WindowId(4),
+        target: agent.interaction_domain,
+        retain_source_as_observer: true,
+        expected_members: Some(std::collections::BTreeSet::from([WindowId(4)])),
+    }];
+    assert!(server.human_controls_window(WindowId(4)));
+    assert!(server.validate_physical_handoff(&late).is_err());
+    assert!(server.physical_handoffs_for_connection(9).is_empty());
+
+    let returns = server.physical_handoffs_for_connection(52);
+    assert_eq!(returns.len(), 2);
+    server.validate_physical_handoff(&returns).unwrap();
+    server
+        .transact_interaction_domains(Some(server.interaction_domain_revision()), &returns)
+        .unwrap();
+    assert!(server.physical_handoffs_for_connection(52).is_empty());
+    server
+        .validate_physical_recipient(agent.interaction_domain, 9)
+        .unwrap();
+    assert!(!server.has_physical_delegations());
+    for id in 1..=4 {
+        assert!(server.human_controls_window(WindowId(id)));
+    }
+    server.validate_physical_handoff(&late).unwrap();
+}

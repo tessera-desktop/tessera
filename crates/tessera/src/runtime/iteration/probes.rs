@@ -30,6 +30,7 @@ impl CompositorRuntime<'_> {
             } else {
                 detected.wifi_enabled = self.probes.system_status.wifi_enabled;
                 detected.wifi_state = self.probes.system_status.wifi_state;
+                detected.wifi_scanning = self.probes.system_status.wifi_scanning;
                 detected
                     .wifi_ssid
                     .clone_from(&self.probes.system_status.wifi_ssid);
@@ -45,10 +46,12 @@ impl CompositorRuntime<'_> {
             if let Some(bluetooth) = self.probes.bluetooth.try_snapshot() {
                 detected.bluetooth_enabled = bluetooth.enabled;
                 detected.bluetooth_state = bluetooth.state;
+                detected.bluetooth_scanning = bluetooth.scanning;
                 detected.bluetooth_devices = bluetooth.devices;
             } else {
                 detected.bluetooth_enabled = self.probes.system_status.bluetooth_enabled;
                 detected.bluetooth_state = self.probes.system_status.bluetooth_state;
+                detected.bluetooth_scanning = self.probes.system_status.bluetooth_scanning;
                 detected
                     .bluetooth_devices
                     .clone_from(&self.probes.system_status.bluetooth_devices);
@@ -133,6 +136,10 @@ impl CompositorRuntime<'_> {
                     self.probes.system_status.wifi_state = network_snapshot.wifi_state;
                     network_changed = true;
                 }
+                if self.probes.system_status.wifi_scanning != network_snapshot.wifi_scanning {
+                    self.probes.system_status.wifi_scanning = network_snapshot.wifi_scanning;
+                    network_changed = true;
+                }
                 if self.probes.system_status.wifi_ssid != network_snapshot.wifi_ssid {
                     self.probes.system_status.wifi_ssid = network_snapshot.wifi_ssid.clone();
                     network_changed = true;
@@ -157,12 +164,14 @@ impl CompositorRuntime<'_> {
                 }
             } else if self.probes.system_status.wifi_enabled.is_some()
                 || self.probes.system_status.wifi_ssid.is_some()
+                || self.probes.system_status.wifi_scanning
                 || !self.probes.system_status.wifi_networks.is_empty()
             {
                 self.probes.system_status.wifi_enabled = None;
                 self.probes.system_status.wifi_ssid = None;
                 self.probes.system_status.wifi_state =
                     tessera_desktop::system::WifiLinkState::Disconnected;
+                self.probes.system_status.wifi_scanning = false;
                 self.probes.system_status.wifi_networks.clear();
                 network_changed = true;
             }
@@ -210,6 +219,10 @@ impl CompositorRuntime<'_> {
             self.probes.system_status.bluetooth_enabled = bluetooth_snap.enabled;
             if self.probes.system_status.bluetooth_state != bluetooth_snap.state {
                 self.probes.system_status.bluetooth_state = bluetooth_snap.state;
+                bluetooth_changed = true;
+            }
+            if self.probes.system_status.bluetooth_scanning != bluetooth_snap.scanning {
+                self.probes.system_status.bluetooth_scanning = bluetooth_snap.scanning;
                 bluetooth_changed = true;
             }
             if self.probes.system_status.bluetooth_devices != bluetooth_snap.devices {

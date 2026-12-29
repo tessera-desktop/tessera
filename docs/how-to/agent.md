@@ -32,9 +32,14 @@ upgrades, and script edits never prompt again. Observation capabilities are
 approved independently from action capabilities. The sensitive groups —
 closing windows, Interaction Domain capture, Interaction Domain
 observation, Interaction Domain input, Interaction Domain management,
-sandboxed launches — ask once more at first use, with
-*Deny / Allow once / Allow session / Always allow* options; "Always" is
-remembered until you revoke it.
+sandboxed launches — ask for a runtime grant. Choose **Once** (the default),
+**Session** or **Always** with the radio buttons or arrow keys. The dialog
+starts on **Deny**. Use Tab to move to **Allow**, then press Enter, or
+click **Allow**. Changing the duration returns focus to **Deny**.
+An **Always** grant lasts until you revoke it.
+
+Starting or resuming desktop control requires pressing and releasing the
+primary pointer button inside **Allow**. Escape cancels the request.
 
 Review or change everything later with `tessera permissions list`, revoke a
 remembered grant with `tessera permissions revoke <principal> <op>`, trim
@@ -128,6 +133,12 @@ product's own configuration, keeping the instance id stable and unique
 per entry. One catalog contains both observation and mutation tools, so
 the entry must not be marked read-only.
 
+For parallel agents, save one stable entry per agent. Select a project-local
+entry to limit automatic startup. Processes sharing one entry can inspect
+status concurrently, but only one can manage its recovered domain.
+See [Concurrent agents](../reference/tessera-mcp.md#concurrent-agents)
+and [Physical workspace handoff](../reference/tessera-mcp.md#physical-workspace-handoff).
+
 ## Exercise the Interaction Domain Loop
 
 Ask the agent to list applications and launch one in its private
@@ -184,8 +195,9 @@ owner all agree; a matching cosmetic label is insufficient.
 
 Have the agent call `interaction_domain_reset` only when you want to end
 the Interaction Domain and return its controlled windows to the human
-Interaction Domain. Normal graceful EOF preserves the Interaction Domain
-so connector refresh is non-destructive. Set
+Interaction Domain. Normal EOF preserves the private domain and its sandboxed apps.
+Physical window and workspace handoffs return to the human seat on
+disconnect. Review them again before taking control. Set
 `TESSERA_MCP_REVOKE_ON_EXIT=true` only when process exit must destroy its
 Interaction Domain.
 

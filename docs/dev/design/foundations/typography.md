@@ -15,9 +15,9 @@ preference remain incomplete.
 | `caption` | 10 px | Dense secondary annotations |
 | `footnote` | 11 px | Supporting status and metadata |
 | `label` | 12 px | Standard control and row labels |
-| `body` | 13 px | Input and reading text |
+| `body` | 14 px | Input and reading text |
 | `headline` | 15 px | Section and dialog headings |
-| `title` | 20 px | Prominent surface titles |
+| `title` | 18 px | Prominent surface titles |
 | `hero` | 24 px | Singular high-emphasis values |
 
 Use the semantic role, not a raw size, in reusable components. Hierarchy

@@ -1,23 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Tessera Settings · 系统齿轮</title>
   <defs>
     <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#5a6372"/>
       <stop offset="1" stop-color="#2c313a"/>
     </linearGradient>
+    <linearGradient id="settings-steel" x1="0" y1="0" x2="0.15" y2="1">
+      <stop stop-color="#F0F2F1"/><stop offset="1" stop-color="#C8D0D9"/>
+    </linearGradient>
+    <linearGradient id="settings-core" x1="0" y1="0" x2="0.15" y2="1">
+      <stop stop-color="#8DAFCF"/><stop offset="1" stop-color="#7799BF"/>
+    </linearGradient>
   </defs>
   <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#body)"/>
-  <g transform="translate(64 64)" fill="#e9edf3">
-    <g id="tooth">
-      <rect x="-7" y="-40" width="14" height="16" rx="3"/>
-    </g>
-    <use href="#tooth" transform="rotate(45)"/>
-    <use href="#tooth" transform="rotate(90)"/>
-    <use href="#tooth" transform="rotate(135)"/>
-    <use href="#tooth" transform="rotate(180)"/>
-    <use href="#tooth" transform="rotate(225)"/>
-    <use href="#tooth" transform="rotate(270)"/>
-    <use href="#tooth" transform="rotate(315)"/>
-    <circle r="28"/>
-  </g>
-  <circle cx="64" cy="64" r="11" fill="#0a84ff"/>
+  <path fill="url(#settings-steel)" d="M53.34 36.92
+    C55.14 36.21 55.73 35.23 56.02 33.2L56.65 28.45Q57.14 24.65 60.25 24.48Q64 24.25 67.75 24.48Q70.86 24.65 71.35 28.45L71.98 33.2C72.27 35.23 72.86 36.21 74.66 36.92L75.61 37.31
+    C77.39 38.08 78.5 37.81 80.14 36.58L83.94 33.67Q86.97 31.32 89.29 33.4Q92.11 35.89 94.6 38.71Q96.68 41.03 94.33 44.06L91.42 47.86C90.19 49.5 89.92 50.61 90.69 52.39L91.08 53.34
+    C91.79 55.14 92.77 55.73 94.8 56.02L99.55 56.65Q103.35 57.14 103.52 60.25Q103.75 64 103.52 67.75Q103.35 70.86 99.55 71.35L94.8 71.98C92.77 72.27 91.79 72.86 91.08 74.66L90.69 75.61
+    C89.92 77.39 90.19 78.5 91.42 80.14L94.33 83.94Q96.68 86.97 94.6 89.29Q92.11 92.11 89.29 94.6Q86.97 96.68 83.94 94.33L80.14 91.42C78.5 90.19 77.39 89.92 75.61 90.69L74.66 91.08
+    C72.86 91.79 72.27 92.77 71.98 94.8L71.35 99.55Q70.86 103.35 67.75 103.52Q64 103.75 60.25 103.52Q57.14 103.35 56.65 99.55L56.02 94.8C55.73 92.77 55.14 91.79 53.34 91.08L52.39 90.69
+    C50.61 89.92 49.5 90.19 47.86 91.42L44.06 94.33Q41.03 96.68 38.71 94.6Q35.89 92.11 33.4 89.29Q31.32 86.97 33.67 83.94L36.58 80.14C37.81 78.5 38.08 77.39 37.31 75.61L36.92 74.66
+    C36.21 72.86 35.23 72.27 33.2 71.98L28.45 71.35Q24.65 70.86 24.48 67.75Q24.25 64 24.48 60.25Q24.65 57.14 28.45 56.65L33.2 56.02C35.23 55.73 36.21 55.14 36.92 53.34L37.31 52.39
+    C38.08 50.61 37.81 49.5 36.58 47.86L33.67 44.06Q31.32 41.03 33.4 38.71Q35.89 35.89 38.71 33.4Q41.03 31.32 44.06 33.67L47.86 36.58C49.5 37.81 50.61 38.08 52.39 37.31L53.34 36.92Z"/>
+  <circle cx="64" cy="64" r="14.3" fill="#404C5B"/>
+  <circle cx="64" cy="64" r="9.6" fill="url(#settings-core)"/>
 </svg>

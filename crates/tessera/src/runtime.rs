@@ -5,6 +5,7 @@ pub(super) use tessera_wallpaper as wallpaper;
 
 mod app_pick;
 mod apps;
+mod auth;
 mod backdrop;
 mod battery;
 mod bootstrap;
@@ -394,6 +395,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ipc.is_some(),
         child_spawner::ChildSpawner::new(capture_worker.wake_handle())?,
     );
+    // Development sessions must never compete with the host's Polkit agent.
+    let auth = auth::Agent::new(!is_non_drm && !is_preview, &capture_worker);
     // The desktop shell process (ADR-0297) is supervised for the lifetime of
     // this runtime; its first generation starts on the first iteration.
     let shell_process = shell_client::ShellProcess::new(child_spawner::ChildSpawner::new(
@@ -544,6 +547,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         pending_settings: None,
         last_shell_dock: None,
         idle_process,
+        auth,
         shell_process,
         input_method_process,
         published_notifications_revision: None,

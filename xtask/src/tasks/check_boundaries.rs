@@ -37,9 +37,11 @@ const SHELL_COMPOSITOR: &str = "tessera-shell-compositor";
 const SHELL_A11Y: &str = "tessera-shell-a11y";
 
 /// Out-of-process D-Bus system services and the D-Bus wire crate itself that
-/// the compositor binary must never link (ADR-0207, ADR-0242, ADR-0339).
+/// the compositor binary must never link (ADR-0207, ADR-0242, ADR-0339, ADR-0359).
 const COMPOSITOR_FORBIDDEN_BUS_DEPS: &[&str] = &[
     "tessera-dbus",
+    "tessera-mpris",
+    "tessera-auth",
     "tessera-network-system",
     "tessera-bluetooth-system",
 ];
@@ -60,6 +62,7 @@ const SHELL_CLIENT_FORBIDDEN_DEPS: &[&str] = &[
 const DOMAIN_FORBIDDEN_DEPS: &[&str] = &[
     "tessera-ipc",
     "tessera-dbus",
+    "tessera-mpris",
     "tessera-wayland",
     "tessera-wayland-protocols",
     "tessera-wl-client",
@@ -82,6 +85,7 @@ const DOMAIN_FORBIDDEN_DEPS: &[&str] = &[
 const PROTOCOL_FORBIDDEN_DEPS: &[&str] = &[
     "tessera-ipc",
     "tessera-dbus",
+    "tessera-mpris",
     "tessera-wayland",
     "tessera-wayland-protocols",
     "tessera-wl-client",
@@ -136,6 +140,7 @@ const CHROME_COMPONENT_CRATES: &[&str] = &[
 /// Dependencies forbidden in the pure `tessera-shell` core crate (ADR-0349).
 const SHELL_CORE_FORBIDDEN_DEPS: &[&str] = &[
     "tessera-dbus",
+    "tessera-mpris",
     "tessera-launch-services",
     "tessera-assets",
     "tessera-avatar",
@@ -220,7 +225,7 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                 }
                 if name == APPLICATION && COMPOSITOR_FORBIDDEN_BUS_DEPS.contains(&target) {
                     errors.insert(format!(
-                        "tessera must never depend on {target} (ADR-0207, ADR-0242, ADR-0339)"
+                        "tessera must never depend on {target} (ADR-0207, ADR-0242, ADR-0339, ADR-0359)"
                     ));
                 }
                 if name == SHELL_CLIENT && SHELL_CLIENT_FORBIDDEN_DEPS.contains(&target) {
@@ -384,11 +389,12 @@ mod tests {
             "tessera",
             &[
                 ("tessera-dbus", None, false),
+                ("tessera-auth", None, false),
                 ("tessera-network-system", None, false),
                 ("tessera-bluetooth-system", None, false),
             ],
         )];
-        assert_eq!(violations(&packages).len(), 3);
+        assert_eq!(violations(&packages).len(), 4);
     }
 
     #[test]

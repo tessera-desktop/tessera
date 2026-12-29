@@ -14,6 +14,7 @@ negative_knowledge: true
 - Amended by: [ADR-0353](0353-archive-miracast.md) — The station service remains. P2P and sender verification are archived.
 - Date: 2026-11-17
 - Amended by: [ADR-0332](0332-wireless-service-ownership.md) — Kestrel and NetworkManager are the two production wireless providers.
+- Amended by: [ADR-0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) — `tessera-networkd` and its compositor client eliminate timer polling via `poll(2)`/`eventfd`, deadline-driven worker wakeups, and `Condvar` client mailboxes, and separate `wifi_scanning` from `wifi_state`.
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0162](0162-wireless-network-subsystem-and-iwd-bridge.md), [ADR-0190](0190-wireless-backends-are-selected-and-capability-declared.md), [ADR-0191](0191-casting-p2p-belongs-to-the-system-wifi-authority.md), [ADR-0200](0200-event-driven-wireless-subsystem-and-station-lifecycle.md), [ADR-0207](0207-compositor-dbus-isolation-and-prebaked-cursor-strategy.md)
 

@@ -196,6 +196,13 @@ pub fn cancel_battery_alert(shell: &mut Shell) {
     shell.with_component_mut::<BatteryAlert, _>(BatteryAlert::cancel);
 }
 
+pub fn sync_dock_position(shell: &mut Shell, edge: DockPosition) {
+    #[cfg(feature = "chrome-dock")]
+    shell.with_component_mut::<Dock, _>(|dock| dock.sync_position(edge));
+    #[cfg(not(feature = "chrome-dock"))]
+    let _ = (shell, edge);
+}
+
 pub fn summon_dock(shell: &mut Shell, edge: DockPosition) {
     #[cfg(feature = "chrome-dock")]
     {

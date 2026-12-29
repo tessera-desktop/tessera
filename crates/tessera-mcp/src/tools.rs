@@ -143,6 +143,7 @@ pub struct TesseraPlatform {
 }
 
 mod platform;
+mod workspace_handoff;
 
 /// The operation families this bridge can ever request: the catalog the
 /// pairing prompt shows and the compositor-approved ceiling is checked
@@ -168,6 +169,8 @@ fn catalog_ops(mode: BridgeMode) -> Vec<ActorCapability> {
         ];
         if mode == BridgeMode::Workspace {
             ops.push(ActorCapability::LaunchInInteractionDomain);
+        } else if matches!(mode, BridgeMode::PhysicalWorkspace(_)) {
+            ops.push(ActorCapability::ObserveWorkspaces);
         }
         return ops;
     }
@@ -227,6 +230,8 @@ enum ToolKind {
     InteractionDomainStatus,
     InteractionDomainEnsure,
     InteractionDomainLaunchApp,
+    InteractionDomainPreviewWorkspace,
+    InteractionDomainTransferWorkspace,
     InteractionDomainPreviewTransfer,
     InteractionDomainTransferWindow,
     InteractionDomainSetState,
@@ -244,7 +249,7 @@ pub(crate) fn known_tool(name: &str) -> bool {
 }
 
 impl ToolKind {
-    const ALL: [Self; 33] = [
+    const ALL: [Self; 35] = [
         Self::DesktopControl,
         Self::DesktopObserve,
         Self::DesktopCapture,
@@ -268,6 +273,8 @@ impl ToolKind {
         Self::InteractionDomainStatus,
         Self::InteractionDomainEnsure,
         Self::InteractionDomainLaunchApp,
+        Self::InteractionDomainPreviewWorkspace,
+        Self::InteractionDomainTransferWorkspace,
         Self::InteractionDomainPreviewTransfer,
         Self::InteractionDomainTransferWindow,
         Self::InteractionDomainSetState,
@@ -299,10 +306,13 @@ impl ToolKind {
             | Self::InteractionDomainSetState
             | Self::InteractionDomainReset => true,
             Self::AppsList | Self::InteractionDomainLaunchApp => {
-                !matches!(mode, BridgeMode::Window(_))
+                matches!(mode, BridgeMode::Workspace | BridgeMode::Desktop)
+            }
+            Self::InteractionDomainPreviewWorkspace | Self::InteractionDomainTransferWorkspace => {
+                matches!(mode, BridgeMode::PhysicalWorkspace(_))
             }
             Self::InteractionDomainPreviewTransfer | Self::InteractionDomainTransferWindow => {
-                mode != BridgeMode::Workspace
+                matches!(mode, BridgeMode::Window(_) | BridgeMode::Desktop)
             }
             _ => mode == BridgeMode::Desktop,
         }
@@ -334,6 +344,14 @@ impl ToolKind {
         {
             tool.input_schema["properties"]["window_id"]["const"] = json!(id.get());
         }
+        if let BridgeMode::PhysicalWorkspace(id) = mode
+            && matches!(
+                self,
+                Self::InteractionDomainPreviewWorkspace | Self::InteractionDomainTransferWorkspace
+            )
+        {
+            tool.input_schema["properties"]["workspace_id"]["const"] = json!(id);
+        }
         tool
     }
 
@@ -364,6 +382,17 @@ impl ToolKind {
             }
             Self::DesktopJournal => {
                 return grant.capabilities.query && observes(ActorCapability::ObserveJournal);
+            }
+            Self::InteractionDomainPreviewWorkspace | Self::InteractionDomainTransferWorkspace => {
+                return grant.protocol_version >= tessera_protocol::WORKSPACE_HANDOFF_VERSION
+                    && grant.capabilities.query
+                    && observes(ActorCapability::ObserveWorkspaces)
+                    && observes(ActorCapability::ObserveInteractionDomains)
+                    && (self == Self::InteractionDomainPreviewWorkspace
+                        || platform::interaction_domain_op_allowed(
+                            grant,
+                            ActorCapability::TransactInteractionDomain,
+                        ));
             }
             Self::InteractionDomainPreviewTransfer => {
                 return grant.protocol_version
@@ -562,7 +591,7 @@ impl ToolKind {
             Self::LaunchApp => definition(
                 "launch_app",
                 "Launch one catalogued desktop application directly on the desktop (outside any Interaction Domain). Without placement the window opens on the user's current workspace and may take focus. Pass workspace_id to open it on an existing workspace, or new_workspace to open it on a fresh workspace created right after the current one; with either placement the user's view never switches and the window waits on its workspace until the user switches to it. Call apps_list first; never invent desktop ids.",
-                json!({"type":"object","properties":{"desktop_id":{"type":"string","minLength":1,"maxLength":512},"workspace_id":{"type":"integer","minimum":1},"new_workspace":{"type":"boolean"},"workspace_label":{"type":"string","maxLength":128}},"required":["desktop_id"],"additionalProperties":false}),
+                json!({"type":"object","properties":{"desktop_id":{"type":"string","minLength":1,"maxLength":512},"workspace_id":{"type":"integer","minimum":0},"new_workspace":{"type":"boolean"},"workspace_label":{"type":"string","maxLength":128}},"required":["desktop_id"],"additionalProperties":false}),
                 false,
                 false,
             ),
@@ -590,7 +619,7 @@ impl ToolKind {
             Self::MoveWindowToWorkspace => definition(
                 "move_window_to_workspace",
                 "Move a window to a workspace by durable ids and return the commit receipt.",
-                json!({"type":"object","properties":{"window_id":{"type":"integer","minimum":1},"workspace_id":{"type":"integer","minimum":1}},"required":["window_id","workspace_id"],"additionalProperties":false}),
+                json!({"type":"object","properties":{"window_id":{"type":"integer","minimum":1},"workspace_id":{"type":"integer","minimum":0}},"required":["window_id","workspace_id"],"additionalProperties":false}),
                 false,
                 false,
             ),
@@ -631,7 +660,7 @@ impl ToolKind {
             ),
             Self::InteractionDomainStatus => definition(
                 "interaction_domain_status",
-                "Inspect only the Agent Interaction Domain managed by this bridge connector and its controlled or observed interaction groups. Does not create an Interaction Domain.",
+                "Inspect only the Agent Interaction Domain managed by this bridge connector and its controlled or observed interaction groups. Does not create or claim the domain. owns_recovery_lock reports whether this bridge holds its recovery lock.",
                 empty(),
                 true,
                 false,
@@ -647,6 +676,20 @@ impl ToolKind {
                 "interaction_domain_launch_app",
                 "Launch a sandboxed app in the private workspace. Use apps_list for desktop_id. Observe before launch to save view_cursor, then wait for window_opened (v41) and observe to verify. Repeat for multiple apps. This does not switch the human workspace.",
                 json!({"type":"object","properties":{"desktop_id":{"type":"string","minLength":1,"maxLength":512}},"required":["desktop_id"],"additionalProperties":false}),
+                false,
+                false,
+            ),
+            Self::InteractionDomainPreviewWorkspace => definition(
+                "interaction_domain_preview_workspace",
+                "After interaction_domain_ensure, preview the exact groups on the configured physical workspace. Confirm all members and the destination with the user before handoff.",
+                id_schema("workspace_id"),
+                true,
+                false,
+            ),
+            Self::InteractionDomainTransferWorkspace => definition(
+                "interaction_domain_transfer_workspace",
+                "Hand over every reviewed group to the managed domain with read-only mirrors. Submit the unchanged transfer from interaction_domain_preview_workspace. On conflict obtain a fresh review. Release with interaction_domain_reset.",
+                workspace_handoff::transfer_schema(),
                 false,
                 false,
             ),
@@ -744,9 +787,10 @@ fn definition(
 }
 
 fn id_schema(name: &str) -> Value {
+    let minimum = u64::from(name != "workspace_id");
     json!({
         "type": "object",
-        "properties": {name: {"type": "integer", "minimum": 1}},
+        "properties": {name: {"type": "integer", "minimum": minimum}},
         "required": [name],
         "additionalProperties": false
     })
@@ -860,12 +904,6 @@ fn window_id(id: u64) -> Result<WindowId, PlatformError> {
         .ok_or_else(|| invalid("window_id must be greater than zero"))
 }
 
-fn workspace_id(id: u64) -> Result<WorkspaceId, PlatformError> {
-    (id != 0)
-        .then_some(WorkspaceId(id))
-        .ok_or_else(|| invalid("workspace_id must be greater than zero"))
-}
-
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Result<Rect, PlatformError> {
     if width <= 0 || height <= 0 {
         return Err(invalid("width and height must be positive"));
@@ -975,7 +1013,7 @@ fn launch_app_command(args: LaunchAppArgs) -> Result<Command, PlatformError> {
     };
     let placement = if let Some(id) = args.workspace_id {
         Some(LaunchPlacement::Workspace {
-            id: workspace_id(id)?,
+            id: WorkspaceId(id),
         })
     } else if args.new_workspace == Some(true) {
         Some(LaunchPlacement::FreshWorkspace { label })
@@ -1335,6 +1373,9 @@ impl std::fmt::Display for PlatformError {
             Self::Identity(msg) => write!(f, "agent identity continuity failed: {msg}"),
             Self::SmokeVerification(msg) => write!(f, "live smoke verification failed: {msg}"),
             Self::Config(err) => write!(f, "{err}"),
+            Self::InteractionDomain(tessera_ipc::SessionError::AlreadyRunning(_)) => f.write_str(
+                "Another bridge is managing this Interaction Domain. Retry after it resets the domain or exits. For parallel independent agents, configure a different stable TESSERA_MCP_INSTANCE_ID for each connector.",
+            ),
             Self::InteractionDomain(err) => {
                 write!(f, "managed Interaction Domain lifecycle failed: {err}")
             }
@@ -1747,7 +1788,7 @@ mod tests {
         assert!(names.contains(&"window_capture"));
         assert!(names.contains(&"apps_list"));
         assert!(names.contains(&"launch_app"));
-        assert_eq!(names.len(), 33);
+        assert_eq!(names.len(), 35);
     }
 
     #[test]

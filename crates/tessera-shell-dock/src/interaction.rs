@@ -84,14 +84,10 @@ impl Dock {
             }
             self.menu_retire_frames = 5;
         }
-        if self.press.as_ref().is_some_and(|p| p.dragging) {
-            self.drag_retire_frames = 5;
-        }
         self.app_menu.dismiss();
         self.menu_tile = None;
         self.menu_last_envelope = None;
-        self.press = None;
-        self.drag_remove_progress = 0.0;
+        self.cancel_press();
         self.hovered_tile = None;
         self.hover_elapsed = 0.0;
         self.tooltip_tile = None;
@@ -225,11 +221,8 @@ impl Dock {
                         PressTarget::Panel => {
                             if let Some(target) =
                                 Self::edge_drag_target((cursor.x, cursor.y), (disp.x, disp.y))
-                                && target != self.position
                             {
-                                self.position = target;
-                                self.app_menu.set_side(Self::popup_side_for(target));
-                                self.anim_active = true;
+                                self.set_position(target);
                             }
                         }
                         PressTarget::OtherTile(key) => {
@@ -372,6 +365,11 @@ impl Dock {
                 }
             } else if keep_press {
                 self.press = Some(press);
+                if !down {
+                    // A lost grab is not a drop. No future release may
+                    // commit this interrupted gesture.
+                    self.cancel_press();
+                }
             }
         }
 

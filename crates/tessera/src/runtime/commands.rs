@@ -229,6 +229,18 @@ pub(super) fn apply_interaction_domain_action(
             }
             Ok(tessera_protocol::InteractionDomainActionResult::Created { bundle })
         }
+        tessera_protocol::InteractionDomainAction::TransferWorkspace {
+            workspace,
+            expected_revision,
+            mutations,
+        } => server
+            .transact_workspace_handoff(workspace, expected_revision, &mutations)
+            .map(
+                |receipt| tessera_protocol::InteractionDomainActionResult::TransactionCommitted {
+                    receipt,
+                },
+            )
+            .map_err(|error| error.to_string()),
         tessera_protocol::InteractionDomainAction::Transact {
             expected_revision,
             mutations,
@@ -294,7 +306,8 @@ pub(super) fn interaction_domain_action_invalidates_capture(
         tessera_protocol::InteractionDomainAction::Revoke {
             interaction_domain, ..
         } => std::collections::BTreeSet::from([*interaction_domain]),
-        tessera_protocol::InteractionDomainAction::Transact { mutations, .. } => mutations
+        tessera_protocol::InteractionDomainAction::TransferWorkspace { mutations, .. }
+        | tessera_protocol::InteractionDomainAction::Transact { mutations, .. } => mutations
             .iter()
             .filter_map(|mutation| {
                 match mutation {
@@ -322,7 +335,8 @@ pub(super) fn interaction_domains_explicitly_stopped(
         tessera_protocol::InteractionDomainAction::Revoke {
             interaction_domain, ..
         } => std::collections::BTreeSet::from([*interaction_domain]),
-        tessera_protocol::InteractionDomainAction::Transact { mutations, .. } => mutations
+        tessera_protocol::InteractionDomainAction::TransferWorkspace { mutations, .. }
+        | tessera_protocol::InteractionDomainAction::Transact { mutations, .. } => mutations
             .iter()
             .filter_map(|mutation| match mutation {
                 tessera_authority::interaction_domain::InteractionDomainMutation::SetState {

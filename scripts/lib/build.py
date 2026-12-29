@@ -14,6 +14,7 @@ from . import optics
 # Cargo package names and their installed session executables.
 PACKAGES = {
     "tessera": "tessera",
+    "tessera-auth": "tessera-auth",
     "tessera-idle": "tessera-idle",
     "tessera-lock": "tessera-lock",
     "tessera-settings": "tessera-settings",
@@ -145,6 +146,10 @@ def verify_binaries(binaries, local, *, require_stripped=False):
         section = optics.run("readelf", *flags, binary, capture=True)
         if require_stripped and re.search(r"\s\.symtab\s", section):
             raise ValueError(f"{binary} retains a symbol table, expected a stripped release")
+        # ADR-0359. Native linkage bypasses Cargo's crate boundary checks.
+        if binary.name != "tessera-auth" and re.search(
+                r"\(NEEDED\).*?\[(?:.*/)?libpolkit-(?:agent|gobject)-1\.so", section):
+            raise ValueError(f"{binary} links Polkit outside tessera-auth")
         needed = re.findall(r"\(NEEDED\).*?\[((?:.*/)?liboptics_[a-z0-9_]+\.so[^\]]*)\]", section)
         components = {Path(lib).name.removeprefix("liboptics_").split(".")[0] for lib in needed}
         if (not local and needed) or (local and binary.name in OPTICS_CLIENTS

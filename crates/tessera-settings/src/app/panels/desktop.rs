@@ -407,7 +407,7 @@ mod tests {
         panels.wallpaper_step(&device, &mut host, &wake, &locale);
         // Simulate a previous theme still rendering when the selection changes.
         let previous = DesktopPreferences {
-            theme: Some("forest".into()),
+            theme: Some("iris".into()),
             ..Default::default()
         };
         panels.desktop.requested.as_mut().unwrap().design = Design::for_preferences(&previous);

@@ -86,7 +86,9 @@ impl CompositorRuntime<'_> {
         for event in text {
             had_input = true;
             non_cursor_input = true;
-            self.server.text_input_event(&event);
+            if !self.auth.owns_input() {
+                self.server.text_input_event(&event);
+            }
         }
         for event in gestures {
             had_input = true;
@@ -199,7 +201,8 @@ impl CompositorRuntime<'_> {
         // changing the focused Wayland surface. Ownership remains fixed until
         // the matching release, even when the overlay opens or closes between
         // those two events.
-        let keyboard_captured = !session_locked && self.shell.captures_keyboard();
+        let keyboard_captured =
+            self.auth.owns_input() || (!session_locked && self.shell.captures_keyboard());
         if !events.is_empty() {
             let classified = self.classify_physical_events(
                 &events,
@@ -313,7 +316,7 @@ impl CompositorRuntime<'_> {
                     // HUD ([INV-SKYLIGHT-03], ADR-0255): any non-Super key
                     // cancels a pending bare tap so Super chords never
                     // trigger the HUD.
-                    if session_locked {
+                    if session_locked || self.auth.owns_input() {
                         self.double_super.reset();
                     } else if let Some(kc) = prepared.and_then(|p| p.key_char()) {
                         let is_super_key = matches!(kc.keysym, 0xffeb | 0xffec);
@@ -392,10 +395,18 @@ impl CompositorRuntime<'_> {
                                             | tessera_desktop::keybind::Action::CycleFocusBack
                                     )
                                 });
-                            if let Some(action) = reel_action.or_else(|| {
-                                self.keymap
-                                    .match_key_during_keyboard_capture(kc.mods, kc.keysym)
-                            }) {
+                            if let Some(action) = reel_action
+                                .or_else(|| {
+                                    self.keymap
+                                        .match_key_during_keyboard_capture(kc.mods, kc.keysym)
+                                })
+                                .filter(|action| {
+                                    // Configurable bindings (including bare characters)
+                                    // must not open other UI while entering credentials.
+                                    !self.auth.owns_input()
+                                        || matches!(action, tessera_desktop::keybind::Action::Lock)
+                                })
+                            {
                                 chrome_actions[event_index] =
                                     Some(keybinding_invocation(action, event_cursor, kc));
                             } else {
@@ -493,7 +504,12 @@ impl CompositorRuntime<'_> {
                     } else if let Some(invocation) = chrome_actions[event_index] {
                         self.dispatch_keybinding(invocation, session_locked);
                     } else if let Some(key) = chrome_key_chars[event_index] {
-                        self.shell.key_char(key);
+                        if self.auth.owns_input() {
+                            // An already closed panel silently drops the remaining keys.
+                            self.shell.auth_key_char(key);
+                        } else {
+                            self.shell.key_char(key);
+                        }
                     }
                     // Escape cancels instead of committing when the later
                     // Super release from this batch is observed.
@@ -591,6 +607,10 @@ impl CompositorRuntime<'_> {
                         && self
                             .shell
                             .captures_pointer_at(route_cursor.0, route_cursor.1, display);
+                    if captured && button == 0x110 {
+                        self.shell
+                            .primary_button(route_cursor, display, state.is_pressed());
+                    }
                     if matches!(button, 0x110 | 0x111) {
                         route_down[(button - 0x110) as usize] = state.is_pressed();
                         self.shell.route_hot_zone_pointer(

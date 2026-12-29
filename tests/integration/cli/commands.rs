@@ -282,6 +282,9 @@ impl Handler for CtlHandler {
                         results: Vec::new(),
                     },
             }),
+            InteractionDomainAction::TransferWorkspace { .. } => {
+                Err("CLI fixture has no physical workspace to hand off".into())
+            }
             InteractionDomainAction::Revoke {
                 interaction_domain,
                 fallback,
@@ -1218,7 +1221,7 @@ fn config_validate_rejects_missing_and_malformed_theme_files() {
     }
     std::fs::write(
         &theme,
-        include_str!("../../../crates/tessera-theme/themes/forest.toml"),
+        include_str!("../../../crates/tessera-theme/themes/iris.toml"),
     )
     .unwrap();
     assert!(validate().is_ok());

@@ -1520,8 +1520,8 @@ mod tests {
 
         let frosted = design.with_material(tessera_desktop::settings::Material::Frosted);
         let frosted_body = frosted.surfaces.for_role(SurfaceRole::Menu);
-        assert_eq!(frosted_body.border, frosted.colors.popover_border);
-        assert!(frosted_body.border_width > 0.0);
+        assert_eq!(frosted_body.border.components().3, 0);
+        assert_eq!(frosted_body.border_width, 0.0);
 
         let hc = design.with_contrast(tessera_desktop::settings::Contrast::High);
         let hc_body = hc.surfaces.for_role(SurfaceRole::Menu);

@@ -1,0 +1,21 @@
+[package]
+name = "tessera-auth"
+description = "Session-scoped polkit authentication agent for Tessera"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc.workspace = true
+log.workspace = true
+tessera-env.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+pkg-config.workspace = true
+
+[lints]
+workspace = true

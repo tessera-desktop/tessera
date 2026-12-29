@@ -4,8 +4,8 @@ use tessera_theme::{ColorTheme, Rgb, Variant, builtin, parse};
 fn bundled_definitions_use_the_public_schema() {
     for (name, src) in [
         ("default", include_str!("../themes/default.toml")),
-        ("forest", include_str!("../themes/forest.toml")),
-        ("ocean", include_str!("../themes/ocean.toml")),
+        ("iris", include_str!("../themes/iris.toml")),
+        ("clay", include_str!("../themes/clay.toml")),
     ] {
         assert_eq!(builtin(name), Some(parse(src).unwrap()));
         for invalid in [

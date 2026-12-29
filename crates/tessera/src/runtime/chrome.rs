@@ -10,16 +10,16 @@ use std::sync::Arc;
 use tessera_desktop::hot_zone::{HotZonePlace, HotZoneTarget};
 use tessera_desktop::window::{Window, WindowId};
 use tessera_desktop::workspace::WorkspaceId;
-use tessera_primitives::{Point, Rect};
+use tessera_primitives::{Point, Rect, input::KeyChar};
 use tessera_shell::Shell;
 use tessera_shell::component::Input;
 use tessera_shell_compositor::layout::vista::VistaLayout;
 use tessera_shell_compositor::{
-    AgentActivity, AgentFeedback, Aperture, AppPickParams, AppPicker, CapabilityPickParams,
-    CapabilityPickResult, CapabilityPrompt, ConfirmAnswer, ConfirmPickParams, ConfirmPrompt,
-    ControlledWindowGuard, HotZones, Ink, InkAction, InkStroke, InteractionDomainIntent,
-    MirrorMove, PickerMode, Reel, ReelPresentation, SecretPrompt, SecretPromptParams, Vista,
-    VistaPickMode,
+    AgentActivity, AgentFeedback, Aperture, AppPickParams, AppPicker, AuthEvent, AuthPromptParams,
+    AuthUpdate, CapabilityPickParams, CapabilityPickResult, CapabilityPrompt, ConfirmAnswer,
+    ConfirmPickParams, ConfirmPrompt, ControlledWindowGuard, HotZones, Ink, InkAction, InkStroke,
+    InteractionDomainIntent, MirrorMove, PickerMode, Reel, ReelPresentation, SecretPrompt,
+    SecretPromptParams, Vista, VistaPickMode,
 };
 
 pub(super) trait CompositorChrome {
@@ -78,6 +78,10 @@ pub(super) trait CompositorChrome {
     fn take_app_pick_confirmed(&mut self) -> Option<String>;
     fn take_app_pick_cancelled(&mut self) -> bool;
 
+    fn start_auth_prompt(&mut self, params: AuthPromptParams);
+    fn update_auth_prompt(&mut self, update: AuthUpdate);
+    fn auth_key_char(&mut self, key: KeyChar);
+    fn take_auth_event(&mut self) -> Option<AuthEvent>;
     fn start_secret_prompt(&mut self, params: SecretPromptParams);
     fn cancel_secret_prompt(&mut self);
     fn secret_prompt_active(&self) -> bool;
@@ -299,6 +303,23 @@ impl CompositorChrome for Shell {
     fn take_app_pick_cancelled(&mut self) -> bool {
         self.component_mut::<AppPicker>()
             .is_some_and(AppPicker::take_cancelled)
+    }
+
+    fn start_auth_prompt(&mut self, params: AuthPromptParams) {
+        self.with_component_mut::<SecretPrompt, _>(|prompt| prompt.start_auth_prompt(params));
+    }
+
+    fn update_auth_prompt(&mut self, update: AuthUpdate) {
+        self.with_component_mut::<SecretPrompt, _>(|panel| panel.update_auth_prompt(update));
+    }
+
+    fn auth_key_char(&mut self, key: KeyChar) {
+        self.with_component_mut::<SecretPrompt, _>(|panel| panel.auth_key_char(&key));
+    }
+
+    fn take_auth_event(&mut self) -> Option<AuthEvent> {
+        self.component_mut::<SecretPrompt>()
+            .and_then(SecretPrompt::take_auth_event)
     }
 
     fn start_secret_prompt(&mut self, params: SecretPromptParams) {

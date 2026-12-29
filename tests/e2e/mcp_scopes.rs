@@ -1,6 +1,5 @@
-//! Full-stack three-scope MCP Computer-Use E2E suite (`window`, `workspace`,
-//! and `desktop`) against the real `tessera` compositor and `tessera-mcp`
-//! binaries.
+//! Full-stack MCP computer-use E2E suite against the real compositor and
+//! `tessera-mcp` binaries.
 //!
 //! Architecture:
 //! - Launches an outer `host` compositor (`AutomationBackend::from_env()`,
@@ -36,6 +35,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use crate::common::driver::{AutomationBackend, DesktopDriver, DriverConfig};
 
 const EVDEV_KEY_ESC: u32 = 1;
+const EVDEV_KEY_TAB: u32 = 15;
 const EVDEV_KEY_ENTER: u32 = 28;
 const EVDEV_KEY_A: u32 = 30;
 const EVDEV_BTN_LEFT: u32 = 0x110;
@@ -984,7 +984,7 @@ impl NestedHarness {
     }
 
     /// Send an MCP request and wait for its reply, automatically approving any
-    /// `CapabilityPrompt` or `ConfirmPickStyle::Grant` dialog via real `Enter`
+    /// `CapabilityPrompt` or `ConfirmPickStyle::Grant` dialog via real Tab, then Enter
     /// key events delivered from `host` into `desktop` once the modal appears.
     fn send_with_enter_approval(
         &mut self,
@@ -1035,6 +1035,8 @@ impl NestedHarness {
             if count_diff_pixels(&baseline, &current, modal_region, 12) > 400
                 && last_enter.elapsed() >= Duration::from_millis(1500)
             {
+                // Deny has initial focus. Move explicitly to Allow.
+                self.host.press_key(EVDEV_KEY_TAB).unwrap();
                 self.host.press_key(EVDEV_KEY_ENTER).unwrap();
                 last_enter = Instant::now();
                 sent_enter = true;
@@ -1090,6 +1092,7 @@ impl NestedHarness {
 
         // 2. Verify ADR-0317 invariant: Enter must NOT approve desktop handoff.
         if verify_enter_ignored {
+            self.host.press_key(EVDEV_KEY_TAB).unwrap();
             self.host.press_key(EVDEV_KEY_ENTER).unwrap();
             std::thread::sleep(Duration::from_millis(120));
             assert!(
@@ -1099,13 +1102,13 @@ impl NestedHarness {
         }
 
         // 3. Compute exact Allow button center in outer host coordinates.
-        // ConfirmPrompt: panel_w=460, panel_h=194 (5 body lines), pad=16, btn=96x30.
+        // ConfirmPrompt: panel_w=460, panel_h=196 (5 body lines), pad=16, btn=96x32.
         let panel_x = self.outer_rect.origin.x + (self.outer_rect.size.w - 460) / 2;
-        let panel_y = self.outer_rect.origin.y + (self.outer_rect.size.h - 194) / 2;
+        let panel_y = self.outer_rect.origin.y + (self.outer_rect.size.h - 196) / 2;
         let allow_x = panel_x + 460 - 16 - 48;
-        let allow_y = panel_y + 194 - 16 - 15;
+        let allow_y = panel_y + 196 - 16 - 16;
 
-        // First move arms `desktop_display` on the opening layout; second step
+        // First move presents the pointer over Allow. The second step
         // delivers a fresh press + release inside the Allow button.
         self.host.move_pointer(allow_x, allow_y).unwrap();
         std::thread::sleep(Duration::from_millis(80));
@@ -1196,6 +1199,7 @@ fn mcp_external_window_peer() {
         if Instant::now() >= next_enter {
             let current = harness.host.capture_output_image().unwrap();
             if count_diff_pixels(&baseline, &current, region, 12) > 4000 {
+                harness.host.press_key(EVDEV_KEY_TAB).unwrap();
                 harness.host.press_key(EVDEV_KEY_ENTER).unwrap();
                 next_enter = Instant::now() + Duration::from_millis(600);
             }
@@ -1889,4 +1893,128 @@ fn mcp_desktop_scope_allow_handoff_act_pause_and_escape() {
 
     ai.finish();
     harness.desktop.assert_no_presentation_errors();
+}
+
+/// Exercise both directions of exclusion through real paired connections.
+/// The bridges preserve their private domains on EOF.
+#[test]
+fn concurrent_physical_handoffs_exclude_ancestors_and_release_on_disconnect() {
+    let mut h = NestedHarness::spawn();
+    let data = tempfile::tempdir().unwrap();
+    let mut apps = Vec::new();
+    let mut windows = Vec::new();
+    for name in ["org.tessera.First", "org.tessera.Second"] {
+        apps.push(TargetWaylandApp::spawn(
+            h.desktop.runtime_dir(),
+            h.desktop.wayland_display(),
+            name,
+            name,
+            true,
+        ));
+        windows.push(
+            h.desktop
+                .wait_for_window(Duration::from_secs(6), |w| {
+                    w.app_id.as_deref() == Some(name) && w.transition.is_none()
+                })
+                .unwrap()
+                .id
+                .0,
+        );
+    }
+    let workspace = h.desktop.active_workspace_id().unwrap().0;
+    let mut pair = |mode: &str, id: &str| {
+        let mut ai = AsyncMcpClient::spawn(
+            h.desktop.ipc_socket(),
+            h.desktop.runtime_dir(),
+            data.path(),
+            mode,
+            id,
+            id,
+        );
+        let list = h.send_with_enter_approval(&mut ai, "tools/list", json!({}), id);
+        assert!(list["result"]["tools"].is_array(), "{list}");
+        if mode != "desktop" {
+            parse_tool_json(&h.call_tool_with_enter_approval(
+                &mut ai,
+                "interaction_domain_ensure",
+                json!({}),
+            ));
+        }
+        ai
+    };
+    let mut first = pair(&format!("window:{}", windows[0]), "First window");
+    let mut second = pair(&format!("window:{}", windows[1]), "Second window");
+    let mut entire = pair(
+        &format!("physical-workspace:{workspace}"),
+        "Whole workspace",
+    );
+    let mut desktop = pair("desktop", "Whole desktop");
+    let request = json!({"workspace_id": workspace});
+    let preview = "interaction_domain_preview_workspace";
+    let commit = "interaction_domain_transfer_workspace";
+    let before =
+        parse_tool_json(&h.call_tool_with_enter_approval(&mut entire, preview, request.clone()));
+    assert_eq!(before["transfer"]["groups"].as_array().unwrap().len(), 2);
+    for (ai, window) in [(&mut first, windows[0]), (&mut second, windows[1])] {
+        let review = parse_tool_json(&h.call_tool_with_enter_approval(
+            ai,
+            "interaction_domain_preview_transfer",
+            json!({"window_id":window}),
+        ));
+        let result = parse_tool_json(&h.call_tool_with_enter_approval(
+            ai,
+            "interaction_domain_transfer_window",
+            review["transfer"].clone(),
+        ));
+        assert_eq!(result["status"], "committed");
+    }
+    let denied = h.call_tool_with_enter_approval(&mut entire, commit, before["transfer"].clone());
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    first.finish();
+    let partial = h.call_tool_with_enter_approval(&mut entire, preview, request.clone());
+    assert_eq!(partial["result"]["isError"], true, "{partial}");
+    // Abrupt transport loss must have the same effect as a graceful EOF.
+    drop(second);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let review = loop {
+        let reply = h.call_tool_with_enter_approval(&mut entire, preview, request.clone());
+        if reply["result"]["isError"] == false {
+            break parse_tool_json(&reply);
+        }
+        assert!(Instant::now() < deadline, "handoffs not returned: {reply}");
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    let result = parse_tool_json(&h.call_tool_with_enter_approval(
+        &mut entire,
+        commit,
+        review["transfer"].clone(),
+    ));
+    assert_eq!(result["receipt"]["results"].as_array().unwrap().len(), 2);
+    let denied = h.call_desktop_control_with_allow_click(&mut desktop, "start", false);
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    assert!(denied.to_string().contains("delegated"), "{denied}");
+    let reset = parse_tool_json(&h.call_tool_with_enter_approval(
+        &mut entire,
+        "interaction_domain_reset",
+        json!({}),
+    ));
+    assert_eq!(reset["status"], "revoked");
+    parse_tool_json(&h.call_tool_with_enter_approval(
+        &mut entire,
+        "interaction_domain_ensure",
+        json!({}),
+    ));
+    let review = parse_tool_json(&h.call_tool_with_enter_approval(&mut entire, preview, request));
+    let active =
+        parse_tool_json(&h.call_desktop_control_with_allow_click(&mut desktop, "start", false));
+    assert_eq!(active["state"], "active");
+    let denied = h.call_tool_with_enter_approval(&mut entire, commit, review["transfer"].clone());
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    assert!(
+        denied.to_string().contains("physical desktop reserved"),
+        "{denied}"
+    );
+    desktop.finish();
+    entire.finish();
+    h.desktop.assert_no_presentation_errors();
 }

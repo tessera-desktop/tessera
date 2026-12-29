@@ -123,7 +123,11 @@ impl ActorSessionRegistry {
         principal: Option<ActorPrincipal>,
         policy: ActorSessionPolicy,
     ) -> Result<ActorSessionSnapshot, String> {
-        self.prune_terminal();
+        // Expiry must be drained by expire_due, including a session that
+        // expired during authorize just before this new connection arrived.
+        // Dropping that snapshot here would strand its physical handoffs.
+        self.sessions
+            .retain(|_, record| record.snapshot.state != ActorSessionState::Revoked);
         if self.sessions.len() >= MAX_RETAINED_ACTOR_SESSIONS {
             return Err("Actor session registry is at capacity".into());
         }
@@ -241,6 +245,16 @@ impl ActorSessionRegistry {
         revoked
     }
 
+    /// Locate a principal's frame-owned reservations without extending its
+    /// sessions or revoking unrelated capabilities on those connections.
+    pub fn connections_for_principal(&self, principal: &str) -> Vec<u64> {
+        self.sessions
+            .values()
+            .filter(|record| record.snapshot.principal.as_deref() == Some(principal))
+            .map(|record| record.snapshot.connection_id)
+            .collect()
+    }
+
     /// Revoke and forget every live context owned by a durable principal.
     /// The returned ids let the caller cascade revocation into resource and
     /// observation registries without coupling those registries together.
@@ -279,15 +293,6 @@ impl ActorSessionRegistry {
 
     pub fn snapshot(&self, id: ActorSessionId) -> Option<ActorSessionSnapshot> {
         self.sessions.get(&id).map(|record| record.snapshot.clone())
-    }
-
-    fn prune_terminal(&mut self) {
-        self.sessions.retain(|_, record| {
-            matches!(
-                record.snapshot.state,
-                ActorSessionState::Active | ActorSessionState::Suspended
-            )
-        });
     }
 
     fn transition(&mut self, id: ActorSessionId, target: ActorSessionState) -> Result<(), String> {
@@ -383,7 +388,10 @@ mod tests {
             .start(2, Some(second), ActorSessionPolicy::default())
             .unwrap();
 
+        assert_eq!(sessions.connections_for_principal("prin_a"), vec![1]);
+        assert_eq!(sessions.connections_for_principal("prin_b"), vec![2]);
         assert_eq!(sessions.revoke_principal(&first), vec![a.clone()]);
+        assert!(sessions.connections_for_principal("prin_a").is_empty());
         assert!(sessions.authorize(a.id).is_err());
         assert!(sessions.authorize(b.id).is_ok());
     }
@@ -396,6 +404,10 @@ mod tests {
             .unwrap();
         sessions.sessions.get_mut(&session.id).unwrap().expires_at = Instant::now();
 
+        assert!(sessions.authorize(session.id).is_err());
+        sessions
+            .start(8, None, ActorSessionPolicy::default())
+            .unwrap();
         let expired = sessions.expire_due();
         assert_eq!(expired.len(), 1);
         assert_eq!(expired[0].id, session.id);

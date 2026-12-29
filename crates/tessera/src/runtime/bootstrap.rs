@@ -485,7 +485,7 @@ pub(super) fn init_ipc_and_ingress(
         frame_mailbox::<InteractionDomainActorActionRequest>(capture_worker.wake_handle());
     let (observation_discard_tx, observation_discard_rx) =
         frame_mailbox::<ObservationDiscardRequest>(capture_worker.wake_handle());
-    let (actor_disconnect_tx, actor_disconnect_rx) = std::sync::mpsc::channel::<u64>();
+    let (actor_cleanup_tx, actor_cleanup_rx) = std::sync::mpsc::channel::<u64>();
     let (stream_control_tx, stream_control_rx) =
         frame_mailbox::<StreamControlRequest>(capture_worker.wake_handle());
     let (idle_control_tx, idle_control_rx) =
@@ -546,7 +546,7 @@ pub(super) fn init_ipc_and_ingress(
             desktop_requests: desktop_tx,
             actor_actions: actor_action_tx,
             observation_discards: observation_discard_tx,
-            actor_disconnects: actor_disconnect_tx,
+            actor_cleanup: actor_cleanup_tx,
             stream_controls: stream_control_tx,
             idle_controls: idle_control_tx,
             pick_controls: pick_control_tx,
@@ -658,7 +658,7 @@ pub(super) fn init_ipc_and_ingress(
             desktop_rx,
             actor_action_rx,
             observation_discard_rx,
-            actor_disconnect_rx,
+            actor_cleanup_rx,
             stream_control_rx,
             idle_control_rx,
             pick_rx: pick_control_rx,

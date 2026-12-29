@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::{BackendKind, BluetoothNotice, BluetoothSnapshot};
 
 /// Bumped whenever [`Request`] or [`Event`] changes shape.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A command from the compositor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,7 @@ pub enum Request {
     Subscribe,
     SetEnabled { enabled: bool },
     Scan,
+    StopScan,
     Pair { address: String },
     Connect { address: String },
     Disconnect { address: String },
@@ -115,6 +116,7 @@ mod tests {
             Request::Subscribe,
             Request::SetEnabled { enabled: true },
             Request::Scan,
+            Request::StopScan,
             Request::Pair {
                 address: "AA:BB:CC:DD:EE:01".to_owned(),
             },
@@ -149,6 +151,7 @@ mod tests {
                     backend: BackendKind::Bluez,
                     enabled: Some(true),
                     state: BluetoothLinkState::Connected,
+                    scanning: true,
                     devices: vec![BluetoothDevice {
                         address: "AA:BB:CC:DD:EE:01".to_owned(),
                         name: "Headphones".to_owned(),

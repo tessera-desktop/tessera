@@ -44,6 +44,6 @@ pub use schema::{
     SettingsSnapshot, SlowFrameEntry, StreamCursorMode, StreamPixelFormat, StreamTarget,
     SystemAction, SystemStatus, TransactOp, TransactOpResult, TransactPrecondition,
     TransactReceipt, TransactResult, UNIFIED_ENTRY_VERSION, VirtualOutputSpec,
-    WORKSPACE_AUTHORITY_VERSION, WORKSPACE_INPUT_MIN_PROTOCOL_VERSION, WindowCapture,
-    check_settings_version, settings_action_capability, system_action_capability,
+    WORKSPACE_AUTHORITY_VERSION, WORKSPACE_HANDOFF_VERSION, WORKSPACE_INPUT_MIN_PROTOCOL_VERSION,
+    WindowCapture, check_settings_version, settings_action_capability, system_action_capability,
 };

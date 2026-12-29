@@ -40,11 +40,22 @@ impl DesktopRuntime {
         self.consent_epoch
     }
 
-    fn redeem(&mut self, consent: Option<DesktopConsent>) -> Result<Option<u64>, String> {
+    fn redeem(
+        &mut self,
+        consent: Option<DesktopConsent>,
+        delegated: bool,
+    ) -> Result<Option<u64>, String> {
         let consent = consent
             .filter(|c| c.epoch == self.consent_epoch)
             .ok_or("desktop confirmation expired")?;
         self.advance_consent_epoch();
+        // Consume even an approval that raced a group transfer. The user
+        // must approve again after the group returns to the human seat.
+        if delegated {
+            return Err(
+                "physical window or workspace delegated; release it before desktop control".into(),
+            );
+        }
         Ok(consent.resume_from)
     }
 
@@ -88,6 +99,7 @@ impl CompositorRuntime<'_> {
         self.prompts.pending_pick.is_some()
             || self.prompts.pending_app_pick.is_some()
             || self.prompts.pending_secret_prompt.is_some()
+            || self.auth.active()
             || self.prompts.pending_confirm_pick.is_some()
             || self.prompts.pending_capability_pick.is_some()
             || self.pending_display_revert.is_some()
@@ -197,7 +209,10 @@ impl CompositorRuntime<'_> {
                 return Err("physical input or protected UI takes priority".into());
             }
             DesktopAction::Start => {
-                if let Some(previous) = self.desktop.redeem(consent)? {
+                if let Some(previous) = self
+                    .desktop
+                    .redeem(consent, self.server.has_physical_delegations())?
+                {
                     lease.resume_confirmed(&actor, previous, now)?;
                 } else {
                     lease.start_confirmed(actor.clone(), deadline, now)?;
@@ -456,11 +471,22 @@ mod tests {
         };
         let stale = desktop.advance_consent_epoch();
         desktop.advance_consent_epoch();
-        assert!(desktop.redeem(consent(stale)).is_err());
-        assert!(desktop.redeem(None).is_err());
+        assert!(desktop.redeem(consent(stale), false).is_err());
+        assert!(desktop.redeem(None, false).is_err());
         let fresh = desktop.advance_consent_epoch();
-        assert_eq!(desktop.redeem(consent(fresh)), Ok(Some(42)));
-        assert!(desktop.redeem(consent(fresh)).is_err());
+        assert_eq!(desktop.redeem(consent(fresh), false), Ok(Some(42)));
+        assert!(desktop.redeem(consent(fresh), false).is_err());
+    }
+
+    #[test]
+    fn a_physical_handoff_during_consent_blocks_start_and_resume_without_replay() {
+        for resume_from in [None, Some(4)] {
+            let mut desktop = DesktopRuntime::default();
+            let epoch = desktop.advance_consent_epoch();
+            let consent = || Some(DesktopConsent { epoch, resume_from });
+            assert!(desktop.redeem(consent(), true).is_err());
+            assert!(desktop.redeem(consent(), false).is_err());
+        }
     }
 
     #[test]

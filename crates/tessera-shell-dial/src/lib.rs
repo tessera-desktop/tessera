@@ -289,6 +289,10 @@ pub struct Dial {
     pub(crate) wifi_last_click: Option<(std::time::Instant, f32)>,
     pub(crate) wifi_expanded_ssid: Option<String>,
     pub(crate) bluetooth_expanded_address: Option<String>,
+    /// True after Dial requested a Bluetooth scan until confirmed by snapshot
+    /// or cancelled, so a fast open-and-close still releases BlueZ discovery
+    /// (`[INV-BT-RELEASE-ON-EXIT]`, ADR-0364).
+    pub(crate) bluetooth_scan_requested: bool,
     scan: scan::ScanIndicator,
     /// Test-only tray contents standing in for a session bus.
     #[cfg(test)]
@@ -322,7 +326,8 @@ impl Dial {
             let device = unsafe { optics_gfx::Device::borrow_raw(device.as_raw()) };
             TrayProjection::new(device, handle)
         });
-        let mut panel = Self::bare(notifications);
+        let profile = Profile::current().unwrap_or_else(|_| Profile::fallback());
+        let mut panel = Self::bare(notifications, profile);
         let portrait_config = PortraitConfig::current();
         let avatar = match Portrait::load_photo(device, &portrait_config) {
             Ok(loaded) => loaded,
@@ -349,7 +354,7 @@ impl Dial {
         panel
     }
 
-    fn bare(notifications: Arc<Mutex<NotificationQueue>>) -> Dial {
+    fn bare(notifications: Arc<Mutex<NotificationQueue>>, profile: Profile) -> Dial {
         Dial {
             open: false,
             surface: Sheet::Controls,
@@ -374,7 +379,7 @@ impl Dial {
             reduced_motion: false,
             prev_down: false,
             status: SystemStatus::default(),
-            profile: Profile::current().unwrap_or_else(|_| Profile::fallback()),
+            profile,
             avatar: None,
             portrait_config: PortraitConfig::new(Vec::new()),
             device: None,
@@ -422,6 +427,7 @@ impl Dial {
             wifi_last_click: None,
             wifi_expanded_ssid: None,
             bluetooth_expanded_address: None,
+            bluetooth_scan_requested: false,
             scan: scan::ScanIndicator::default(),
             #[cfg(test)]
             test_cells: Vec::new(),
@@ -431,7 +437,17 @@ impl Dial {
     /// Construct a headless Dial without a GPU device, tray, or D-Bus
     /// sources — suitable for offline previews and headless unit tests.
     pub fn headless(notifications: Arc<Mutex<NotificationQueue>>) -> Dial {
-        Self::bare(notifications)
+        // Public preview images must never contain the local login or hostname.
+        Self::bare(
+            notifications,
+            Profile {
+                username: "mira".into(),
+                display_name: "Mira".into(),
+                initials: "M".into(),
+                groups: Vec::new(),
+                hostname: "tessera".into(),
+            },
+        )
     }
 
     /// Test constructor without a GPU device, tray, or bus.
@@ -580,8 +596,10 @@ impl Dial {
         }
     }
 
-    /// Clear transient input on departure and request a scan when entering
-    /// a wireless device page.
+    /// Clear transient input on departure, release active Bluetooth discovery
+    /// when leaving the Bluetooth page, and start on-demand discovery only
+    /// when entering a wireless page whose radio is powered and not connected
+    /// (ADR-0364).
     pub(crate) fn show_page(&mut self, page: Page, out: &mut ChromeEvents) {
         if self.rendering_outgoing || self.page == page {
             return;
@@ -594,13 +612,30 @@ impl Dial {
             }
             Page::Bluetooth => {
                 self.bluetooth_expanded_address = None;
+                if self.status.bluetooth_scanning || self.bluetooth_scan_requested {
+                    self.bluetooth_scan_requested = false;
+                    out.system_actions.push(SystemAction::StopBluetoothScan);
+                }
             }
             Page::Main | Page::Sound | Page::Microphone | Page::Profiles => {}
         }
         match page {
-            Page::Wifi => out.system_actions.push(SystemAction::ScanWifi),
+            Page::Wifi => {
+                if self.status.wifi_enabled == Some(true)
+                    && self.status.wifi_state
+                        == tessera_desktop::system::WifiLinkState::Disconnected
+                    && !self.status.wifi_scanning
+                {
+                    out.system_actions.push(SystemAction::ScanWifi);
+                }
+            }
             Page::Bluetooth => {
-                if self.status.bluetooth_enabled == Some(true) {
+                if self.status.bluetooth_enabled == Some(true)
+                    && self.status.bluetooth_state
+                        == tessera_desktop::system::BluetoothLinkState::Idle
+                    && !self.status.bluetooth_scanning
+                {
+                    self.bluetooth_scan_requested = true;
                     out.system_actions.push(SystemAction::ScanBluetooth);
                 }
             }
@@ -646,7 +681,13 @@ impl Dial {
         let dt = input.dt().max(0.0);
         self.advance(dt);
         self.reload_avatar_if_ready();
-        if self.open && self.surface == Sheet::Controls && self.page == Page::Main {
+        let show_media = self.open && self.surface == Sheet::Controls && self.page == Page::Main;
+        if let Some(media) = &self.media {
+            media
+                .visible
+                .store(show_media, std::sync::atomic::Ordering::Relaxed);
+        }
+        if show_media {
             self.refresh_media();
         }
         self.frame_prepared = true;
@@ -938,7 +979,7 @@ impl Dial {
             sections.push(FADER_H * faders as f32 + FADER_PAD * 2.0);
         }
         if self.now_playing.available {
-            sections.push(MEDIA_H);
+            sections.push(self.now_playing.height());
         }
         if self.has_sni_cells() {
             sections.push(TRAY_ROW_H);
@@ -1373,6 +1414,9 @@ impl Chrome for Dial {
             ChromeUpdate::AppCatalog(catalog) => self.icons = catalog.icons.clone(),
             ChromeUpdate::SystemStatus(status) => {
                 self.status = status.clone();
+                if self.status.bluetooth_scanning || self.status.bluetooth_enabled != Some(true) {
+                    self.bluetooth_scan_requested = false;
+                }
                 if self.open {
                     if self.reduced_motion
                         && let Some(target) = self.active_power_target()

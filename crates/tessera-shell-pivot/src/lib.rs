@@ -195,7 +195,7 @@ impl Pivot {
             .motion
             .current_height()
             .unwrap_or_else(|| rendering::target_panel_height(&self.state, display));
-        rendering::panel_rect_with_height(display, height, self.motion.visibility)
+        rendering::panel_rect_with_height(display, height, self.motion.travel())
     }
 
     /// Update application catalog and cached icons.
@@ -566,6 +566,48 @@ mod tests {
         let mut input = Input::default();
         input.set_dt(dt);
         input
+    }
+
+    #[test]
+    fn reveal_rebounds_only_in_position_and_stops_scheduling_frames() {
+        let display = (1280.0, 800.0);
+        let bounds = rendering::max_panel_rect(display);
+        let input = Input::new(display, 1.0 / 120.0);
+        let mut pivot = Pivot::new();
+        pivot.state.open();
+        let rest = rendering::panel_rect_with_height(display, pivot.current_panel(display).h, 1.0);
+        let mut peak = 0.0_f32;
+        for _ in 0..60 {
+            let opacity = pivot.motion.visibility;
+            pivot.prepare_frame_state(&input);
+            let panel = pivot.current_panel(display);
+            assert!((opacity..=1.0).contains(&pivot.motion.visibility));
+            assert_eq!(panel.h, rest.h);
+            assert!(panel.y >= bounds.y && panel.y + panel.h <= bounds.y + bounds.h);
+            peak = peak.max(panel.y - rest.y);
+        }
+        assert!((0.4..=0.6).contains(&peak));
+        assert_eq!(pivot.current_panel(display), rest);
+        assert_eq!(pivot.motion.visibility, 1.0);
+        assert!(!pivot.anim_pending());
+    }
+
+    #[test]
+    fn reduced_motion_finishes_an_active_rebound_in_one_frame() {
+        let display = (1280.0, 800.0);
+        let mut pivot = Pivot::new();
+        pivot.state.open();
+        let input = Input::new(display, 1.0 / 60.0);
+        for _ in 0..10 {
+            pivot.prepare_frame_state(&input);
+        }
+        assert!(pivot.motion.travel() > 1.0);
+        assert!(pivot.anim_pending());
+        pivot.reduced_motion = true;
+        pivot.prepare_frame_state(&Input::new(display, 0.0));
+        assert_eq!(pivot.motion.travel(), 1.0);
+        assert_eq!(pivot.motion.visibility, 1.0);
+        assert!(!pivot.anim_pending());
     }
 
     #[test]

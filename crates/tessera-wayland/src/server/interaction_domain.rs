@@ -1,4 +1,5 @@
 use crate::*;
+use tessera_primitives::{InteractionGroupId, WorkspaceId};
 
 impl Server {
     /// Point-in-time authority state for the shell and IPC layers.
@@ -775,6 +776,75 @@ impl Server {
             .preview_transfer(window, target, retain_source_as_observer)?)
     }
 
+    /// True while at least one group has been delegated from the human seat.
+    pub fn has_physical_delegations(&self) -> bool {
+        self.state.authority.has_physical_delegations()
+    }
+
+    /// Bind the just-committed physical transfer to the requesting connection.
+    pub fn bind_physical_handoff(&mut self, group: InteractionGroupId, connection: u64) {
+        self.state
+            .authority
+            .bind_physical_handoff(group, connection);
+    }
+
+    /// Additional frame-time check for a connection-bound physical group.
+    pub fn physical_input_permitted(
+        &self,
+        window: tessera_primitives::WindowId,
+        connection: u64,
+    ) -> bool {
+        self.state
+            .authority
+            .physical_input_permitted(window, connection)
+    }
+
+    pub fn validate_physical_recipient(
+        &self,
+        domain: InteractionDomainId,
+        connection: u64,
+    ) -> Result<(), String> {
+        if !self
+            .state
+            .authority
+            .physical_recipient_permitted(domain, connection)
+        {
+            return Err("physical handoff belongs to another connection".into());
+        }
+        Ok(())
+    }
+
+    pub fn physical_handoffs_for_connection(
+        &self,
+        connection: u64,
+    ) -> Vec<InteractionDomainMutation> {
+        self.state
+            .authority
+            .physical_handoffs_for_connection(connection)
+    }
+
+    /// Check ordinary IPC transfers immediately before the frame-thread commit.
+    pub fn validate_physical_handoff(
+        &self,
+        mutations: &[InteractionDomainMutation],
+    ) -> Result<(), String> {
+        self.state
+            .authority
+            .validate_physical_handoff(&self.state.workspaces, mutations)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The live workspace and authority revision are both checked in the same
+    /// operation that migrates the affected clients and updates their seats.
+    pub fn transact_workspace_handoff(
+        &mut self,
+        workspace: WorkspaceId,
+        expected_revision: u64,
+        mutations: &[InteractionDomainMutation],
+    ) -> Result<InteractionDomainTransactionReceipt, InteractionDomainRuntimeError> {
+        self.commit_interaction_domains(Some(expected_revision), mutations, Some(workspace))
+    }
+
     /// Commit a bounded, optimistic Interaction Domain transaction and then apply its
     /// infallible protocol/runtime consequences. XKB objects needed by resume
     /// operations and target-seat existence are prepared before the authority
@@ -783,6 +853,15 @@ impl Server {
         &mut self,
         expected_revision: Option<u64>,
         mutations: &[InteractionDomainMutation],
+    ) -> Result<InteractionDomainTransactionReceipt, InteractionDomainRuntimeError> {
+        self.commit_interaction_domains(expected_revision, mutations, None)
+    }
+
+    fn commit_interaction_domains(
+        &mut self,
+        expected_revision: Option<u64>,
+        mutations: &[InteractionDomainMutation],
+        workspace: Option<WorkspaceId>,
     ) -> Result<InteractionDomainTransactionReceipt, InteractionDomainRuntimeError> {
         let mut prepared_keyboards = std::collections::BTreeMap::new();
         let mut output_membership_before = std::collections::BTreeMap::new();
@@ -849,10 +928,24 @@ impl Server {
             }
         }
 
-        let receipt = self
-            .state
-            .authority
-            .transact(expected_revision, mutations)?;
+        let receipt = match workspace {
+            Some(id) => {
+                let workspace = self
+                    .state
+                    .workspaces
+                    .workspace(id)
+                    .ok_or(InteractionDomainError::WorkspaceMembershipChanged(id))?;
+                self.state.authority.transact_workspace_handoff(
+                    workspace,
+                    expected_revision.ok_or(InteractionDomainError::InvalidWorkspaceHandoff)?,
+                    mutations,
+                )?
+            }
+            None => self
+                .state
+                .authority
+                .transact(expected_revision, mutations)?,
+        };
 
         for (mutation, result) in mutations.iter().zip(&receipt.results) {
             match result {

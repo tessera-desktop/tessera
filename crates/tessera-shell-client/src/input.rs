@@ -40,7 +40,9 @@ impl Pointer {
         self.cursor = Some((position.0 as f32, position.1 as f32));
     }
 
-    pub fn left(&mut self) {
+    /// Return true if loss of focus synthesised a primary release.
+    pub fn left(&mut self) -> bool {
+        let interrupted = self.down[0];
         self.cursor = None;
         self.scroll_frame = ScrollFrame::default();
         self.steps = (0., 0.);
@@ -52,6 +54,7 @@ impl Pointer {
                 self.released[index] = true;
             }
         }
+        interrupted
     }
 
     pub fn button(&mut self, button: u32, pressed: bool) {
@@ -294,10 +297,13 @@ mod tests {
         pointer.moved((5.0, 5.0));
         pointer.button(BTN_LEFT, true);
         let _ = pointer.take_frame((100.0, 100.0), 0.0);
-        pointer.left();
+        assert!(pointer.left());
         assert!(pointer.position().is_none());
         let input = pointer.take_frame((100.0, 100.0), 0.0);
         assert!(input.mouse_released(MouseButton::Left));
         assert!(!input.mouse_down(MouseButton::Left));
+        pointer.button(BTN_LEFT, true);
+        pointer.button(BTN_LEFT, false);
+        assert!(!pointer.left(), "a real release preceding leave is a drop");
     }
 }

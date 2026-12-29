@@ -1,0 +1,14 @@
+# Mosaic iris palette. Status colors inherit the matching default variant.
+schema_version = 1
+
+[dark]
+accent = "#B3A2FF"
+background = "#181722"
+surface = "#242231"
+foreground = "#F7F5FF"
+
+[light]
+accent = "#6853CF"
+background = "#F0EFF6"
+surface = "#F9F8FE"
+foreground = "#211F31"

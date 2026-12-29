@@ -261,7 +261,7 @@ pub(super) struct IpcIngress {
     pub(super) desktop_rx: FrameInbox<DesktopRequest>,
     pub(super) actor_action_rx: FrameInbox<InteractionDomainActorActionRequest>,
     pub(super) observation_discard_rx: FrameInbox<ObservationDiscardRequest>,
-    pub(super) actor_disconnect_rx: std::sync::mpsc::Receiver<u64>,
+    pub(super) actor_cleanup_rx: std::sync::mpsc::Receiver<u64>,
     pub(super) stream_control_rx: FrameInbox<StreamControlRequest>,
     pub(super) idle_control_rx: FrameInbox<IdleControlRequest>,
     pub(super) pick_rx: FrameInbox<PickControlRequest>,
@@ -485,6 +485,7 @@ pub(super) struct CompositorRuntime<'engine> {
     pub(super) idle_process: session::IdleProcess,
     /// The supervised desktop shell process (ADR-0297).
     pub(super) shell_process: shell_client::ShellProcess,
+    pub(super) auth: auth::Agent,
     /// The supervised Wayland input-method daemon (ADR-0307).
     pub(super) input_method_process: input_method::InputMethodProcess,
     /// The notification-history revision last announced over IPC.

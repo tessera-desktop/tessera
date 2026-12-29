@@ -668,7 +668,10 @@ impl CompositorRuntime<'_> {
                     });
                 self.probes.status_refresh_tx.request_full();
             }
-            Action::Lock => self.idle_process.lock_now(),
+            Action::Lock => {
+                self.auth.cancel(&mut self.shell);
+                self.idle_process.lock_now();
+            }
             Action::Quit => {
                 let cmd = tessera_protocol::Command::Quit;
                 apply_command_and_journal(
@@ -784,6 +787,10 @@ impl CompositorRuntime<'_> {
         } = work;
         // Process client protocol traffic.
         self.server.dispatch();
+        // A lock can be acquired during dispatch, after prompt admission.
+        if self.desktop_unavailable() {
+            self.auth.cancel(&mut self.shell);
+        }
         self.server.filter_physical_keys(&mut events);
         let session_locked = self.server.session_locked();
         if session_locked {
@@ -849,64 +856,79 @@ impl CompositorRuntime<'_> {
     pub(super) fn reclaim_all_delegated_groups(&mut self) {
         let snapshot = self.server.interaction_domain_snapshot();
         let mutations = snapshot.reclaim_mutations();
-        if mutations.is_empty() {
-            return;
-        }
-        let action = tessera_protocol::InteractionDomainAction::Transact {
-            expected_revision: Some(snapshot.revision),
-            mutations,
-        };
-        let before_revision = snapshot.revision;
-        match apply_interaction_domain_action(self.server, None, action.clone()) {
-            Ok(_) => {
-                self.interaction_domains.observations.discard_all();
-                self.live
-                    .cancel_all_actor_waiters("Interaction Domain reclaimed by physical user");
-                self.capture.capture_worker.invalidate_security_context();
-                if let Some(pending) = self
-                    .interaction_domains
-                    .pending_interaction_domain_capture
-                    .take()
-                {
-                    refuse_capture_target(
-                        &self.capture.capture_worker,
-                        CaptureTarget::InteractionDomainReply {
-                            context: pending.context,
-                            reply: pending.reply,
-                        },
-                        "Interaction Domain reclaimed by physical user".into(),
+        self.reclaim_groups(&mutations, tessera_protocol::Origin::Chrome);
+    }
+
+    /// Physical reclaim and connection loss share the same invalidation and
+    /// journal path. The frame thread processes the entire plan before input.
+    pub(super) fn reclaim_groups(
+        &mut self,
+        mutations: &[tessera_authority::interaction_domain::InteractionDomainMutation],
+        origin: tessera_protocol::Origin,
+    ) {
+        for batch in mutations.chunks(64) {
+            let before_revision = self.server.interaction_domain_revision();
+            let action = tessera_protocol::InteractionDomainAction::Transact {
+                expected_revision: Some(before_revision),
+                mutations: batch.to_vec(),
+            };
+            match apply_interaction_domain_action(self.server, None, action.clone()) {
+                Ok(_) => {
+                    self.interaction_domains.observations.discard_all();
+                    // set_interaction_domains below interrupts only the domains
+                    // losing authority. A closing peer must not cancel an
+                    // unrelated agent's wait for a window to appear.
+                    if matches!(origin, tessera_protocol::Origin::Chrome) {
+                        self.live
+                            .cancel_all_actor_waiters("Physical user reclaimed control");
+                    }
+                    self.capture.capture_worker.invalidate_security_context();
+                    if let Some(pending) = self
+                        .interaction_domains
+                        .pending_interaction_domain_capture
+                        .take()
+                    {
+                        refuse_capture_target(
+                            &self.capture.capture_worker,
+                            CaptureTarget::InteractionDomainReply {
+                                context: pending.context,
+                                reply: pending.reply,
+                            },
+                            "Interaction Domain control returned to the physical seat".into(),
+                            &self.journal,
+                            &self.ipc,
+                        );
+                    }
+                    let updated = self.server.interaction_domain_snapshot();
+                    self.interaction_domains.last_interaction_domain_revision =
+                        Some(updated.revision);
+                    self.live.set_interaction_domains(updated.clone());
+                    self.shell.set_interaction_domains(updated.clone());
+                    journal_mutation_effect_and_broadcast(
                         &self.journal,
                         &self.ipc,
+                        self.start.elapsed().as_millis() as u64,
+                        origin.clone(),
+                        tessera_protocol::JournalMutation::InteractionDomain {
+                            action,
+                            before_revision,
+                            after_revision: updated.revision,
+                        },
+                        tessera_protocol::Effect::Applied,
+                    );
+                    if let Some(ipc) = &self.ipc {
+                        ipc.broadcast(tessera_protocol::Event::InteractionDomainsChanged {
+                            revision: updated.revision,
+                        });
+                    }
+                    log::info!(
+                        "returned delegated groups to human domain (r{})",
+                        updated.revision
                     );
                 }
-                let updated = self.server.interaction_domain_snapshot();
-                self.interaction_domains.last_interaction_domain_revision = Some(updated.revision);
-                self.live.set_interaction_domains(updated.clone());
-                self.shell.set_interaction_domains(updated.clone());
-                journal_mutation_effect_and_broadcast(
-                    &self.journal,
-                    &self.ipc,
-                    self.start.elapsed().as_millis() as u64,
-                    tessera_protocol::Origin::Chrome,
-                    tessera_protocol::JournalMutation::InteractionDomain {
-                        action,
-                        before_revision,
-                        after_revision: updated.revision,
-                    },
-                    tessera_protocol::Effect::Applied,
-                );
-                if let Some(ipc) = &self.ipc {
-                    ipc.broadcast(tessera_protocol::Event::InteractionDomainsChanged {
-                        revision: updated.revision,
-                    });
+                Err(error) => {
+                    log::error!("physical reclaim failed: {error}");
                 }
-                log::info!(
-                    "physical reclaim gesture returned all delegated groups to human domain (r{})",
-                    updated.revision
-                );
-            }
-            Err(error) => {
-                log::warn!("physical reclaim gesture failed: {error}");
             }
         }
     }

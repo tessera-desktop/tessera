@@ -1,14 +1,15 @@
 //! The current detail page owns the scan affordance. Discovery itself is
-//! owned by the service, including scans initiated outside this sheet.
+//! owned by the service, including scans initiated outside this sheet
+//! (ADR-0364).
 use super::*;
 use optics_ui::{IconId, IconPath, VectorIcon};
-use tessera_desktop::system::{BluetoothLinkState, WifiLinkState};
 
 const FRAMES: usize = 48;
 const PERIOD: f32 = 1.2;
 
 pub(super) struct ScanButton {
     pub id: &'static str,
+    pub label: &'static str,
     pub enabled: bool,
     pub scanning: bool,
     pub icon: IconId,
@@ -33,8 +34,8 @@ impl Default for ScanIndicator {
 impl Dial {
     fn scanning(&self) -> bool {
         match self.page {
-            Page::Wifi => self.status.wifi_state == WifiLinkState::Scanning,
-            Page::Bluetooth => self.status.bluetooth_state == BluetoothLinkState::Scanning,
+            Page::Wifi => self.status.wifi_scanning,
+            Page::Bluetooth => self.status.bluetooth_scanning,
             _ => false,
         }
     }
@@ -66,10 +67,17 @@ impl Dial {
             f.register_icon(&arrow(index))
                 .unwrap_or_else(|| tessera_design::icons::Glyph::RotateCw.id())
         });
+        let scanning = self.scanning();
+        let label = if self.page == Page::Bluetooth && scanning {
+            "Stop scan"
+        } else {
+            "Scan"
+        };
         ScanButton {
             id,
+            label,
             enabled,
-            scanning: self.scanning(),
+            scanning,
             icon,
         }
     }
@@ -158,7 +166,7 @@ mod tests {
         panel.surface = Sheet::Controls;
         panel.page = Page::Wifi;
         assert!(!panel.scan_animating());
-        panel.status.wifi_state = WifiLinkState::Scanning;
+        panel.status.wifi_scanning = true;
         let mut ui = optics_ui::Ui::headless().unwrap();
         let input = Input::new((120.0, 120.0), 0.016);
         let mut frame = |panel: &mut Dial| {
@@ -180,7 +188,7 @@ mod tests {
         panel.reduced_motion = false;
         panel.page = Page::Bluetooth;
         assert!(!panel.scan_animating());
-        panel.status.bluetooth_state = BluetoothLinkState::Scanning;
+        panel.status.bluetooth_scanning = true;
         assert!(panel.scan_animating());
         panel.open = false;
         assert!(!panel.scan_animating());

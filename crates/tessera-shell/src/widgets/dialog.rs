@@ -3,8 +3,6 @@
 use optics_ui::{Frame, LayoutOpts, Rect};
 use tessera_design::{Design, SurfaceRole, materials};
 
-use crate::widgets::geom::contains;
-
 /// Standard modal dialog width for Tessera prompts.
 pub const DEFAULT_MODAL_WIDTH: f32 = 460.0;
 /// Standard modal inner padding.
@@ -12,15 +10,9 @@ pub const DEFAULT_MODAL_PAD: f32 = 16.0;
 /// Standard title row height.
 pub const DEFAULT_TITLE_HEIGHT: f32 = 24.0;
 /// Standard action button height.
-pub const DEFAULT_BUTTON_HEIGHT: f32 = 30.0;
+pub const DEFAULT_BUTTON_HEIGHT: f32 = tessera_design::mosaic::CORE.size.control;
 /// Standard action button width for binary yes/no dialogs.
 pub const DEFAULT_BUTTON_WIDTH: f32 = 96.0;
-
-/// Standard labels for the four ADR-0088 runtime grant persistence levels:
-/// Deny, Allow once, This session, Always.
-pub const GRANT_LABELS: [&str; 4] = ["Deny", "Allow once", "This session", "Always"];
-/// The index of the default affirmative grant option ("Allow once").
-pub const GRANT_ACCENT_INDEX: usize = 1;
 
 /// Style variant for action buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -30,6 +22,20 @@ pub enum ActionButtonStyle {
     Default,
     /// Accented affirmative button (e.g. primary action or "Allow once").
     Accented,
+    /// Keyboard focus is independent of pointer hover.
+    Focused,
+    AccentedFocused,
+}
+
+impl ActionButtonStyle {
+    #[must_use]
+    pub fn with_focus(self, focused: bool) -> Self {
+        match (self, focused) {
+            (Self::Default, true) => Self::Focused,
+            (Self::Accented, true) => Self::AccentedFocused,
+            _ => self,
+        }
+    }
 }
 
 /// Paint a modal's full-output veil.
@@ -80,11 +86,26 @@ pub fn render_action_button(
     state: tessera_design::PointerState,
     design: &Design,
 ) {
+    let focused = matches!(
+        style,
+        ActionButtonStyle::Focused | ActionButtonStyle::AccentedFocused
+    );
     let feedback = match style {
-        ActionButtonStyle::Accented => design.interaction.primary,
-        ActionButtonStyle::Default => design.interaction.button,
+        ActionButtonStyle::Accented | ActionButtonStyle::AccentedFocused => {
+            design.interaction.primary
+        }
+        ActionButtonStyle::Default | ActionButtonStyle::Focused => design.interaction.button,
     };
-    let bg = feedback.paint(frame, id, state);
+    let filled = matches!(
+        style,
+        ActionButtonStyle::Accented | ActionButtonStyle::AccentedFocused
+    );
+    let painted = feedback.paint(frame, id, state);
+    let bg = if focused && !filled && design.contrast != tessera_desktop::settings::Contrast::High {
+        design.colors.application_surface
+    } else {
+        painted
+    };
 
     frame.place(
         id,
@@ -92,6 +113,14 @@ pub fn render_action_button(
             rect,
             LayoutOpts {
                 bg,
+                border_width: if focused
+                    && design.contrast == tessera_desktop::settings::Contrast::High
+                {
+                    2.0
+                } else {
+                    0.0
+                },
+                border: design.colors.high_contrast_border,
                 corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
                 padding: optics_ui::Insets::ZERO,
                 ..materials::surface_layout()
@@ -99,7 +128,6 @@ pub fn render_action_button(
         ),
         |frame| {
             frame.centered(rect.w, rect.h, |frame| {
-                let filled = style == ActionButtonStyle::Accented;
                 if filled {
                     frame.push_style(optics_ui::Style::new().with_fg(design.colors.on_accent));
                 }
@@ -107,6 +135,7 @@ pub fn render_action_button(
                     label,
                     &optics_ui::LabelOpts {
                         size: design.typography.body,
+                        weight: if focused { 700.0 } else { 500.0 },
                         ..Default::default()
                     },
                 );
@@ -116,33 +145,4 @@ pub fn render_action_button(
             });
         },
     );
-}
-
-/// Render the four standard ADR-0088 runtime grant buttons:
-/// `Deny` `Allow once` `This session` `Always`.
-pub fn render_grant_action_buttons(
-    frame: &mut Frame,
-    base_id: &str,
-    rects: &[Rect; 4],
-    cursor: (f32, f32),
-    down: bool,
-    design: &Design,
-) {
-    for (index, (&rect, &label)) in rects.iter().zip(GRANT_LABELS.iter()).enumerate() {
-        let is_hovered = contains(rect, cursor.0, cursor.1);
-        let style = if index == GRANT_ACCENT_INDEX {
-            ActionButtonStyle::Accented
-        } else {
-            ActionButtonStyle::Default
-        };
-        render_action_button(
-            frame,
-            &format!("{base_id}-grant-{index}"),
-            rect,
-            label,
-            style,
-            tessera_design::PointerState::at(is_hovered, down),
-            design,
-        );
-    }
 }

@@ -14,6 +14,7 @@ negative_knowledge: true
 - Date: 2026-12-23
 - Deciders: Tessera Maintainers
 - Amends: [ADR-0175](0175-bluetooth-peripheral-subsystem-and-bluez-bridge.md), [ADR-0207](0207-compositor-dbus-isolation-and-prebaked-cursor-strategy.md)
+- Amended by: [ADR-0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) — `tessera-bluetoothd` moves to D-Bus signal-driven updates, `poll(2)`/`eventfd` accept and deadline-driven worker sleep, explicit `Request::StopScan`, and orthogonal `scanning` state.
 - Related: [ADR-0242](0242-networkmanager-owns-station-networking-behind-a-neutral-service.md), [ADR-0281](0281-session-loss-and-service-stop-are-bounded.md), [ADR-0159](0159-package-boundaries-follow-capabilities.md)
 
 ---

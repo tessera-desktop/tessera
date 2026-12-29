@@ -174,7 +174,7 @@ impl Dial {
                         if header.back_clicked {
                             self.show_page(Page::Main, out);
                         }
-                        if header.refresh_clicked && wifi_active {
+                        if header.refresh_clicked && wifi_active && !is_scanning {
                             out.system_actions.push(SystemAction::ScanWifi);
                         }
                         if header.toggle_clicked {

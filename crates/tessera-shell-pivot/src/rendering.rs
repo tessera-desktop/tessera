@@ -36,6 +36,8 @@ pub const EMPTY_HEIGHT: f32 = 68.0;
 pub const MAX_VISIBLE_RESULTS: usize = 7;
 pub const ICON_SIZE: f32 = 24.0;
 pub const REVEAL_SLIDE_PX: f32 = 10.0;
+// Reserve one extra logical pixel for the rebound, including retargets.
+const MAX_REVEAL_TRAVEL: f32 = 1.0 + 1.0 / REVEAL_SLIDE_PX;
 
 const CLEAR_BTN_SIZE: f32 = 28.0;
 
@@ -148,12 +150,12 @@ pub(super) fn target_selection_geometry(state: &PivotState) -> Option<(f32, f32)
 
 /// Panel placement rect for an explicit animated height and reveal progress.
 #[must_use]
-pub(super) fn panel_rect_with_height(display: (f32, f32), height: f32, progress: f32) -> Rect {
+pub(super) fn panel_rect_with_height(display: (f32, f32), height: f32, travel: f32) -> Rect {
     let width = PANEL_MAX_WIDTH.min((display.0 - PANEL_SIDE_MARGIN * 2.0).max(1.0));
     let max_h = (display.1 - top(display) - PANEL_SIDE_MARGIN).max(1.0);
     Rect {
         x: (display.0 - width) * 0.5,
-        y: top(display) - (1.0 - progress.clamp(0.0, 1.0)) * REVEAL_SLIDE_PX,
+        y: top(display) - (1.0 - travel.clamp(0.0, MAX_REVEAL_TRAVEL)) * REVEAL_SLIDE_PX,
         w: width,
         h: height.clamp(SEARCH_HEIGHT.min(max_h), max_h),
     }
@@ -165,7 +167,9 @@ pub(super) fn max_panel_rect(display: (f32, f32)) -> Rect {
     let max_list_h =
         MATH_ROW_HEIGHT + (MAX_VISIBLE_RESULTS.saturating_sub(1) as f32) * (ROW_HEIGHT + GROUP_GAP);
     let height = SEARCH_HEIGHT + SEARCH_LIST_GAP + max_list_h + PANEL_INSET_BOTTOM;
-    panel_rect_with_height(display, height, 1.0)
+    let mut bounds = panel_rect_with_height(display, height, 0.0);
+    bounds.h += MAX_REVEAL_TRAVEL * REVEAL_SLIDE_PX;
+    bounds
 }
 
 /// The I-beam and text editing must cover the same part of the search bar.

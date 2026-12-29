@@ -59,6 +59,7 @@ impl CompositorRuntime<'_> {
             journal: &self.journal,
             live: &self.live,
             pending_app_pick: &mut self.prompts.pending_app_pick,
+            auth: &mut self.auth,
             pending_secret_prompt: &mut self.prompts.pending_secret_prompt,
             desktop: &mut self.desktop,
             pending_confirm_pick: &mut self.prompts.pending_confirm_pick,
@@ -100,6 +101,7 @@ pub(super) struct ShellChromeDrainParts<'a> {
     >,
     pub(super) live: &'a std::sync::Arc<LiveState>,
     pub(super) pending_app_pick: &'a mut Option<PendingAppPick>,
+    pub(super) auth: &'a mut auth::Agent,
     pub(super) pending_secret_prompt: &'a mut Option<PendingSecretPrompt>,
     pub(super) desktop: &'a mut DesktopRuntime,
     pub(super) pending_confirm_pick: &'a mut Option<PendingConfirmPick>,
@@ -145,6 +147,9 @@ pub(super) fn drain_shell_chrome_events_parts(parts: ShellChromeDrainParts<'_>) 
             .reply
             .send(Ok(tessera_protocol::AppPickResult::Cancelled));
     }
+    parts
+        .auth
+        .deliver(parts.shell, parts.server.session_locked());
     // Secret-prompt delivery (the vault password unlock's compositor side).
     if let Some(value) = parts.shell.take_secret_prompt_confirmed()
         && let Some(pick) = parts.pending_secret_prompt.take()
@@ -265,6 +270,15 @@ pub(super) fn drain_shell_chrome_events_parts(parts: ShellChromeDrainParts<'_>) 
         let result = apply_interaction_domain_action(parts.server, None, action.clone());
         match &result {
             Ok(_) => {
+                // A user handoff wins over even a paused desktop reservation.
+                if parts.server.has_physical_delegations() {
+                    parts
+                        .live
+                        .desktop_lease
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .end();
+                }
                 // ADR-0299: Invalidate all outstanding Actor observations on any
                 // chrome-initiated Interaction Domain authority change.
                 parts.observations.discard_all();

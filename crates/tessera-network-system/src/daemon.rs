@@ -1,35 +1,37 @@
-//! The out-of-process network service (ADR-0242).
+//! The out-of-process network service (ADR-0242, ADR-0364).
 //!
 //! One long-lived process owns the system D-Bus connection, a backend, and a
 //! neutral [`NetworkSnapshot`]. The compositor connects to a per-user Unix
 //! socket, subscribes, and sends verbs. The wire format is the 4-byte
 //! big-endian length + JSON framing in [`tessera_network::protocol`].
 //!
+//! Both the accept loop (`poll(2)` + `eventfd`) and the worker loop
+//! (deadline-driven `Receiver::recv` woken by D-Bus signals) perform zero
+//! periodic timer wakeups while idle (`[INV-RADIO-ZERO-IDLE-WAKEUP]`).
 //! The service never fabricates a reading: when no backend answers, it publishes
 //! `available = false` with empty state (`[INV-ARCH-82]`, ADR-0190).
 
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tessera_env::signals::ShutdownSignal;
 use tessera_network::protocol::{Event, PROTOCOL_VERSION, Request, read_frame, write_frame};
 use tessera_network::{BackendKind, NetworkBackend, NetworkSnapshot};
 
 use crate::selection::{DaemonBackend, open_backend};
 
-const IDLE_CADENCE: Duration = Duration::from_millis(250);
 /// Backoff before re-running backend selection when no service answered.
 const BACKEND_RETRY: Duration = Duration::from_secs(10);
 /// Backoff before asking a live backend that stopped answering to refresh.
 /// Recover from a service restart or a bus reconnect within the same session.
 const LIVENESS_RETRY: Duration = Duration::from_secs(5);
-const ACCEPT_POLL: Duration = Duration::from_millis(50);
 /// How long the service waits for its worker to finish after the stop signal.
 /// The unit's `TimeoutStopSec` is 5 s; a worker parked in a blocking D-Bus call
 /// is uncancellable, so the wait is bounded well inside it (ADR-0281).
@@ -54,23 +56,31 @@ impl Default for DaemonOptions {
 
 struct DaemonState {
     status: NetworkSnapshot,
-    subscribers: Vec<Sender<Event>>,
+    next_subscriber_id: u64,
+    subscribers: Vec<(u64, Sender<Event>)>,
 }
 
-/// Run the service until the socket is closed or a client sends `Shutdown`.
+enum WorkerMsg {
+    Command(Request),
+    Wake,
+}
+
+/// Run the service until signalled or a client sends `Shutdown`.
 pub fn run(options: DaemonOptions) -> Result<(), String> {
-    let shutdown = Arc::new(AtomicBool::new(false));
-    tessera_env::signals::install_shutdown_flag_into(&shutdown)
+    let shutdown =
+        ShutdownSignal::new().map_err(|error| format!("could not create shutdown fd: {error}"))?;
+    shutdown
+        .install_signal_handlers()
         .map_err(|error| format!("could not install signal handlers: {error}"))?;
     run_until(options, shutdown)
 }
 
-/// [`run`] with the stop flag supplied by the caller.
+/// [`run`] with the stop signal supplied by the caller.
 ///
 /// The unit stops this service with `SIGTERM`, and the stop sequence must be
-/// exercisable without signalling the test process, so the flag is the seam
+/// exercisable without signalling the test process, so the signal is the seam
 /// (ADR-0281).
-fn run_until(options: DaemonOptions, shutdown: Arc<AtomicBool>) -> Result<(), String> {
+fn run_until(options: DaemonOptions, shutdown: ShutdownSignal) -> Result<(), String> {
     let listener = bind_socket(&options.socket)
         .map_err(|error| format!("could not bind {}: {error}", options.socket.display()))?;
     listener
@@ -90,28 +100,36 @@ fn run_until(options: DaemonOptions, shutdown: Arc<AtomicBool>) -> Result<(), St
     }
     let state = Arc::new(Mutex::new(DaemonState {
         status: initial,
+        next_subscriber_id: 1,
         subscribers: Vec::new(),
     }));
     let (commands, worker) = spawn_worker(options.backend, backend, state.clone())
         .map_err(|error| format!("could not start the network worker: {error}"))?;
 
-    while !shutdown.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let state = state.clone();
-                let commands = commands.clone();
-                let shutdown = shutdown.clone();
-                thread::Builder::new()
-                    .name("tessera-network-client".into())
-                    .spawn(move || handle_client(stream, state, commands, shutdown))
-                    .ok();
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL);
-            }
+    loop {
+        match shutdown.wait_readable(listener.as_raw_fd()) {
+            Ok(false) => break,
+            Ok(true) => loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let state = state.clone();
+                        let commands = commands.clone();
+                        let shutdown = shutdown.clone();
+                        thread::Builder::new()
+                            .name("tessera-network-client".into())
+                            .spawn(move || handle_client(stream, state, commands, shutdown))
+                            .ok();
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => {
+                        log::warn!("network service: accept failed: {error}");
+                        break;
+                    }
+                }
+            },
             Err(error) => {
-                log::warn!("network service: accept failed: {error}");
-                thread::sleep(ACCEPT_POLL);
+                log::warn!("network service: poll failed: {error}");
+                break;
             }
         }
     }
@@ -119,12 +137,9 @@ fn run_until(options: DaemonOptions, shutdown: Arc<AtomicBool>) -> Result<(), St
     // Stop accepting first: the socket path must be gone before anything is
     // waited on, so a client can never reconnect into a half-stopped service.
     let _ = std::fs::remove_file(&options.socket);
-    // Ask the worker to stop instead of dropping the sender and hoping every
-    // client thread does the same. A client that never disconnects holds a
-    // `Sender` clone, which would keep the channel open and `join` blocked —
-    // that is precisely how this service reached the unit's stop timeout and
-    // was SIGKILLed on every logout (ADR-0281).
-    let _ = commands.send(Request::Shutdown);
+    // Ask the worker to stop explicitly instead of relying on channel closure
+    // (ADR-0281).
+    let _ = commands.send(WorkerMsg::Command(Request::Shutdown));
     if !join_within(worker, SHUTDOWN_JOIN) {
         log::warn!(
             "network service: worker did not stop within {SHUTDOWN_JOIN:?} \
@@ -156,45 +171,102 @@ fn spawn_worker(
     choice: DaemonBackend,
     mut backend: Box<dyn NetworkBackend>,
     state: Arc<Mutex<DaemonState>>,
-) -> io::Result<(Sender<Request>, thread::JoinHandle<()>)> {
-    let (commands, receiver) = mpsc::channel::<Request>();
+) -> io::Result<(Sender<WorkerMsg>, thread::JoinHandle<()>)> {
+    let (commands, receiver) = mpsc::channel::<WorkerMsg>();
+    let wake_tx = commands.clone();
+    let waker: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = wake_tx.send(WorkerMsg::Wake);
+    });
+    backend.set_waker(Arc::clone(&waker));
     let handle = thread::Builder::new()
         .name("tessera-network".into())
         .spawn(move || {
             let mut reopen_at = (backend.kind() == BackendKind::Unavailable)
                 .then(|| Instant::now() + BACKEND_RETRY);
-            let mut refresh_at: Option<Instant> = None;
+            let mut refresh_at: Option<Instant> =
+                if backend.kind() != BackendKind::Unavailable && !backend.snapshot().available {
+                    Some(Instant::now())
+                } else {
+                    None
+                };
+            if backend.poll() {
+                publish(&state, backend.snapshot());
+            }
+
             loop {
-                let mut changed = false;
-                match receiver.recv_timeout(IDLE_CADENCE) {
-                    Ok(Request::Shutdown) => break,
-                    Ok(request) => {
-                        changed = true;
-                        if let Err(error) = apply(&*backend, &request) {
-                            broadcast_error(&state, error.to_string());
-                        }
+                let deadline = [reopen_at, refresh_at, backend.next_deadline()]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                let first = match deadline {
+                    Some(until) => match receiver
+                        .recv_timeout(until.saturating_duration_since(Instant::now()))
+                    {
+                        Ok(msg) => Some(msg),
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
+                    None => match receiver.recv() {
+                        Ok(msg) => Some(msg),
+                        Err(mpsc::RecvError) => break,
+                    },
+                };
+
+                let mut batch = Vec::new();
+                let mut need_poll = first.is_none();
+                let mut should_shutdown = false;
+                if let Some(msg) = first {
+                    match msg {
+                        WorkerMsg::Command(Request::Shutdown) => break,
+                        WorkerMsg::Command(cmd) => batch.push(cmd),
+                        WorkerMsg::Wake => need_poll = true,
                     }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
+                while let Ok(msg) = receiver.try_recv() {
+                    match msg {
+                        WorkerMsg::Command(Request::Shutdown) => {
+                            should_shutdown = true;
+                            break;
+                        }
+                        WorkerMsg::Command(cmd) => batch.push(cmd),
+                        WorkerMsg::Wake => need_poll = true,
+                    }
+                }
+                if should_shutdown {
+                    break;
+                }
+
+                let mut changed = false;
 
                 // A session can start before either service or before a
                 // USB Wi-Fi adapter appears. Only an inert unavailable
                 // backend is reopened: a live backend owns signal threads and
                 // retries its own reads.
                 if backend.kind() == BackendKind::Unavailable
-                    && reopen_at.is_none_or(|deadline| Instant::now() >= deadline)
+                    && (!batch.is_empty()
+                        || reopen_at.is_none_or(|deadline| Instant::now() >= deadline))
                 {
                     log::debug!("network service: retrying backend selection");
                     backend = open_backend(choice);
+                    backend.set_waker(Arc::clone(&waker));
                     reopen_at = (backend.kind() == BackendKind::Unavailable)
                         .then(|| Instant::now() + BACKEND_RETRY);
                     changed = true;
                 }
 
-                changed = backend.poll() || changed;
-                // An unavailable backend may have lost its daemon. Retry even
-                // if there are no more signals from the old owner.
+                for request in &batch {
+                    changed = true;
+                    if let Err(error) = apply(&*backend, request) {
+                        broadcast_error(&state, error.to_string());
+                    }
+                }
+
+                if need_poll {
+                    changed = backend.poll() || changed;
+                }
+
+                // A live backend may have lost its daemon. Retry even if no
+                // further signals arrive from the old owner.
                 let available = backend.snapshot().available;
                 if available {
                     refresh_at = None;
@@ -237,7 +309,7 @@ fn apply(
 fn publish(state: &Arc<Mutex<DaemonState>>, status: NetworkSnapshot) {
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
     state.status = status.clone();
-    state.subscribers.retain(|subscriber| {
+    state.subscribers.retain(|(_, subscriber)| {
         subscriber
             .send(Event::Status {
                 status: status.clone(),
@@ -249,7 +321,7 @@ fn publish(state: &Arc<Mutex<DaemonState>>, status: NetworkSnapshot) {
 fn broadcast_error(state: &Arc<Mutex<DaemonState>>, message: String) {
     log::warn!("network service command failed: {message}");
     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
-    state.subscribers.retain(|subscriber| {
+    state.subscribers.retain(|(_, subscriber)| {
         subscriber
             .send(Event::Error {
                 message: message.clone(),
@@ -261,8 +333,8 @@ fn broadcast_error(state: &Arc<Mutex<DaemonState>>, message: String) {
 fn handle_client(
     stream: UnixStream,
     state: Arc<Mutex<DaemonState>>,
-    commands: Sender<Request>,
-    shutdown: Arc<AtomicBool>,
+    commands: Sender<WorkerMsg>,
+    shutdown: ShutdownSignal,
 ) {
     let Ok(mut writer) = stream.try_clone() else {
         return;
@@ -281,6 +353,7 @@ fn handle_client(
 
     let mut reader = stream;
     let mut negotiated = false;
+    let mut subscriber_id: Option<u64> = None;
     while let Ok(Some(request)) = read_frame::<_, Request>(&mut reader) {
         match request {
             Request::Hello { version } => {
@@ -313,21 +386,19 @@ fn handle_client(
                 let status = {
                     let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
                     let status = state.status.clone();
-                    state.subscribers.retain(|subscriber| {
-                        subscriber
-                            .send(Event::Status {
-                                status: status.clone(),
-                            })
-                            .is_ok()
-                    });
-                    state.subscribers.push(events.clone());
+                    if subscriber_id.is_none() {
+                        let id = state.next_subscriber_id;
+                        state.next_subscriber_id = state.next_subscriber_id.wrapping_add(1);
+                        state.subscribers.push((id, events.clone()));
+                        subscriber_id = Some(id);
+                    }
                     status
                 };
                 let _ = events.send(Event::Status { status });
             }
             Request::Shutdown => {
-                shutdown.store(true, Ordering::Relaxed);
-                let _ = commands.send(Request::Shutdown);
+                shutdown.trigger();
+                let _ = commands.send(WorkerMsg::Command(Request::Shutdown));
                 break;
             }
             other => {
@@ -337,25 +408,16 @@ fn handle_client(
                     });
                     break;
                 }
-                if commands.send(other).is_err() {
+                if commands.send(WorkerMsg::Command(other)).is_err() {
                     break;
                 }
             }
         }
     }
 
-    // Drop this connection's subscription; the writer ends when the channel
-    // closes.
-    {
+    if let Some(id) = subscriber_id {
         let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
-        let status = state.status.clone();
-        state.subscribers.retain(|subscriber| {
-            subscriber
-                .send(Event::Status {
-                    status: status.clone(),
-                })
-                .is_ok()
-        });
+        state.subscribers.retain(|(existing, _)| *existing != id);
     }
     drop(events);
     if let Some(handle) = writer_thread {
@@ -409,6 +471,7 @@ fn bind_socket(path: &Path) -> io::Result<UnixListener> {
 mod tests {
     use super::*;
     use crate::networkmanager::NetworkManagerBackend;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
 
     #[test]
@@ -539,8 +602,8 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("tessera-networkd.sock");
         let socket = path.clone();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&shutdown);
+        let shutdown = ShutdownSignal::new().expect("shutdown");
+        let flag = shutdown.clone();
         let service = thread::spawn(move || {
             run_until(
                 DaemonOptions {
@@ -567,7 +630,7 @@ mod tests {
         assert!(status.is_some(), "the service answered the subscription");
 
         // The stop signal, with the client still attached and silent.
-        shutdown.store(true, Ordering::Relaxed);
+        shutdown.trigger();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !service.is_finished() {
             assert!(
@@ -650,6 +713,7 @@ mod tests {
     fn a_live_backend_that_stopped_answering_is_retried_without_a_new_session() {
         let state = Arc::new(Mutex::new(DaemonState {
             status: NetworkSnapshot::unavailable(BackendKind::Mock, "the daemon restarted"),
+            next_subscriber_id: 1,
             subscribers: Vec::new(),
         }));
         let backend = Box::new(RecoveringBackend {
@@ -675,7 +739,9 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
 
-        commands.send(Request::Shutdown).expect("shutdown");
+        commands
+            .send(WorkerMsg::Command(Request::Shutdown))
+            .expect("shutdown");
         worker.join().expect("worker");
     }
 
@@ -741,8 +807,9 @@ mod tests {
         assert_eq!(status.backend, BackendKind::NetworkManager);
         assert!(status.wifi_enabled.is_some());
         eprintln!(
-            "live NetworkManager snapshot: state={:?} ssid={:?} networks={}",
+            "live NetworkManager snapshot: state={:?} scanning={} ssid={:?} networks={}",
             status.wifi_state,
+            status.wifi_scanning,
             status.wifi_ssid,
             status.wifi_networks.len()
         );

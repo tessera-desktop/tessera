@@ -1,4 +1,7 @@
-//! Daemon-neutral Bluetooth backend contract and snapshot types (ADR-0175, ADR-0339).
+//! Daemon-neutral Bluetooth backend contract and snapshot types (ADR-0175, ADR-0339, ADR-0364).
+
+use std::sync::Arc;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tessera_desktop::system::{BluetoothDevice, BluetoothLinkState};
@@ -46,6 +49,10 @@ pub struct BluetoothSnapshot {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub state: BluetoothLinkState,
+    /// Whether an active discovery scan is currently running (ADR-0364).
+    /// Orthogonal to [`Self::state`].
+    #[serde(default)]
+    pub scanning: bool,
     #[serde(default)]
     pub devices: Vec<BluetoothDevice>,
     #[serde(default)]
@@ -59,6 +66,7 @@ impl Default for BluetoothSnapshot {
             backend: BackendKind::Unavailable,
             enabled: None,
             state: BluetoothLinkState::Unavailable,
+            scanning: false,
             devices: Vec::new(),
             last_error: None,
         }
@@ -73,6 +81,7 @@ impl BluetoothSnapshot {
             backend,
             enabled: None,
             state: BluetoothLinkState::Unavailable,
+            scanning: false,
             devices: Vec::new(),
             last_error: Some(reason.into()),
         }
@@ -88,6 +97,7 @@ impl BluetoothSnapshot {
             backend: backend.kind(),
             enabled,
             state,
+            scanning: available && backend.scanning(),
             devices: backend.devices(),
             last_error: None,
         }
@@ -108,6 +118,9 @@ pub trait BluetoothBackend: Send + Sync {
     /// Start an active discovery scan. Discovery auto-stops after a bounded
     /// window; a second call extends the window rather than restarting it.
     fn scan(&self) -> Result<(), String>;
+    /// Release Tessera's own active discovery session early (ADR-0364).
+    /// Idempotent when Tessera does not own an active discovery session.
+    fn stop_scan(&self) -> Result<(), String>;
     /// Pair with a discovered peripheral.
     fn pair(&self, address: &str) -> Result<(), String>;
     /// Connect to a known peripheral.
@@ -116,18 +129,24 @@ pub trait BluetoothBackend: Send + Sync {
     fn disconnect(&self, address: &str) -> Result<(), String>;
     /// Remove host-side pairing keys for a peripheral.
     fn forget(&self, address: &str) -> Result<(), String>;
-    /// Periodic refresh from the service worker thread.
-    ///
-    /// Discovery results and link state move on their own, so the worker
-    /// polls rather than only reacting to commands. Implementations bound
-    /// the work internally (interval or discovery-window gate) so this can
-    /// be called on every worker wakeup.
+    /// Reconcile any pending signals or expired deadlines on the worker thread.
     fn poll(&self);
+    /// Register a callback invoked whenever asynchronous provider events
+    /// (such as D-Bus signals) require a worker wakeup (ADR-0364).
+    fn set_waker(&self, _waker: Arc<dyn Fn() + Send + Sync>) {}
+    /// Earliest instant at which `poll()` has time-bounded work (such as a
+    /// discovery ceiling or signal-coalesce deadline), or `None` when the
+    /// worker may block indefinitely (ADR-0364).
+    fn next_deadline(&self) -> Option<Instant> {
+        None
+    }
     /// `Some(false)` is a powered-off adapter; `None` means no Bluetooth
     /// service answered at all.
     fn enabled(&self) -> Option<bool>;
-    /// Current adapter/link state.
+    /// Current adapter/link connectivity state.
     fn state(&self) -> BluetoothLinkState;
+    /// Whether active discovery is currently running on the selected adapter.
+    fn scanning(&self) -> bool;
     /// Known and discovered peripherals, ordered for presentation: connected
     /// first, then paired, then in-range only.
     fn devices(&self) -> Vec<BluetoothDevice>;
@@ -142,6 +161,7 @@ pub trait BluetoothBackend: Send + Sync {
             backend: self.kind(),
             enabled,
             state,
+            scanning: available && self.scanning(),
             devices: self.devices(),
             last_error: None,
         }
@@ -182,6 +202,9 @@ impl BluetoothBackend for UnavailableBluetoothBackend {
     fn scan(&self) -> Result<(), String> {
         Err(self.reason.clone())
     }
+    fn stop_scan(&self) -> Result<(), String> {
+        Err(self.reason.clone())
+    }
     fn pair(&self, _address: &str) -> Result<(), String> {
         Err(self.reason.clone())
     }
@@ -201,6 +224,9 @@ impl BluetoothBackend for UnavailableBluetoothBackend {
     fn state(&self) -> BluetoothLinkState {
         BluetoothLinkState::Unavailable
     }
+    fn scanning(&self) -> bool {
+        false
+    }
     fn devices(&self) -> Vec<BluetoothDevice> {
         Vec::new()
     }
@@ -219,11 +245,13 @@ mod tests {
         assert_eq!(backend.kind(), BackendKind::Unavailable);
         assert_eq!(backend.enabled(), None);
         assert_eq!(backend.state(), BluetoothLinkState::Unavailable);
+        assert!(!backend.scanning());
         assert!(backend.devices().is_empty());
         assert!(!backend.snapshot().available);
         for result in [
             backend.set_enabled(true),
             backend.scan(),
+            backend.stop_scan(),
             backend.pair("AC:12:34:56:78:9A"),
             backend.connect("AC:12:34:56:78:9A"),
             backend.disconnect("AC:12:34:56:78:9A"),

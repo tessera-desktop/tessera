@@ -27,6 +27,7 @@ INSTALL ?= install
 
 CORE_BINS := \
 	tessera \
+	tessera-auth \
 	tessera-idle \
 	tessera-lock \
 	tessera-settings \

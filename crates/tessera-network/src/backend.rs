@@ -5,6 +5,9 @@
 //! they never see a D-Bus interface, object path, or daemon-specific state name
 //! (`[INV-NET-DAEMON-NEUTRAL]`, ADR-0162).
 
+use std::sync::Arc;
+use std::time::Instant;
+
 use serde::{Deserialize, Serialize};
 use tessera_desktop::system::{NetworkState, WifiLinkState, WifiNetwork};
 
@@ -146,8 +149,12 @@ pub struct NetworkSnapshot {
     pub network_interface: String,
     /// `Some` only when a service answers; `None` means unavailable.
     pub wifi_enabled: Option<bool>,
-    /// Fine-grained station link state.
+    /// Fine-grained station link state (ADR-0162, ADR-0364).
     pub wifi_state: WifiLinkState,
+    /// Whether an active Wi-Fi scan is currently in flight (ADR-0364).
+    /// Orthogonal to [`Self::wifi_state`].
+    #[serde(default)]
+    pub wifi_scanning: bool,
     /// The associated network, if any.
     pub wifi_ssid: Option<String>,
     /// Discovered access points, deduplicated by SSID.
@@ -167,6 +174,7 @@ impl NetworkSnapshot {
             network_interface: String::new(),
             wifi_enabled: None,
             wifi_state: WifiLinkState::Disconnected,
+            wifi_scanning: false,
             wifi_ssid: None,
             wifi_networks: Vec::new(),
             last_error: Some(reason.into()),
@@ -210,9 +218,20 @@ pub trait NetworkBackend: Send + Sync {
         Ok(())
     }
 
-    /// Whether a signal or transition needs a new snapshot on this cadence.
+    /// Whether a signal or transition needs a new snapshot on this wakeup.
     fn poll(&self) -> bool {
         false
+    }
+
+    /// Register a callback invoked whenever asynchronous provider signals
+    /// require a worker wakeup (ADR-0364).
+    fn set_waker(&self, _waker: Arc<dyn Fn() + Send + Sync>) {}
+
+    /// Earliest instant at which `poll()` has time-bounded work (such as a
+    /// scan indicator expiry or retry timer), or `None` when the worker may
+    /// sleep indefinitely (ADR-0364).
+    fn next_deadline(&self) -> Option<Instant> {
+        None
     }
 }
 

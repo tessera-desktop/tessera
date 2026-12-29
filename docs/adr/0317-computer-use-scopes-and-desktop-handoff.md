@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0317. Computer-use scopes and temporary desktop handoff
 
 - Status: Accepted
+- Amended by: [ADR-0360](0360-concurrent-agent-handoffs.md) — separate private workspaces from physical handoffs and arbitrate desktop conflicts.
 - Date: 2026-12-16
 
 ## Context and Problem Statement

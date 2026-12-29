@@ -422,7 +422,7 @@ fn editing_inline_preferences_preserves_ui_policy_and_clears_overrides() {
         &path,
         r##"schema_version = 2
 ui = { window_decorations = "client-side" }
-appearance = { theme = "forest", accent_color = "#123456" }
+appearance = { theme = "iris", accent_color = "#123456" }
 accessibility = { visual = { high_contrast = true } }
 "##,
     )
@@ -2433,6 +2433,43 @@ fn hot_zone_rejects_conflicting_positions_and_invalid_secondary_actions() {
             ))
             .is_err(),
             "{binding}"
+        );
+    }
+}
+
+#[test]
+fn dock_drop_changes_only_the_edge_in_user_owned_toml() {
+    use tessera_desktop::{dock::DockPosition, hot_zone::HotZoneSettings};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    let store = ConfigStore::new(&path);
+    for bindings in [
+        r#"[[hot_zones.binding]]
+target = 'vista'
+edge = 'bottom' # keep this
+[[hot_zones.binding]]
+target = 'pivot'
+trigger = 'click'
+secondary = 'dock'
+edge = "left" # shared edge
+at = 0.325"#,
+        r#"hot_zones={binding=[{target='dock',edge="left",at=0.325}]} # inline"#,
+    ] {
+        let input = format!("schema_version=2\n{bindings}\n[dock]\nposition='top'\n");
+        std::fs::write(&path, &input).unwrap();
+        let config = store.load().unwrap().unwrap();
+        let zones = HotZoneSettings {
+            dock_position: config.dock.position,
+            bindings: Some(config.hot_zones.resolve(config.dock.position).bindings),
+        };
+        store
+            .apply(ConfigEdit::SetHotZones {
+                bindings: zones.into_dock_move(DockPosition::Right),
+            })
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            input.replace("left", "right")
         );
     }
 }

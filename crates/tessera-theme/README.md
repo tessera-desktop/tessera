@@ -5,7 +5,7 @@ filesystem, window system, rendering or application dependencies.
 
 ## Adding a theme
 
-Copy [forest.toml](themes/forest.toml) under a new identifier in `themes/`.
+Copy [iris.toml](themes/iris.toml) under a new identifier in `themes/`.
 The build script validates every definition in sorted order and emits the
 built-in catalog and Settings presets. [default.toml](themes/default.toml)
 also provides the fallback status colors. External themes use the same

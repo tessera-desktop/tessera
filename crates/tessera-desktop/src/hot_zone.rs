@@ -411,6 +411,10 @@ pub struct HotZoneBinding {
 }
 
 impl HotZoneBinding {
+    fn binds_dock(&self) -> bool {
+        self.target == HotZoneTarget::Dock || self.secondary == Some(HotZoneTarget::Dock)
+    }
+
     #[must_use]
     pub fn new(place: HotZonePlace, target: HotZoneTarget) -> Self {
         Self {
@@ -431,6 +435,33 @@ pub struct HotZoneSettings {
 }
 
 impl HotZoneSettings {
+    /// Only an explicit binding takes ownership of the Dock edge (ADR-0362).
+    #[must_use]
+    pub fn explicit_dock_edge(&self) -> Option<DockPosition> {
+        self.bindings
+            .as_ref()?
+            .iter()
+            .find(|binding| binding.binds_dock())?
+            .place
+            .dock_edge()
+    }
+
+    /// Propose moving the existing binding without touching its offset, trigger
+    /// or paired action. The settings transaction validates the resulting list.
+    #[must_use]
+    pub fn into_dock_move(self, position: DockPosition) -> Option<Vec<HotZoneBinding>> {
+        let mut bindings = self.bindings?;
+        let binding = bindings.iter_mut().find(|binding| binding.binds_dock())?;
+        let HotZonePlace::Edge { edge, .. } = &mut binding.place else {
+            return None;
+        };
+        if *edge == position {
+            return None;
+        }
+        *edge = position;
+        Some(bindings)
+    }
+
     /// Both presenters derive placement from the same ordered bindings.
     #[must_use]
     pub fn sheet_anchors(&self) -> SheetAnchors {
@@ -587,10 +618,7 @@ impl HotZonePolicy {
     pub fn dock_edge(&self) -> Option<DockPosition> {
         self.bindings
             .iter()
-            .find(|binding| {
-                binding.target == HotZoneTarget::Dock
-                    || binding.secondary == Some(HotZoneTarget::Dock)
-            })
+            .find(|binding| binding.binds_dock())
             .and_then(|binding| binding.place.dock_edge())
     }
 
@@ -781,6 +809,53 @@ pub fn resolve_hot_zones(bindings: &[HotZoneBinding], display: (f32, f32)) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_explicit_dock_binding_follows_a_drop() {
+        let other = HotZoneBinding::new(
+            HotZonePlace::edge_center(DockPosition::Top),
+            HotZoneTarget::Vista,
+        );
+        for bindings in [None, Some(vec![]), Some(vec![other])] {
+            let zones = HotZoneSettings {
+                dock_position: DockPosition::Bottom,
+                bindings,
+            };
+            assert_eq!(zones.explicit_dock_edge(), None);
+            assert_eq!(zones.into_dock_move(DockPosition::Right), None);
+        }
+
+        let at = EdgeOffset::new(275).unwrap();
+        for (target, secondary) in [
+            (HotZoneTarget::Dock, None),
+            (HotZoneTarget::Pivot, Some(HotZoneTarget::Dock)),
+        ] {
+            let dock = HotZoneBinding {
+                place: HotZonePlace::edge(DockPosition::Left, at),
+                target,
+                secondary,
+                trigger: HotZoneTrigger::Click,
+            };
+            let settings = HotZoneSettings {
+                dock_position: DockPosition::Bottom,
+                bindings: Some(vec![other, dock]),
+            };
+            assert_eq!(settings.explicit_dock_edge(), Some(DockPosition::Left));
+            assert_eq!(settings.clone().into_dock_move(DockPosition::Left), None);
+            let moved = settings.into_dock_move(DockPosition::Right).unwrap();
+            assert_eq!(HotZonePolicy::validate_bindings(&moved), Ok(()));
+            assert_eq!(
+                moved,
+                [
+                    other,
+                    HotZoneBinding {
+                        place: HotZonePlace::edge(DockPosition::Right, at),
+                        ..dock
+                    }
+                ]
+            );
+        }
+    }
 
     #[test]
     fn default_policy_is_valid_for_every_dock_edge() {

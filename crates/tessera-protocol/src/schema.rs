@@ -178,7 +178,9 @@ use crate::journal::{JournalEntry, JournalSnapshot};
 /// and their matching replies).
 /// Version 52 (ADR-0353) retires wireless display actions, receiver state
 /// and preferences. Virtual output capture and its counters remain available.
-pub const PROTOCOL_VERSION: u32 = 52;
+/// Version 53 adds atomic handoff of a reviewed physical workspace.
+pub const PROTOCOL_VERSION: u32 = 53;
+pub const WORKSPACE_HANDOFF_VERSION: u32 = 53;
 pub const UNIFIED_ENTRY_VERSION: u32 = 51;
 pub const POWER_PROFILES_VERSION: u32 = 50;
 pub const WORKSPACE_STREAM_VERSION: u32 = 45;
@@ -354,9 +356,17 @@ impl CommandScopePolicy for Scope {
         &self,
         action: &InteractionDomainAction,
     ) -> bool {
+        if let InteractionDomainAction::TransferWorkspace { workspace, .. } = action
+            && (!self.permits_workspace(*workspace)
+                || !self.permits_observation(ActorCapability::ObserveWorkspaces)
+                || !self.permits_observation(ActorCapability::ObserveInteractionDomains))
+        {
+            return false;
+        }
         match action {
             InteractionDomainAction::Create { .. } => true,
-            InteractionDomainAction::Transact { mutations, .. } => {
+            InteractionDomainAction::Transact { mutations, .. }
+            | InteractionDomainAction::TransferWorkspace { mutations, .. } => {
                 mutations.iter().all(|mutation| {
                     let interaction_domain = match mutation {
                         InteractionDomainMutation::TransferWindow { target, .. } => *target,
@@ -494,6 +504,14 @@ pub enum InteractionDomainAction {
         expected_revision: Option<u64>,
         mutations: Vec<InteractionDomainMutation>,
     },
+    /// Transfer every reviewed group on a physical workspace to one paired
+    /// agent domain. The compositor rechecks the workspace at commit time.
+    TransferWorkspace {
+        workspace: WorkspaceId,
+        expected_revision: u64,
+        #[serde(deserialize_with = "deserialize_workspace_transfers")]
+        mutations: Vec<InteractionDomainMutation>,
+    },
     Revoke {
         interaction_domain: InteractionDomainId,
         fallback: InteractionDomainId,
@@ -502,10 +520,69 @@ pub enum InteractionDomainAction {
     },
 }
 
+// Decode the member lists before converting them to sets. The generic
+// TransferWindow decoder would silently collapse duplicate wire entries.
+fn deserialize_workspace_transfers<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<InteractionDomainMutation>, D::Error> {
+    use serde::Deserialize;
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum Transfer {
+        TransferWindow {
+            window: WindowId,
+            target: InteractionDomainId,
+            retain_source_as_observer: bool,
+            expected_members: Vec<WindowId>,
+        },
+    }
+    Vec::<Transfer>::deserialize(deserializer)?
+        .into_iter()
+        .map(
+            |Transfer::TransferWindow {
+                 window,
+                 target,
+                 retain_source_as_observer,
+                 expected_members,
+             }| {
+                let count = expected_members.len();
+                let members = std::collections::BTreeSet::from_iter(expected_members);
+                if members.len() != count {
+                    return Err(serde::de::Error::custom("duplicate workspace group member"));
+                }
+                Ok(InteractionDomainMutation::TransferWindow {
+                    window,
+                    target,
+                    retain_source_as_observer,
+                    expected_members: Some(members),
+                })
+            },
+        )
+        .collect()
+}
+
 impl InteractionDomainAction {
+    fn min_version(&self) -> u32 {
+        match self {
+            Self::TransferWorkspace { .. } => WORKSPACE_HANDOFF_VERSION,
+            _ => 0,
+        }
+    }
+
+    pub fn check_wire_version(&self, version: u32) -> Result<(), &'static str> {
+        if version < self.min_version() {
+            return Err("workspace handoff requires protocol v53");
+        }
+        Ok(())
+    }
+
     /// Validate the paired caller's handoff preconditions before requesting a grant.
     /// The authority model compares both against live state again at commit.
     pub fn validate_agent_transfer(&self, version: u32) -> Result<(), &'static str> {
+        self.check_wire_version(version)?;
+        if matches!(self, Self::TransferWorkspace { .. }) {
+            return self.validate();
+        }
         if let Self::Transact {
             expected_revision,
             mutations,
@@ -550,7 +627,9 @@ impl InteractionDomainAction {
     pub fn op_class(&self) -> ActorCapability {
         match self {
             Self::Create { .. } => ActorCapability::CreateInteractionDomain,
-            Self::Transact { .. } => ActorCapability::TransactInteractionDomain,
+            Self::Transact { .. } | Self::TransferWorkspace { .. } => {
+                ActorCapability::TransactInteractionDomain
+            }
             Self::Revoke { .. } => ActorCapability::RevokeInteractionDomain,
         }
     }
@@ -573,8 +652,39 @@ impl InteractionDomainAction {
                 }
                 Ok(())
             }
-            Self::Transact { mutations, .. } if mutations.is_empty() || mutations.len() > 64 => {
+            Self::Transact { mutations, .. } | Self::TransferWorkspace { mutations, .. }
+                if mutations.is_empty() || mutations.len() > 64 =>
+            {
                 Err("interaction_domain transaction size is out of range")
+            }
+            Self::TransferWorkspace { mutations, .. } => {
+                let mut destination = None;
+                let mut seen = std::collections::BTreeSet::new();
+                for mutation in mutations {
+                    let InteractionDomainMutation::TransferWindow {
+                        window,
+                        target,
+                        retain_source_as_observer: true,
+                        expected_members: Some(members),
+                    } = mutation
+                    else {
+                        return Err("workspace handoff requires reviewed transfers with mirrors");
+                    };
+                    if !target.is_valid()
+                        || *target
+                            == tessera_authority::interaction_domain::HUMAN_INTERACTION_DOMAIN
+                        || destination.get_or_insert(*target) != target
+                    {
+                        return Err("workspace handoff requires one agent destination");
+                    }
+                    if members.len() > 256
+                        || !members.contains(window)
+                        || members.iter().any(|id| id.0 == 0 || !seen.insert(*id))
+                    {
+                        return Err("workspace handoff requires distinct, complete groups");
+                    }
+                }
+                Ok(())
             }
             Self::Transact { mutations, .. } => {
                 if mutations.iter().any(|mutation| {
@@ -912,6 +1022,7 @@ pub fn system_action_capability(action: &SystemAction) -> ActorCapability {
         | SystemAction::SetWifiAutoConnect { .. } => ActorCapability::ControlWifi,
         SystemAction::SetBluetooth { .. }
         | SystemAction::ScanBluetooth
+        | SystemAction::StopBluetoothScan
         | SystemAction::ConnectBluetooth { .. }
         | SystemAction::DisconnectBluetooth { .. }
         | SystemAction::PairBluetooth { .. }
@@ -1485,6 +1596,13 @@ impl Event {
     pub fn min_version(&self) -> u32 {
         match self {
             Event::NotificationsChanged { .. } => 37,
+            Event::Journal {
+                entry:
+                    JournalEntry {
+                        mutation: crate::journal::JournalMutation::InteractionDomain { action, .. },
+                        ..
+                    },
+            } => action.min_version(),
             _ => 0,
         }
     }

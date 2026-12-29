@@ -45,8 +45,17 @@ const AP_SEC_KEY_MGMT_SAE: u32 = 0x400;
 const AP_SEC_KEY_MGMT_OWE: u32 = 0x800;
 const AP_SEC_KEY_MGMT_EAP_SUITE_B_192: u32 = 0x2000;
 
-/// How long a requested scan keeps the neutral link state in `Scanning`.
+/// How long a requested scan keeps `wifi_scanning` active while NetworkManager
+/// runs its sweep.
 const SCAN_VISIBLE: Duration = Duration::from_secs(5);
+const SIGNAL_COALESCE: Duration = Duration::from_millis(200);
+
+const NM_MATCH_RULES: &[&str] = &[
+    "type='signal',sender='org.freedesktop.NetworkManager'",
+    "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.NetworkManager'",
+];
+
+type WakerSlot = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
 /// How long a failed refresh waits before the worker retries it.
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
@@ -153,6 +162,7 @@ trait NmApi: Send + Sync {
 
 pub struct NetworkManagerBackend {
     api: Arc<dyn NmApi>,
+    signal_conn: Option<Connection>,
     /// The current Wi-Fi device object path. Re-resolved when the device
     /// disappears (USB adapter removal, driver reload, NetworkManager restart),
     /// so a hotplug does not leave the service permanently unavailable.
@@ -160,7 +170,10 @@ pub struct NetworkManagerBackend {
     cache: Mutex<NetworkSnapshot>,
     ap_security: Mutex<HashMap<String, NmSecurity>>,
     dirty: Arc<AtomicBool>,
+    waker: WakerSlot,
     scan_until: Mutex<Option<Instant>>,
+    debounce_until: Mutex<Option<Instant>>,
+    last_refresh: Mutex<Option<Instant>>,
     retry_at: Mutex<Option<Instant>>,
 }
 
@@ -185,9 +198,9 @@ impl NetworkManagerBackend {
             NetworkError::Service(format!("NetworkManager did not answer: {error}"))
         })?;
         let device = find_wifi_device(&api, &manager)?;
-        let backend = Self::assemble(api, device);
+        let backend = Self::assemble(api, Some(connection.clone()), device);
         backend.refresh()?;
-        if start_signal_thread(connection, backend.dirty.clone()) {
+        if start_signal_thread(connection, backend.dirty.clone(), backend.waker.clone()) {
             log::debug!("network service: NetworkManager signal subscription active");
         } else {
             log::warn!(
@@ -198,9 +211,10 @@ impl NetworkManagerBackend {
         Ok(backend)
     }
 
-    fn assemble(api: Arc<dyn NmApi>, device: String) -> Self {
+    fn assemble(api: Arc<dyn NmApi>, signal_conn: Option<Connection>, device: String) -> Self {
         Self {
             api,
+            signal_conn,
             device: Mutex::new(device),
             cache: Mutex::new(NetworkSnapshot::unavailable(
                 BackendKind::NetworkManager,
@@ -208,14 +222,17 @@ impl NetworkManagerBackend {
             )),
             ap_security: Mutex::new(HashMap::new()),
             dirty: Arc::new(AtomicBool::new(false)),
+            waker: Arc::new(Mutex::new(None)),
             scan_until: Mutex::new(None),
+            debounce_until: Mutex::new(None),
+            last_refresh: Mutex::new(None),
             retry_at: Mutex::new(None),
         }
     }
 
     #[cfg(test)]
     fn with_api(api: Arc<dyn NmApi>, device: &str) -> Self {
-        let backend = Self::assemble(api, device.to_string());
+        let backend = Self::assemble(api, None, device.to_string());
         backend.refresh().expect("test NetworkManager refresh");
         backend
     }
@@ -289,11 +306,12 @@ impl NetworkManagerBackend {
             && manager.wireless_enabled
             && manager.wireless_hardware_enabled;
         let active_ap = wireless.active_access_point.as_str();
-        let scan_active = self
-            .scan_until
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .is_some_and(|deadline| Instant::now() < deadline);
+        let scan_active = wireless_enabled
+            && self
+                .scan_until
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .is_some_and(|deadline| Instant::now() < deadline);
 
         let mut access_points: BTreeMap<String, WifiNetwork> = BTreeMap::new();
         let mut ap_security: HashMap<String, NmSecurity> = HashMap::new();
@@ -366,12 +384,7 @@ impl NetworkManagerBackend {
             })
             .flatten();
 
-        let wifi_state = link_state(
-            wireless_enabled,
-            device.state,
-            active_ssid.is_some(),
-            scan_active,
-        );
+        let wifi_state = link_state(wireless_enabled, device.state, active_ssid.is_some());
         let network = if manager.networking_enabled {
             primary_network(&manager, wifi_state)
         } else {
@@ -391,6 +404,7 @@ impl NetworkManagerBackend {
             network_interface,
             wifi_enabled: Some(wireless_enabled),
             wifi_state,
+            wifi_scanning: scan_active,
             wifi_ssid: active_ssid,
             wifi_networks: networks,
             last_error: None,
@@ -450,6 +464,15 @@ impl NetworkBackend for NetworkManagerBackend {
     }
 
     fn refresh(&self) -> Result<(), NetworkError> {
+        let now = Instant::now();
+        *self
+            .debounce_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+        *self
+            .last_refresh
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(now);
         match self.read_snapshot() {
             Ok(snapshot) => {
                 *self.cache.lock().unwrap_or_else(|error| error.into_inner()) = snapshot;
@@ -464,6 +487,7 @@ impl NetworkBackend for NetworkManagerBackend {
                 snapshot.available = false;
                 snapshot.wifi_enabled = None;
                 snapshot.wifi_state = WifiLinkState::Disconnected;
+                snapshot.wifi_scanning = false;
                 snapshot.wifi_ssid = None;
                 snapshot.wifi_networks.clear();
                 snapshot.network = NetworkState::Offline;
@@ -473,39 +497,89 @@ impl NetworkBackend for NetworkManagerBackend {
                 *self
                     .retry_at
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner()) =
-                    Some(Instant::now() + RETRY_DELAY);
+                    .unwrap_or_else(|error| error.into_inner()) = Some(now + RETRY_DELAY);
                 Err(error)
             }
         }
     }
 
     fn poll(&self) -> bool {
-        let dirty = self.dirty.swap(false, Ordering::Relaxed);
-        let scan_finished = {
+        let now = Instant::now();
+        let dirty = self.dirty.swap(false, Ordering::AcqRel);
+        let mut should_refresh = false;
+        if dirty {
+            let throttle_until = self
+                .last_refresh
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .map(|last| last + SIGNAL_COALESCE)
+                .filter(|until| *until > now);
+            if let Some(until) = throttle_until {
+                self.debounce_until
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_or_insert(until);
+            } else {
+                should_refresh = true;
+            }
+        }
+        {
+            let mut debounce = self
+                .debounce_until
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if debounce.is_some_and(|deadline| now >= deadline) {
+                *debounce = None;
+                should_refresh = true;
+            }
+        }
+        {
             let mut scan_until = self
                 .scan_until
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            match *scan_until {
-                Some(deadline) if Instant::now() >= deadline => {
-                    *scan_until = None;
-                    true
-                }
-                _ => false,
+            if scan_until.is_some_and(|deadline| now >= deadline) {
+                *scan_until = None;
+                should_refresh = true;
             }
-        };
-        let retry_due = self
+        }
+        if self
             .retry_at
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .is_some_and(|deadline| Instant::now() >= deadline);
-        if dirty || scan_finished || retry_due {
+            .is_some_and(|deadline| now >= deadline)
+        {
+            should_refresh = true;
+        }
+        if should_refresh {
             let _ = self.refresh();
             true
         } else {
             false
         }
+    }
+
+    fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+        *self.waker.lock().unwrap_or_else(|error| error.into_inner()) = Some(waker);
+    }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        let scan_until = *self
+            .scan_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let debounce_until = *self
+            .debounce_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let retry_at = *self
+            .retry_at
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        [scan_until, debounce_until, retry_at]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn scan(&self) -> Result<(), NetworkError> {
@@ -569,6 +643,12 @@ impl NetworkBackend for NetworkManagerBackend {
             }
         }
         self.api.set_wireless_enabled(enabled)?;
+        if !enabled {
+            *self
+                .scan_until
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = None;
+        }
         let _ = self.refresh();
         Ok(())
     }
@@ -603,6 +683,14 @@ impl NetworkBackend for NetworkManagerBackend {
     }
 }
 
+impl Drop for NetworkManagerBackend {
+    fn drop(&mut self) {
+        if let Some(conn) = &self.signal_conn {
+            conn.close();
+        }
+    }
+}
+
 fn find_wifi_device(api: &Arc<dyn NmApi>, manager: &NmManager) -> Result<String, NetworkError> {
     for path in &manager.devices {
         if let Ok(device) = api.device(path)
@@ -616,14 +704,18 @@ fn find_wifi_device(api: &Arc<dyn NmApi>, manager: &NmManager) -> Result<String,
     ))
 }
 
-fn start_signal_thread(connection: Connection, dirty: Arc<AtomicBool>) -> bool {
+fn wake(slot: &WakerSlot) {
+    let waker = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(waker) = waker {
+        waker();
+    }
+}
+
+fn start_signal_thread(connection: Connection, dirty: Arc<AtomicBool>, waker: WakerSlot) -> bool {
     std::thread::Builder::new()
         .name("tessera-nm-signals".into())
         .spawn(move || {
-            let stream = match MessageStream::for_match_rule(
-                &connection,
-                "type='signal',sender='org.freedesktop.NetworkManager'",
-            ) {
+            let stream = match MessageStream::for_match_rules(&connection, NM_MATCH_RULES) {
                 Ok(stream) => stream,
                 Err(error) => {
                     log::warn!(
@@ -633,25 +725,22 @@ fn start_signal_thread(connection: Connection, dirty: Arc<AtomicBool>) -> bool {
                 }
             };
             while stream.next().is_some() {
-                dirty.store(true, Ordering::Relaxed);
+                dirty.store(true, Ordering::Release);
+                wake(&waker);
             }
+            dirty.store(true, Ordering::Release);
+            wake(&waker);
         })
         .is_ok()
 }
 
-fn link_state(
-    wireless_enabled: bool,
-    device_state: u32,
-    connected: bool,
-    scanning: bool,
-) -> WifiLinkState {
+fn link_state(wireless_enabled: bool, device_state: u32, connected: bool) -> WifiLinkState {
     if !wireless_enabled {
         return WifiLinkState::Disabled;
     }
     match device_state {
         DEVICE_STATE_ACTIVATED if connected => WifiLinkState::Connected,
         40 | 50 | 60 | 70 | 80 | 90 => WifiLinkState::Connecting,
-        _ if scanning => WifiLinkState::Scanning,
         _ => WifiLinkState::Disconnected,
     }
 }
@@ -1659,7 +1748,7 @@ mod tests {
     #[test]
     fn a_failed_refresh_reports_unavailable_instead_of_last_known_state() {
         let api = FakeNm::with_state(FakeState::default());
-        let backend = NetworkManagerBackend::assemble(api, "/devices/1".to_string());
+        let backend = NetworkManagerBackend::assemble(api, None, "/devices/1".to_string());
         assert!(backend.refresh().is_err());
         let snapshot = backend.snapshot();
         assert!(!snapshot.available);

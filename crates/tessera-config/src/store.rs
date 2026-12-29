@@ -97,7 +97,7 @@ impl ConfigStore {
         self.commit_snapshot(edit, None)
     }
 
-    /// Commit a preview only if the file still matches its original baseline.
+    /// Commit an edit only if the file still matches its original baseline.
     pub fn confirm_snapshot(
         &self,
         edit: ConfigEdit,
@@ -146,10 +146,22 @@ impl ConfigStore {
             ConfigEdit::SetHotZones { bindings } => {
                 // Replacing the list could silently erase invalid bindings
                 // from a manual edit that the live reload rejected.
-                if document.contains_key("hot_zones") {
-                    validate(&document.to_string())?;
+                let current = document
+                    .contains_key("hot_zones")
+                    .then(|| validate(&document.to_string()))
+                    .transpose()?;
+                if let (Some(config), Some(next)) = (&current, &bindings)
+                    && let Some((index, edge)) = moved_zone_edge(config, next)
+                    && let Some(value) =
+                        document["hot_zones"]["binding"][index]["edge"].as_value_mut()
+                {
+                    // Keep row formatting and comments, including on inline tables.
+                    let mut new = toml_edit::Value::from(edge);
+                    *new.decor_mut() = value.decor().clone();
+                    *value = new;
+                } else {
+                    apply_hot_zones(&mut document, bindings.as_deref())
                 }
-                apply_hot_zones(&mut document, bindings.as_deref())
             }
             ConfigEdit::SetDockMinimizeAnimation { style } => {
                 apply_dock_minimize_animation(&mut document, style)
@@ -203,6 +215,25 @@ impl ConfigStore {
         let config = validate(&contents)?;
         Ok((config, contents))
     }
+}
+
+/// Single-edge moves need not replace the rest of the user's bindings.
+fn moved_zone_edge(
+    config: &Config,
+    next: &[tessera_desktop::hot_zone::HotZoneBinding],
+) -> Option<(usize, &'static str)> {
+    use tessera_desktop::hot_zone::HotZonePlace;
+    config.hot_zones.bindings.as_ref()?;
+    let mut current = config.hot_zones.resolve(config.dock.position).bindings;
+    let index = current.iter().zip(next).position(|(a, b)| a != b)?;
+    let HotZonePlace::Edge { edge, .. } = next[index].place else {
+        return None;
+    };
+    let HotZonePlace::Edge { edge: previous, .. } = &mut current[index].place else {
+        return None;
+    };
+    *previous = edge;
+    (current == next).then_some((index, edge.name()))
 }
 
 fn apply_hot_zones(
@@ -734,9 +765,7 @@ pub(crate) fn write_document_atomic(
         let stamp = FileStamp::read(file.metadata()?)?;
         drop(file);
         if expected.is_some_and(|baseline| !baseline.is_current(path)) {
-            return Err(std::io::Error::other(
-                "display configuration changed on disk",
-            ));
+            return Err(std::io::Error::other("configuration changed on disk"));
         }
         std::fs::rename(&temporary_path, path)?;
         Ok(stamp)

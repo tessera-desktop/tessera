@@ -129,7 +129,7 @@ and the system-granted `LimitRTPRIO` / `LimitNICE` / `LimitMEMLOCK` / `LimitRTTI
 ```
 
 The script builds `tessera` together with its default supervised siblings
-(`tessera-shell`, `tessera-idle`, `tessera-lock`, `tessera-settings`,
+(`tessera-shell`, `tessera-auth`, `tessera-idle`, `tessera-lock`, `tessera-settings`,
 `tessera-networkd`, `tessera-bluetoothd`, `tessera-mcp`, `tessera-nora`) in one profile, writes
 `~/.config/systemd/user/tessera.service.d/99-tessera-dev.conf` with an empty
 leading `ExecStart=` followed by the checkout's `tessera` binary, and runs
@@ -238,6 +238,7 @@ process, build only its package, in the same profile as the running compositor:
 | :--- | :--- | :--- |
 | `tessera` | `tessera` | `cargo build --locked --profile release-fast -p tessera` |
 | `tessera-shell` | `tessera-shell-client` | `cargo build --locked --profile release-fast -p tessera-shell-client` |
+| `tessera-auth` | `tessera-auth` | `cargo build --locked --profile release-fast -p tessera-auth` |
 | `tessera-idle` | `tessera-idle` | `cargo build --locked --profile release-fast -p tessera-idle` |
 | `tessera-lock` | `tessera-lock` | `cargo build --locked --profile release-fast -p tessera-lock` |
 | `tessera-networkd` | `tessera-network-system` | `cargo build --locked --profile release-fast -p tessera-network-system` |
@@ -250,7 +251,7 @@ Build the full session together.
 
 ```bash
 cargo build --locked --profile release-fast \
-  -p tessera -p tessera-shell-client -p tessera-idle -p tessera-lock \
+  -p tessera -p tessera-shell-client -p tessera-auth -p tessera-idle -p tessera-lock \
   -p tessera-network-system -p tessera-bluetooth-system -p tessera-settings -p tessera-mcp -p tessera-nora
 ```
 

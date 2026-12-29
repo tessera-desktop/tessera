@@ -14,6 +14,52 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+## [0.0.139] - 2026-12-29
+
+### Added
+
+- [Tessera MCP](docs/reference/tessera-mcp.md) supports reviewed handoff
+  of a complete physical workspace with native IPC 53. Independent agents
+  can operate disjoint groups. Physical handoffs return on disconnect and
+  exclude temporary desktop control. Duplicate connectors can list tools
+  and inspect status while another process manages their private domain
+  ([ADR-0360](docs/adr/0360-concurrent-agent-handoffs.md)).
+- Physical sessions now start [`tessera-auth`](docs/reference/session-services.md#system-authentication)
+  for Polkit challenges. Review the action and account in compositor chrome
+  before answering masked authentication questions. Lock and VT loss cancel
+  an active prompt. Set `TESSERA_AUTH_AGENT=external` for a different provider.
+  Install the matching core binaries together. The listener requires
+  Polkit, GLib and libsystemd ([ADR-0359](docs/adr/0359-session-polkit-agent.md)).
+- Added `tessera-mpris` and rich Dial media controls: owner-bound player
+  commands, explicit Play/Pause state, interpolated playback position,
+  per-player volume, speed presets, repeat/shuffle, Raise/Fullscreen, and
+  on-demand TrackList and Playlists expansion
+  ([ADR-0363](docs/adr/0363-mpris-controller.md)).
+
+### Changed
+
+- Rebuild the native libraries and Rust bindings together for Optics 0.0.136
+  (pinned at `0b66f45f`, including unconditional recording cancellation on
+  `Frame` drop, custom font fallback chains, cascading popup menus, touch
+  scroll modality, unified tooltips, and indexed pass support).
+- Integrated Mosaic design inputs in `tessera-design` and standardized
+  deliberate consent focus and pointer-click rules across pairing, runtime
+  grants, desktop handoffs, and Polkit review. Replaced the `forest` and
+  `ocean` themes with `clay` and `iris`
+  ([ADR-0361](docs/adr/0361-mosaic-design-and-consent.md)).
+- Unified Dock placement and hot-zone ownership onto one edge so explicit
+  Dock bindings follow dragged edges through revisioned settings updates
+  ([ADR-0362](docs/adr/0362-dock-edge-and-hot-zone.md)).
+- Separated Wi-Fi and Bluetooth link connectivity from active discovery
+  (`wifi_scanning` / `bluetooth_scanning` flags and `bluetooth.stop_scan`),
+  disabled automatic scanning when opening connected Dial pages, stopped
+  BlueZ discovery immediately on page exit, Dial close, scan toggle, or
+  Pair/Connect, and replaced periodic polling with event-driven D-Bus
+  signals, `eventfd`/`poll(2)`, and `Condvar` waits across
+  `tessera-bluetoothd` (v2), `tessera-networkd` (v3), and compositor clients.
+  Upgrade the compositor and sibling wireless daemons together
+  ([ADR-0364](docs/adr/0364-on-demand-wireless-discovery-and-event-driven-radio-services.md)).
+
 ## [0.0.138] - 2026-12-28
 
 ### Changed

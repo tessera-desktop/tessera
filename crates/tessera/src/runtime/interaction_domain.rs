@@ -70,9 +70,8 @@ pub(super) struct SystemControlRequest {
 
 pub(super) struct InteractionDomainControlRequest {
     pub(super) origin: tessera_protocol::Origin,
-    /// Credential-bound agent principal. `None` denotes a trusted built-in
-    /// or compositor-local caller.
-    pub(super) subject: Option<String>,
+    /// Paired handoffs must still belong to the initiating session at commit.
+    pub(super) actor: Option<ActorBinding>,
     pub(super) action: tessera_protocol::InteractionDomainAction,
     pub(super) reply: MutationReply<tessera_protocol::InteractionDomainActionResult>,
 }
@@ -158,7 +157,8 @@ impl InteractionDomainProcesses {
         action: &tessera_protocol::InteractionDomainAction,
     ) {
         match action {
-            tessera_protocol::InteractionDomainAction::Create { .. } => {}
+            tessera_protocol::InteractionDomainAction::Create { .. }
+            | tessera_protocol::InteractionDomainAction::TransferWorkspace { .. } => {}
             tessera_protocol::InteractionDomainAction::Transact { mutations, .. } => {
                 for mutation in mutations {
                     if let tessera_authority::interaction_domain::InteractionDomainMutation::SetState {

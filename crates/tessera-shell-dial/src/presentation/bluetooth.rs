@@ -131,11 +131,18 @@ impl Dial {
                             self.show_page(Page::Main, out);
                         }
                         if header.refresh_clicked && bt_active {
-                            out.system_actions.push(SystemAction::ScanBluetooth);
+                            if is_scanning || self.bluetooth_scan_requested {
+                                self.bluetooth_scan_requested = false;
+                                out.system_actions.push(SystemAction::StopBluetoothScan);
+                            } else {
+                                self.bluetooth_scan_requested = true;
+                                out.system_actions.push(SystemAction::ScanBluetooth);
+                            }
                         }
                         if header.toggle_clicked {
                             if bt_active {
                                 self.bluetooth_expanded_address = None;
+                                self.bluetooth_scan_requested = false;
                             }
                             out.system_actions.push(SystemAction::SetBluetooth {
                                 enabled: !bt_active,
@@ -412,11 +419,13 @@ impl Dial {
             };
         } else if pair_clicked || (row_resp.clicked && !device.paired) {
             self.bluetooth_expanded_address = None;
+            self.bluetooth_scan_requested = false;
             out.system_actions.push(SystemAction::PairBluetooth {
                 address: device.address.clone(),
             });
         } else if row_resp.clicked {
             self.bluetooth_expanded_address = None;
+            self.bluetooth_scan_requested = false;
             out.system_actions.push(SystemAction::ConnectBluetooth {
                 address: device.address.clone(),
             });

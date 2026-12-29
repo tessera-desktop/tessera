@@ -11,6 +11,7 @@ negative_knowledge: true
 # 0299. Delegating interaction groups on a shared desktop
 
 - Status: Accepted
+- Extended by: [ADR-0360](0360-concurrent-agent-handoffs.md) — reserve a reviewed physical workspace and reclaim on disconnect.
 - Amended by: [ADR-0309](0309-reviewed-handoff-and-computer-use-recovery.md)
 - Date: 2026-12-09
 - Extends: [ADR-0103](0103-actor-authority-and-interaction-domain-architecture.md)

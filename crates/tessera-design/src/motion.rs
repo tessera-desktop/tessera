@@ -44,8 +44,18 @@ impl Response {
     }
 }
 
-/// Centered floating surfaces use a shorter exit.
-pub const REVEAL: Response = Response::unit(520.0);
+// At damping 0.68 a unit step peaks at 1.054. After eight units of
+// normalized time (ω₀t), the error is below 0.004 and speed below 0.0024ω₀.
+// Scale the speed tolerance with ω₀ to preserve the shape across durations.
+const REVEAL_OMEGA: f32 = 8.0 / (crate::mosaic::CORE.motion.enter as f32 / 1000.0);
+/// Centered floating surfaces can travel slightly past their resting position.
+/// Only use the raw value for translation. Keep opacity in the unit interval.
+pub const REVEAL: Response = Response::new(
+    SpringParams::new(REVEAL_OMEGA * REVEAL_OMEGA, 0.68),
+    0.004,
+    0.0024 * REVEAL_OMEGA,
+);
+/// Centered floating surfaces use a shorter, critically damped exit.
 pub const DISMISS: Response = Response::unit(780.0);
 /// Edge sheets and banners travel the same distance on the same spring.
 pub const SLIDE: Response = Response::unit(480.0);
@@ -55,7 +65,7 @@ pub const EXPAND: Response = Response::pixels(580.0);
 pub const SCROLL: Response = Response::pixels(720.0);
 pub const GLIDE: Response = Response::pixels(960.0);
 pub const SWITCH: Response = Response::unit(960.0);
-/// Only direct manipulation and discrete indicators allow overshoot.
+/// Direct manipulation and discrete indicators also allow overshoot.
 pub const MAGNIFY: Response = Response::new(SpringParams::new(900.0, 0.85), 0.15, 0.5);
 pub const SEGMENT: Response = Response::new(SpringParams::new(380.0, 0.72), 0.01, 0.5);
 
@@ -141,6 +151,25 @@ mod tests {
         (MAGNIFY, 28.),
         (SEGMENT, 3.),
     ];
+
+    #[test]
+    fn reveal_rebounds_gently_and_lands_within_a_frame_of_mosaic_enter() {
+        let duration = crate::mosaic::CORE.motion.enter as f32 / 1000.0;
+        for hz in [30, 60, 90, 120, 144, 240] {
+            let dt = 1.0 / hz as f32;
+            let mut spring = Spring::new(0.0);
+            let mut peak = 0.0_f32;
+            let mut frames = 0;
+            while !REVEAL.settled(&spring, 1.0) && frames < hz {
+                peak = peak.max(REVEAL.advance(&mut spring, 1.0, dt, false));
+                frames += 1;
+            }
+            let elapsed = frames as f32 * dt;
+            assert!((elapsed - duration).abs() <= dt, "{hz} Hz, {elapsed} s");
+            assert!((1.04..=1.06).contains(&peak), "{hz} Hz, peak {peak}");
+            assert_eq!(spring, Spring::new(1.0));
+        }
+    }
 
     #[test]
     fn profiles_match_across_refresh_rates_and_land_exactly() {

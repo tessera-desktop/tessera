@@ -1,0 +1,15 @@
+[package]
+name = "tessera-mpris"
+description = "Synchronous MPRIS 2.2 controller for the session bus"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tessera-dbus.workspace = true
+
+[lints]
+workspace = true

@@ -13,6 +13,7 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "Use only tools listed for this connector. The bridge manages the Agent Interaction Domain ID. ",
     "For explicit desktop handoff use desktop_control start, desktop_observe and desktop_act. Stop on human takeover. Never resume automatically. End control when done. ",
     "For a private multi-app workspace, use apps_list and interaction_domain_launch_app. Save view_cursor before launch, wait for window_opened if available and observe again. Never switch the human workspace for this workflow. ",
+    "For a physical workspace, ensure a domain and use interaction_domain_preview_workspace. Confirm all reviewed groups before interaction_domain_transfer_workspace and release with interaction_domain_reset. ",
     "For an existing window use the configured window_id or desktop_snapshot if available. ",
     "Call interaction_domain_ensure then interaction_domain_preview_transfer and confirm the whole group with the user before handoff. ",
     "Call interaction_domain_observe or interaction_domain_capture before interaction_domain_act. ",
@@ -375,14 +376,16 @@ fn render_tool_success(result: ToolCallResult) -> Value {
 }
 
 fn render_tool_error(error: &PlatformError) -> Value {
+    let mut payload = json!({"status": "error", "message": error.to_string()});
+    if matches!(
+        error,
+        PlatformError::InteractionDomain(tessera_ipc::SessionError::AlreadyRunning(_))
+    ) {
+        payload["code"] = json!("interaction_domain_busy");
+        payload["retryable"] = json!(true);
+    }
     json!({
-        "content": [{
-            "type": "text",
-            "text": json!({
-                "status": "error",
-                "message": error.to_string()
-            }).to_string()
-        }],
+        "content": [{"type": "text", "text": payload.to_string()}],
         "isError": true
     })
 }

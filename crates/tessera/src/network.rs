@@ -1,21 +1,24 @@
-//! Client and supervisor for the out-of-process network service (ADR-0242).
+//! Client and supervisor for the out-of-process network service (ADR-0242, ADR-0364).
 //!
 //! The compositor never opens Kestrel or NetworkManager. It owns one supervised
 //! `tessera-networkd` process, speaks its control protocol over a per-user Unix
 //! socket, and publishes the service's backend-neutral [`NetworkSnapshot`].
 //! Chrome therefore renders the service's facts, not a local guess.
 //!
-//! This module deliberately has no D-Bus dependency: the only system service
-//! connection in the tree is in `tessera-network-system`, which is a sibling
-//! process and never a library of the compositor.
+//! Both the reader thread (blocking `read(2)`) and the command/supervision loop
+//! (blocking `Condvar` mailbox) perform zero idle polling wakeups
+//! (`[INV-RADIO-ZERO-IDLE-WAKEUP]`). This module deliberately has no D-Bus
+//! dependency: the only system service connection in the tree is in
+//! `tessera-network-system`, which is a sibling process and never a library of
+//! the compositor.
 
+use std::collections::VecDeque;
 use std::net::Shutdown;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use tessera_network::protocol::{self, Event, Request};
@@ -25,6 +28,12 @@ use tessera_network::{BackendChoice, BackendKind, NetworkSnapshot};
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Backoff after the daemon exits on its own.
 const RESTART_BACKOFF: Duration = Duration::from_secs(2);
+/// Bounded wait for a freshly spawned daemon to bind its socket.
+const SPAWN_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+const SPAWN_CONNECT_POLL: Duration = Duration::from_millis(25);
+/// Grace period for `tessera-networkd` to handle `Request::Shutdown` and
+/// unlink its socket before falling back to `SIGKILL`.
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// The backend the compositor asks the service to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,9 +67,116 @@ pub struct NetworkServiceOptions {
 
 const NETWORK_COMMAND_QUEUE_CAPACITY: usize = 64;
 
+struct MailboxState {
+    queue: VecDeque<Request>,
+    closed: bool,
+    disconnect_reason: Option<String>,
+}
+
+struct ClientMailbox {
+    state: Mutex<MailboxState>,
+    wake: Condvar,
+    capacity: usize,
+}
+
+enum NextInput {
+    Command(Request),
+    Disconnected(String),
+    Closed,
+}
+
+impl ClientMailbox {
+    fn new(capacity: usize) -> Self {
+        Self {
+            state: Mutex::new(MailboxState {
+                queue: VecDeque::new(),
+                closed: false,
+                disconnect_reason: None,
+            }),
+            wake: Condvar::new(),
+            capacity,
+        }
+    }
+
+    fn try_send(&self, request: Request) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.closed && state.queue.len() < self.capacity {
+            state.queue.push_back(request);
+            self.wake.notify_one();
+        }
+    }
+
+    fn clear_disconnect(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.disconnect_reason = None;
+    }
+
+    fn notify_disconnect(&self, reason: String) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.disconnect_reason.get_or_insert(reason);
+        self.wake.notify_one();
+    }
+
+    fn close(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closed = true;
+        self.wake.notify_all();
+    }
+
+    fn wait_next(&self) -> NextInput {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(reason) = state.disconnect_reason.take() {
+                return NextInput::Disconnected(reason);
+            }
+            if let Some(command) = state.queue.pop_front() {
+                return NextInput::Command(command);
+            }
+            if state.closed {
+                return NextInput::Closed;
+            }
+            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn drain_queued(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Dropping each queued Request runs `Request::Drop`, zeroizing any
+        // staged Wi-Fi passphrase.
+        state.queue.clear();
+    }
+
+    fn sleep_or_closed(&self, delay: Duration) -> bool {
+        let deadline = Instant::now() + delay;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if state.closed {
+                return true;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (next, _) = self
+                .wake
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            state = next;
+        }
+    }
+}
+
+struct MailboxSender(Arc<ClientMailbox>);
+
+impl Drop for MailboxSender {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 /// Non-blocking handle to the network service.
 pub struct NetworkHandle {
-    commands: mpsc::SyncSender<Request>,
+    sender: Arc<MailboxSender>,
     snapshot: Arc<Mutex<NetworkSnapshot>>,
     revision: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -74,9 +190,10 @@ impl NetworkHandle {
             "the network service is not reachable",
         )));
         let revision = Arc::new(std::sync::atomic::AtomicU64::new(1));
-        let (commands, command_rx) = mpsc::sync_channel(NETWORK_COMMAND_QUEUE_CAPACITY);
+        let mailbox = Arc::new(ClientMailbox::new(NETWORK_COMMAND_QUEUE_CAPACITY));
         let thread_snapshot = snapshot.clone();
         let thread_revision = revision.clone();
+        let thread_mailbox = mailbox.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("tessera-network".into())
             .spawn(move || {
@@ -87,14 +204,14 @@ impl NetworkHandle {
                     options,
                     thread_snapshot,
                     thread_revision,
-                    command_rx,
+                    thread_mailbox,
                 );
             })
         {
             log::error!("failed to spawn the network service client: {error}");
         }
         Self {
-            commands,
+            sender: Arc::new(MailboxSender(mailbox)),
             snapshot,
             revision,
         }
@@ -125,35 +242,35 @@ impl NetworkHandle {
     }
 
     pub fn request_scan(&self) {
-        let _ = self.commands.try_send(Request::ScanWifi);
+        self.sender.0.try_send(Request::ScanWifi);
     }
 
     pub fn connect(&self, ssid: String, passphrase: Option<String>) {
-        let _ = self
-            .commands
+        self.sender
+            .0
             .try_send(Request::ConnectWifi { ssid, passphrase });
     }
 
     pub fn disconnect(&self) {
-        let _ = self.commands.try_send(Request::DisconnectWifi);
+        self.sender.0.try_send(Request::DisconnectWifi);
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        let _ = self.commands.try_send(Request::SetWifiEnabled { enabled });
+        self.sender.0.try_send(Request::SetWifiEnabled { enabled });
     }
 
     pub fn forget(&self, ssid: String) {
-        let _ = self.commands.try_send(Request::ForgetWifi { ssid });
+        self.sender.0.try_send(Request::ForgetWifi { ssid });
     }
 
     pub fn set_auto_connect(&self, ssid: String, auto_connect: bool) {
-        let _ = self
-            .commands
+        self.sender
+            .0
             .try_send(Request::SetWifiAutoConnect { ssid, auto_connect });
     }
 
     pub fn request_refresh(&self) {
-        let _ = self.commands.try_send(Request::Refresh);
+        self.sender.0.try_send(Request::Refresh);
     }
 }
 
@@ -162,7 +279,7 @@ fn run_client(
     options: NetworkServiceOptions,
     snapshot: Arc<Mutex<NetworkSnapshot>>,
     revision: Arc<std::sync::atomic::AtomicU64>,
-    commands: Receiver<Request>,
+    mailbox: Arc<ClientMailbox>,
 ) {
     let mut child: Option<Child> = None;
     let mut next_spawn = Instant::now();
@@ -181,13 +298,15 @@ fn run_client(
         // user can write. The daemon refuses such a directory too, but a
         // pre-bound socket could exist before it starts.
         if !socket_parent_is_private(&socket) {
-            discard_commands(&commands);
+            discard_commands(&mailbox);
             set_unavailable(
                 &snapshot,
                 &revision,
                 "the network service socket directory is not private",
             );
-            std::thread::sleep(RECONNECT_DELAY);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         }
 
@@ -197,22 +316,32 @@ fn run_client(
         let stream = match UnixStream::connect(&socket) {
             Ok(stream) => stream,
             Err(_) => {
+                let mut just_spawned = false;
                 if child.is_none() && Instant::now() >= next_spawn {
                     child = spawn_daemon(&socket, &options);
-                    if child.is_none() {
+                    if child.is_some() {
+                        just_spawned = true;
+                    } else {
                         next_spawn = Instant::now() + RESTART_BACKOFF;
                     }
                 }
-                match UnixStream::connect(&socket) {
-                    Ok(stream) => stream,
-                    Err(_) => {
-                        discard_commands(&commands);
+                let connected = if just_spawned {
+                    connect_after_spawn(&socket, &mut child)
+                } else {
+                    UnixStream::connect(&socket).ok()
+                };
+                match connected {
+                    Some(stream) => stream,
+                    None => {
+                        discard_commands(&mailbox);
                         set_unavailable(
                             &snapshot,
                             &revision,
                             "the network service is not reachable",
                         );
-                        std::thread::sleep(RECONNECT_DELAY);
+                        if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                            break;
+                        }
                         continue;
                     }
                 }
@@ -220,76 +349,87 @@ fn run_client(
         };
 
         let Ok(mut writer) = stream.try_clone() else {
-            discard_commands(&commands);
-            std::thread::sleep(RECONNECT_DELAY);
+            discard_commands(&mailbox);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         };
         let Ok(shutdown_handle) = stream.try_clone() else {
-            discard_commands(&commands);
-            std::thread::sleep(RECONNECT_DELAY);
+            discard_commands(&mailbox);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         };
-        let (events_tx, events_rx) = mpsc::channel();
+        mailbox.clear_disconnect();
         let mut reader = stream;
+        let reader_snapshot = snapshot.clone();
+        let reader_revision = revision.clone();
+        let reader_mailbox = mailbox.clone();
         let reader_thread = match std::thread::Builder::new()
             .name("tessera-network-reader".into())
             .spawn(move || {
                 crate::runtime::sched::mark_background();
                 while let Ok(Some(event)) = protocol::read_frame::<_, Event>(&mut reader) {
-                    if events_tx.send(event).is_err() {
-                        break;
+                    if let Event::HelloAck { version, .. } = &event
+                        && *version != protocol::PROTOCOL_VERSION
+                    {
+                        reader_mailbox.notify_disconnect(format!(
+                            "the network service speaks protocol version {version}; \
+                             this client speaks {}",
+                            protocol::PROTOCOL_VERSION
+                        ));
+                        return;
                     }
+                    apply_event(&reader_snapshot, &reader_revision, event);
                 }
+                reader_mailbox
+                    .notify_disconnect("the network service is not reachable".to_string());
             }) {
             Ok(handle) => handle,
             Err(error) => {
                 log::warn!("network service: could not start the event reader: {error}");
-                discard_commands(&commands);
+                discard_commands(&mailbox);
                 let _ = shutdown_handle.shutdown(Shutdown::Both);
-                std::thread::sleep(RECONNECT_DELAY);
+                if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                    break;
+                }
                 continue;
             }
         };
-        let _ = protocol::write_frame(
+
+        let handshake_ok = protocol::write_frame(
             &mut writer,
             &Request::Hello {
                 version: protocol::PROTOCOL_VERSION,
             },
-        );
-        let _ = protocol::write_frame(&mut writer, &Request::Subscribe);
+        )
+        .is_ok()
+            && protocol::write_frame(&mut writer, &Request::Subscribe).is_ok();
 
         let mut connection_error = "the network service is not reachable".to_string();
-        loop {
-            match events_rx.try_recv() {
-                Ok(Event::HelloAck { version, .. }) if version != protocol::PROTOCOL_VERSION => {
-                    connection_error = format!(
-                        "the network service speaks protocol version {version}; \
-                         this client speaks {}",
-                        protocol::PROTOCOL_VERSION
-                    );
-                    break;
-                }
-                Ok(event) => apply_event(&snapshot, &revision, event),
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => break,
-            }
-
-            match commands.recv_timeout(Duration::from_millis(100)) {
-                Ok(request) => {
-                    if protocol::write_frame(&mut writer, &request).is_err() {
+        if handshake_ok {
+            loop {
+                match mailbox.wait_next() {
+                    NextInput::Command(request) => {
+                        if protocol::write_frame(&mut writer, &request).is_err() {
+                            break;
+                        }
+                    }
+                    NextInput::Disconnected(reason) => {
+                        connection_error = reason;
                         break;
                     }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    let _ = protocol::write_frame(&mut writer, &Request::Shutdown);
-                    let _ = shutdown_handle.shutdown(Shutdown::Both);
-                    let _ = reader_thread.join();
-                    if let Some(mut child) = child.take() {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                    NextInput::Closed => {
+                        let _ = protocol::write_frame(&mut writer, &Request::Shutdown);
+                        let _ = shutdown_handle.shutdown(Shutdown::Both);
+                        let _ = reader_thread.join();
+                        if let Some(child) = child.take() {
+                            stop_child_gracefully(child);
+                        }
+                        return;
                     }
-                    return;
                 }
             }
         }
@@ -299,18 +439,61 @@ fn run_client(
         // A command queued while the service was down must not be replayed
         // later: reconnecting with a stale passphrase would connect to a
         // network the user has since moved away from.
-        discard_commands(&commands);
+        discard_commands(&mailbox);
         set_unavailable(&snapshot, &revision, &connection_error);
-        std::thread::sleep(RECONNECT_DELAY);
+        if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+            break;
+        }
+    }
+
+    if let Some(child) = child.take() {
+        stop_child_gracefully(child);
+    }
+}
+
+fn connect_after_spawn(socket: &Path, child: &mut Option<Child>) -> Option<UnixStream> {
+    let deadline = Instant::now() + SPAWN_CONNECT_TIMEOUT;
+    loop {
+        if let Ok(stream) = UnixStream::connect(socket) {
+            return Some(stream);
+        }
+        if child
+            .as_mut()
+            .and_then(|c| c.try_wait().ok())
+            .flatten()
+            .is_some()
+        {
+            *child = None;
+            return None;
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(SPAWN_CONNECT_POLL);
+    }
+}
+
+fn stop_child_gracefully(mut child: Child) {
+    let deadline = Instant::now() + SHUTDOWN_GRACE;
+    loop {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        std::thread::sleep(SPAWN_CONNECT_POLL);
     }
 }
 
 /// Drop commands that were queued while no service was connected.
 ///
 /// `Request`'s `Drop` zeroizes a staged passphrase; keeping the request in the
-/// channel would either replay it on reconnect or grow without bound.
-fn discard_commands(commands: &Receiver<Request>) {
-    while commands.try_recv().is_ok() {}
+/// queue would either replay it on reconnect or grow without bound.
+fn discard_commands(mailbox: &ClientMailbox) {
+    mailbox.drain_queued();
 }
 
 /// Whether the socket's parent directory is an owner-only directory.
@@ -411,6 +594,7 @@ mod tests {
                     network_interface: "wlan0".to_owned(),
                     wifi_enabled: Some(true),
                     wifi_state: WifiLinkState::Connected,
+                    wifi_scanning: false,
                     wifi_ssid: Some("Home-WiFi-5G".to_owned()),
                     ..NetworkSnapshot::default()
                 },
@@ -459,16 +643,14 @@ mod tests {
 
     #[test]
     fn commands_queued_while_disconnected_are_discarded() {
-        let (sender, receiver) = mpsc::channel();
-        sender.send(Request::ScanWifi).expect("scan");
-        sender
-            .send(Request::ConnectWifi {
-                ssid: "Home-WiFi-5G".to_owned(),
-                passphrase: Some("stale secret".to_owned()),
-            })
-            .expect("connect");
-        discard_commands(&receiver);
-        assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+        let mailbox = ClientMailbox::new(8);
+        mailbox.try_send(Request::ScanWifi);
+        mailbox.try_send(Request::ConnectWifi {
+            ssid: "Home-WiFi-5G".to_owned(),
+            passphrase: Some("stale secret".to_owned()),
+        });
+        discard_commands(&mailbox);
+        assert!(mailbox.state.lock().expect("state").queue.is_empty());
     }
 
     #[test]

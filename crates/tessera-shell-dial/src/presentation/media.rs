@@ -1,7 +1,9 @@
 //! MPRIS now playing. Header and controls share the sheet's height budget.
 
 use super::*;
+use mpris::{MediaSnapshot, Request};
 use tessera_design::icons::Glyph;
+use tessera_mpris::Loop;
 
 fn player_icon(icons: &IconSet, player: &mpris::MediaSnapshot) -> Option<*mut c_void> {
     [&player.desktop_entry, &player.identity, &player.player]
@@ -55,7 +57,7 @@ impl Dial {
         f.column()
             .with_opts(&LayoutOpts {
                 width,
-                height: MEDIA_H,
+                height: snapshot.height(),
                 gap: MEDIA_GAP,
                 padding: optics_ui::Insets::all(MEDIA_PAD),
                 corner_radii: optics_ui::CornerRadii::uniform(20.0),
@@ -93,6 +95,15 @@ impl Dial {
                         });
                     });
 
+                let controls = Controls {
+                    snapshot,
+                    handle: self.media.as_ref(),
+                    width: width - 2. * MEDIA_PAD,
+                    hud,
+                    i18n,
+                    size: type_scale.footnote,
+                };
+                controls.summary(f);
                 let actions = [
                     (
                         "previous",
@@ -103,7 +114,11 @@ impl Dial {
                     ),
                     (
                         "play-pause",
-                        MediaCommand::PlayPause,
+                        if snapshot.playing {
+                            MediaCommand::Pause
+                        } else {
+                            MediaCommand::Play
+                        },
                         if snapshot.playing {
                             Message::MediaPause
                         } else {
@@ -131,7 +146,8 @@ impl Dial {
                     .cross(Align::Center)
                     .show(|f| {
                         for (id, command, message, glyph, enabled) in actions {
-                            let primary = command == MediaCommand::PlayPause;
+                            let primary =
+                                matches!(command, MediaCommand::Play | MediaCommand::Pause);
                             let size = if primary { MEDIA_PLAY } else { 36.0 };
                             let (bg, fg, hover) = match (enabled, primary) {
                                 (false, _) => (Color::TRANSPARENT, hud.text_muted, hud.text_muted),
@@ -170,10 +186,11 @@ impl Dial {
                                 && response.clicked
                                 && let Some(media) = &self.media
                             {
-                                media.send(command);
+                                media.request(&snapshot.owner, mpris::Request::Control(command));
                             }
                         }
                     });
+                controls.details(f);
             });
         f.set_theme(base);
         if let Some((tip, rect)) = hovered {
@@ -182,6 +199,331 @@ impl Dial {
     }
 }
 
+const ROW: f32 = 30.;
+struct Action {
+    label: Message,
+    value: String,
+    request: Request,
+    active: bool,
+}
+
+impl Action {
+    fn new(label: Message, request: Request) -> Self {
+        Self {
+            label,
+            request,
+            active: false,
+            value: String::new(),
+        }
+    }
+}
+
+impl MediaSnapshot {
+    pub(crate) fn height(&self) -> f32 {
+        let mut count = 1 + usize::from(self.position.is_some() && self.length.is_some());
+        if self.expanded {
+            count += self.options().len().div_ceil(2) + usize::from(self.volume.is_some());
+            for page in [&self.tracks, &self.playlists] {
+                if !page.items.is_empty() {
+                    count += 1 + page.items.len();
+                }
+            }
+        }
+        MEDIA_H + count as f32 * (ROW + MEDIA_GAP)
+    }
+
+    fn options(&self) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut add = |label, cmd, active, value: String| {
+            actions.push(Action {
+                label,
+                request: Request::Control(cmd),
+                active,
+                value,
+            });
+        };
+        if self.can_seek {
+            add(
+                Message::MediaRewind,
+                MediaCommand::Seek(-10_000_000),
+                false,
+                String::new(),
+            );
+            add(
+                Message::MediaForward,
+                MediaCommand::Seek(10_000_000),
+                false,
+                String::new(),
+            );
+        }
+        if self.can_control {
+            add(Message::Stop, MediaCommand::Stop, false, String::new());
+        }
+        if self.can_raise {
+            add(
+                Message::MediaRaise,
+                MediaCommand::Raise,
+                false,
+                String::new(),
+            );
+        }
+        if let Some(v) = self.fullscreen {
+            add(
+                Message::MediaFullscreen,
+                MediaCommand::Fullscreen(!v),
+                v,
+                String::new(),
+            );
+        }
+        if let Some(v) = self.shuffle {
+            add(
+                Message::MediaShuffle,
+                MediaCommand::Shuffle(!v),
+                v,
+                String::new(),
+            );
+        }
+        if let Some(mode) = self.repeat {
+            let (label, next) = match mode {
+                Loop::Track => (Message::MediaOne, Loop::Playlist),
+                Loop::Playlist => (Message::MediaAll, Loop::None),
+                _ => (Message::MediaRepeat, Loop::Track),
+            };
+            add(
+                label,
+                MediaCommand::Loop(next),
+                mode != Loop::None,
+                String::new(),
+            );
+        }
+        if let Some((rate, next)) = self.speed {
+            add(
+                Message::MediaSpeed,
+                MediaCommand::Rate(next),
+                rate != 1.,
+                format!(" {rate:.2}×"),
+            );
+        }
+        actions
+    }
+}
+
+fn clock(micros: i64) -> String {
+    let s = micros.max(0) / 1_000_000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+struct Controls<'a> {
+    snapshot: &'a MediaSnapshot,
+    handle: Option<&'a MediaHandle>,
+    width: f32,
+    hud: DialColors,
+    i18n: &'a Localizer,
+    size: f32,
+}
+
+impl Controls<'_> {
+    fn send(&self, request: Request) {
+        if let Some(handle) = self.handle {
+            handle.request(&self.snapshot.owner, request);
+        }
+    }
+
+    fn button(&self, f: &mut Frame, key: &str, label: &str, width: f32, active: bool) -> bool {
+        let title = ellipsize(f, label, self.size, (width - 8.).max(1.));
+        inline_action(
+            f,
+            &format!("tessera-media-{key}"),
+            label,
+            LayoutOpts {
+                width,
+                height: ROW,
+                align: Align::Center,
+                cross: Align::Center,
+                corner_radii: optics_ui::CornerRadii::uniform(9.),
+                bg: self.hud.control_track,
+                ..Default::default()
+            },
+            if active {
+                self.hud.accent_text
+            } else {
+                self.hud.text
+            },
+            self.hud.accent_text,
+            |f| secondary_label(f, &title, self.size),
+        )
+        .clicked
+    }
+
+    fn actions(&self, f: &mut Frame, key: &str, actions: Vec<Action>) {
+        let mut iter = actions.into_iter().enumerate();
+        while iter.len() > 0 {
+            let width = if iter.len() == 1 {
+                self.width
+            } else {
+                (self.width - 8.) / 2.
+            };
+            f.row().height(ROW).gap(8.).show(|f| {
+                for (idx, action) in iter.by_ref().take(2) {
+                    let label = format!("{}{}", self.i18n.text(action.label), action.value);
+                    if self.button(f, &format!("{key}-{idx}"), &label, width, action.active) {
+                        self.send(action.request);
+                    }
+                }
+            });
+        }
+    }
+
+    fn slider(
+        &self,
+        f: &mut Frame,
+        label: Message,
+        reading: &str,
+        value: f32,
+        enabled: bool,
+    ) -> Option<f32> {
+        let mut change = None;
+        f.row().height(ROW).gap(8.).cross(Align::Center).show(|f| {
+            let mut v = value;
+            if enabled {
+                f.size_next((self.width - 116.).max(1.), ROW);
+                if f.slider(
+                    &format!("{}##media-{label:?}", self.i18n.text(label)),
+                    &mut v,
+                    0.,
+                    1.,
+                ) {
+                    change = Some(v.clamp(0., 1.));
+                }
+            }
+            secondary_label(f, reading, self.size);
+        });
+        change
+    }
+
+    fn summary(&self, f: &mut Frame) {
+        let s = self.snapshot;
+        if let (Some(pos), Some(len)) = (s.position, s.length) {
+            let track = s.track.clone();
+            let enabled = s.can_seek && track.is_some();
+            let reading = format!("{} / {}", clock(pos), clock(len));
+            if let Some(v) = self.slider(
+                f,
+                Message::MediaPosition,
+                &reading,
+                pos as f32 / len as f32,
+                enabled,
+            ) && let Some(id) = track
+            {
+                let target = ((v as f64 * len as f64) as i64).min(len - 1);
+                self.send(Request::Control(MediaCommand::SetPosition(id, target)));
+            }
+        }
+        let mut actions = vec![Action::new(
+            if s.expanded {
+                Message::MediaCollapse
+            } else {
+                Message::MediaDetails
+            },
+            Request::Expand,
+        )];
+        if s.multiple {
+            let mut cycle = Action::new(
+                if s.pinned {
+                    Message::MediaCycle
+                } else {
+                    Message::MediaAuto
+                },
+                Request::Cycle,
+            );
+            cycle.active = s.pinned;
+            actions.push(cycle);
+        }
+        self.actions(f, "summary", actions);
+    }
+
+    fn details(&self, f: &mut Frame) {
+        let s = self.snapshot;
+        if !s.expanded {
+            return;
+        }
+        if let Some(volume) = s.volume {
+            let reading = format!("{} {:.0}%", self.i18n.text(Message::Volume), volume * 100.);
+            if let Some(v) = self.slider(
+                f,
+                Message::MediaVolume,
+                &reading,
+                volume.min(1.) as f32,
+                true,
+            ) {
+                self.send(Request::Control(MediaCommand::Volume(v as f64)));
+            }
+        }
+        self.actions(f, "options", s.options());
+        for (tracks, page, label) in [
+            (true, &s.tracks, Message::MediaTracks),
+            (false, &s.playlists, Message::MediaLists),
+        ] {
+            if page.items.is_empty() {
+                continue;
+            }
+            let end = page.index + page.items.len() as u32;
+            f.row().height(ROW).gap(8.).cross(Align::Center).show(|f| {
+                let title = format!(
+                    "{} {}–{} / {}",
+                    self.i18n.text(label),
+                    page.index + 1,
+                    end,
+                    page.total
+                );
+                secondary_label(f, &title, self.size);
+                if page.index != 0 || end < page.total {
+                    let next = if end < page.total { end } else { 0 };
+                    let name = if next == 0 {
+                        Message::MediaRestart
+                    } else {
+                        Message::MediaMore
+                    };
+                    if self.button(
+                        f,
+                        &format!("page-{tracks}"),
+                        self.i18n.text(name),
+                        90.,
+                        false,
+                    ) {
+                        self.send(if tracks {
+                            Request::Tracks(next)
+                        } else {
+                            Request::Playlists(next)
+                        });
+                    }
+                }
+            });
+            for (id, name) in &page.items {
+                let cmd = if tracks {
+                    MediaCommand::GoTo(id.clone())
+                } else {
+                    MediaCommand::ActivatePlaylist(id.clone())
+                };
+                if s.can_control {
+                    if self.button(
+                        f,
+                        &format!("{tracks}-{id}"),
+                        name,
+                        self.width,
+                        tracks && s.track.as_ref() == Some(id),
+                    ) {
+                        self.send(Request::Control(cmd));
+                    }
+                } else {
+                    f.row()
+                        .height(ROW)
+                        .show(|f| secondary_label(f, name, self.size));
+                }
+            }
+        }
+    }
+}
 #[test]
 fn desktop_entry_takes_priority_over_player_name_and_generic_icon() {
     let app = std::ptr::dangling_mut::<u8>().cast();

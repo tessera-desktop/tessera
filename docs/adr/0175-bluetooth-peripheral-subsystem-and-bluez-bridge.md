@@ -19,6 +19,7 @@ negative_knowledge: true
 - Extended by: [ADR-0216](0216-audio-subsystem-owns-both-directions-and-capture-is-a-privacy-reading.md) — the subsystem shape
 - Amended by: [ADR-0218](0218-dock-reading-column-is-a-six-unit-bento-and-status-lives-on-the-dock.md) — a Bluetooth reading reaches the dock
 - Amended by: [ADR-0339](0339-out-of-process-bluetooth-service.md) — the BlueZ provider and worker moved out of the compositor into `tessera-bluetoothd` (`tessera-bluetooth` + `tessera-bluetooth-system`), removing `tessera-dbus` from `crates/tessera`.
+- Amended by: [ADR-0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) — discovery state is orthogonal (`bluetooth_scanning`), connected Bluetooth stays quiet on Dial page entry, discovery stops on exit/pair/connect/toggle, and `BluezBackend` is D-Bus signal-driven without 2 s polling.
 
 ---
 

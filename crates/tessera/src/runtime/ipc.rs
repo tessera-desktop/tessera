@@ -21,7 +21,7 @@ pub(super) struct LiveChannels {
     pub(super) desktop_requests: FrameSender<DesktopRequest>,
     pub(super) actor_actions: FrameSender<InteractionDomainActorActionRequest>,
     pub(super) observation_discards: FrameSender<ObservationDiscardRequest>,
-    pub(super) actor_disconnects: std::sync::mpsc::Sender<u64>,
+    pub(super) actor_cleanup: std::sync::mpsc::Sender<u64>,
     pub(super) stream_controls: FrameSender<StreamControlRequest>,
     pub(super) idle_controls: FrameSender<IdleControlRequest>,
     pub(super) pick_controls: FrameSender<PickControlRequest>,
@@ -127,7 +127,7 @@ pub(super) struct LiveState {
     pub(super) desktop_lease: std::sync::Mutex<tessera_authority::authority::DesktopLease>,
     actor_actions: FrameSender<InteractionDomainActorActionRequest>,
     observation_discards: FrameSender<ObservationDiscardRequest>,
-    actor_disconnects: std::sync::mpsc::Sender<u64>,
+    actor_cleanup: std::sync::mpsc::Sender<u64>,
     stream_controls: FrameSender<StreamControlRequest>,
     idle_controls: FrameSender<IdleControlRequest>,
     pick_controls: FrameSender<PickControlRequest>,
@@ -346,7 +346,7 @@ impl LiveState {
             desktop_lease: Default::default(),
             actor_actions: channels.actor_actions,
             observation_discards: channels.observation_discards,
-            actor_disconnects: channels.actor_disconnects,
+            actor_cleanup: channels.actor_cleanup,
             stream_controls: channels.stream_controls,
             idle_controls: channels.idle_controls,
             pick_controls: channels.pick_controls,
@@ -654,6 +654,19 @@ impl LiveState {
         Ok(true)
     }
 
+    /// Losing handoff authority invalidates physical control and outstanding
+    /// observations. A private sandbox and its other grants remain intact.
+    fn cancel_physical_handoffs(&self, principal: &str) {
+        let connections = self
+            .actor_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .connections_for_principal(principal);
+        for connection in connections {
+            let _ = self.actor_cleanup.send(connection);
+        }
+    }
+
     fn cancel_desktop_lease(&self, principal: &str) {
         let mut lease = self.desktop_lease.lock().unwrap_or_else(|e| e.into_inner());
         if lease
@@ -726,6 +739,42 @@ impl LiveState {
         } else {
             Err("Actor session no longer matches the queued request".into())
         }
+    }
+
+    /// A queued handoff can outlive an IPC confirmation. Re-read the
+    /// authenticated ceiling and any explicit denial before moving a seat.
+    pub(super) fn revalidate_handoff(
+        &self,
+        actor: &ActorBinding,
+        action: &tessera_protocol::InteractionDomainAction,
+    ) -> Result<(), String> {
+        let subject = actor
+            .principal
+            .as_deref()
+            .ok_or("handoff requires a paired actor")?;
+        let identity = self
+            .agent_auth
+            .try_read()
+            .map_err(|_| "agent registry busy")?
+            .identity_for_principal(subject)
+            .ok_or("agent pairing revoked")?;
+        let scope = tessera_protocol::Scope {
+            ops: Some(identity.pregranted),
+            ask_ops: Some(identity.gated),
+            ..Default::default()
+        };
+        if scope.decide_interaction_domain_action(action)
+            == tessera_protocol::AuthorizationDecision::Deny
+            || self
+                .grants
+                .try_read()
+                .map_err(|_| "grant registry busy")?
+                .decision_for(subject, action.op_class())
+                == Some(false)
+        {
+            return Err("handoff capability revoked before commit".into());
+        }
+        Ok(())
     }
 
     pub(super) fn revalidate_actor_action_scope(
@@ -872,7 +921,7 @@ impl LiveState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .disconnect(snapshot.connection_id);
-        let _ = self.actor_disconnects.send(snapshot.connection_id);
+        let _ = self.actor_cleanup.send(snapshot.connection_id);
         self.audit_event(
             origin.clone(),
             tessera_protocol::JournalMutation::ActorSession {
@@ -2013,6 +2062,7 @@ impl tessera_ipc::Handler for LiveState {
             .unwrap_or_else(|e| e.into_inner())
             .set_ceiling(principal, pregranted.to_vec(), gated.to_vec())?;
         self.cancel_desktop_lease(principal);
+        self.cancel_physical_handoffs(principal);
         self.cancel_actor_waiters_for_subject(principal, "agent ceiling changed");
         self.auth_event(
             None,
@@ -2048,6 +2098,13 @@ impl tessera_ipc::Handler for LiveState {
             .revoke(principal, op)?;
         if op == tessera_protocol::ActorCapability::ControlDesktop || !independent_of_desktop(&op) {
             self.cancel_desktop_lease(principal);
+        }
+        if matches!(
+            op,
+            tessera_protocol::ActorCapability::TransactInteractionDomain
+                | tessera_protocol::ActorCapability::InjectInteractionDomainInput
+        ) {
+            self.cancel_physical_handoffs(principal);
         }
         self.cancel_actor_waiters_for_subject(principal, "agent grant revoked");
         self.auth_event(
@@ -2159,7 +2216,12 @@ impl tessera_ipc::Handler for LiveState {
         self.interaction_domain_controls
             .submit(InteractionDomainControlRequest {
                 origin: tessera_protocol::Origin::ipc(conn_id, subject),
-                subject: subject.map(str::to_owned),
+                actor: subject
+                    .map(|id| {
+                        self.actor_binding(conn_id, Some(id))
+                            .map(|(actor, _)| actor)
+                    })
+                    .transpose()?,
                 action,
                 reply,
             })?;

@@ -258,6 +258,9 @@ impl Handler for TestHandler {
                 .transact(expected_revision, &mutations)
                 .map(|receipt| InteractionDomainActionResult::TransactionCommitted { receipt })
                 .map_err(|error| error.to_string()),
+            InteractionDomainAction::TransferWorkspace { .. } => {
+                Err("no physical workspace in this fixture".into())
+            }
             InteractionDomainAction::Revoke {
                 interaction_domain,
                 fallback,

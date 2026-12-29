@@ -1,11 +1,12 @@
 //! The Dock's persistent state and the catalog projection it reads
-//! (ADR-0297): pins, their order and the dock's edge are shell state, seeded
-//! once from `[dock]` in the configuration and saved by this process.
+//! (ADR-0297, ADR-0362). Pins and the standalone edge are local. An explicit
+//! Dock binding owns its edge until the user removes that binding.
 
 use std::path::PathBuf;
 
 use tessera_desktop::app::Entry;
 use tessera_desktop::dock::DockPosition;
+use tessera_desktop::hot_zone::{HotZoneBinding, HotZoneSettings};
 use tessera_shell::component::{AppCatalog, PinAction};
 use tessera_shell_catalog::{
     IconCache, apply_pin_actions, materialize_pins_for_manual_edit, resolve_pinned,
@@ -16,6 +17,19 @@ use crate::dock_state::DockStateStore;
 pub struct DockHost {
     store: DockStateStore,
     path: PathBuf,
+    zones: HotZoneSettings,
+    preview: bool,
+    revision: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DockMove {
+    Local,
+    Request {
+        revision: u64,
+        bindings: Vec<HotZoneBinding>,
+    },
+    Restore,
 }
 
 impl DockHost {
@@ -23,17 +37,28 @@ impl DockHost {
     /// A preview session (`TESSERA_PREVIEW`) keeps its state in a scratch
     /// directory so design review never touches the user's pins.
     pub fn load() -> DockHost {
-        let config = tessera_config::default_path()
-            .and_then(|path| match tessera_config::load(&path) {
+        let config =
+            tessera_config::default_path().and_then(|path| match tessera_config::load(&path) {
                 Ok(config) => config,
                 Err(error) => {
                     log::warn!("shell: configuration unreadable, using dock defaults: {error}");
                     None
                 }
+            });
+        let zones = config
+            .as_ref()
+            .map(|config| HotZoneSettings {
+                dock_position: config.dock.position,
+                bindings: config
+                    .hot_zones
+                    .bindings
+                    .as_ref()
+                    .map(|_| config.hot_zones.resolve(config.dock.position).bindings),
             })
-            .map(|config| config.dock)
             .unwrap_or_default();
-        let path = if std::env::var_os("TESSERA_PREVIEW").is_some() {
+        let config = config.map(|config| config.dock).unwrap_or_default();
+        let preview = std::env::var_os("TESSERA_PREVIEW").is_some();
+        let path = if preview {
             std::env::temp_dir()
                 .join(format!("tessera-shell-preview-{}", std::process::id()))
                 .join("dock_state.json")
@@ -46,11 +71,30 @@ impl DockHost {
             config.autopopulate,
             config.position,
         );
-        DockHost { store, path }
+        DockHost {
+            store,
+            path,
+            zones,
+            preview,
+            revision: None,
+        }
     }
 
     pub fn position(&self) -> DockPosition {
-        self.store.position
+        self.zones
+            .explicit_dock_edge()
+            .unwrap_or(self.store.position)
+    }
+
+    /// A revision crossing during a bound gesture invalidates that gesture,
+    /// even if only the trigger or offset changed.
+    pub fn sync_binding(&mut self, zones: &HotZoneSettings, revision: u64) -> bool {
+        let bound = zones.explicit_dock_edge();
+        let invalidate = self.zones.explicit_dock_edge() != bound
+            || (bound.is_some() && self.revision != Some(revision));
+        self.zones.clone_from(zones);
+        self.revision = Some(revision);
+        invalidate
     }
 
     /// The initial catalog pushed before the first asynchronous XDG scan
@@ -61,7 +105,7 @@ impl DockHost {
             apps: Vec::new(),
             pinned: Vec::new(),
             icons: icons.as_icon_set(),
-            position: self.store.position,
+            position: self.position(),
         }
     }
 
@@ -77,7 +121,7 @@ impl DockHost {
                 self.store.autopopulate,
             ),
             icons: icons.as_icon_set(),
-            position: self.store.position,
+            position: self.position(),
         }
     }
 
@@ -103,13 +147,22 @@ impl DockHost {
     }
 
     /// Move the dock to the edge the user dragged it to.
-    pub fn move_to(&mut self, position: DockPosition) -> bool {
-        if self.store.position == position {
-            return false;
+    pub fn move_to(&mut self, position: DockPosition) -> DockMove {
+        if self.position() == position {
+            return DockMove::Restore;
+        }
+        if self.zones.explicit_dock_edge().is_some() {
+            if !self.preview
+                && let Some(revision) = self.revision
+                && let Some(bindings) = self.zones.clone().into_dock_move(position)
+            {
+                return DockMove::Request { revision, bindings };
+            }
+            return DockMove::Restore;
         }
         self.store.position = position;
         self.save();
-        true
+        DockMove::Local
     }
 
     /// Replace the pins with an explicit list; the user's edit ends any
@@ -142,6 +195,9 @@ mod tests {
         DockHost {
             store: DockStateStore::default(),
             path: dir.join("dock_state.json"),
+            zones: HotZoneSettings::default(),
+            preview: false,
+            revision: None,
         }
     }
 
@@ -173,12 +229,55 @@ mod tests {
     }
 
     #[test]
+    fn bound_edge_changes_only_on_snapshot_and_never_overwrites_the_local_fallback() {
+        use DockPosition::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut dock = host(dir.path());
+        use tessera_desktop::hot_zone::{HotZonePlace, HotZoneTarget};
+        let bound = |edge| HotZoneSettings {
+            dock_position: edge,
+            bindings: Some(vec![HotZoneBinding::new(
+                HotZonePlace::edge_center(edge),
+                HotZoneTarget::Dock,
+            )]),
+        };
+        dock.zones = bound(Left);
+        assert_eq!(dock.move_to(Top), DockMove::Restore);
+        assert!(dock.sync_binding(&bound(Left), 8));
+        assert!(!dock.sync_binding(&bound(Left), 8));
+        assert!(dock.sync_binding(&bound(Left), 9));
+        dock.preview = true;
+        assert_eq!(dock.move_to(Right), DockMove::Restore);
+        dock.preview = false;
+        assert_eq!(
+            dock.move_to(Right),
+            DockMove::Request {
+                revision: 9,
+                bindings: bound(Right).bindings.unwrap()
+            }
+        );
+        assert_eq!(dock.position(), Left);
+        assert_eq!(dock.builtin_catalog(&IconCache::empty()).position, Left);
+        assert!(dock.sync_binding(&bound(Right), 10));
+        assert_eq!(dock.catalog(&[], &IconCache::empty()).position, Right);
+        assert!(!dock.path.exists());
+        assert!(dock.sync_binding(&HotZoneSettings::default(), 11));
+        assert_eq!(dock.position(), Bottom);
+        assert!(!dock.sync_binding(&HotZoneSettings::default(), 12));
+        assert_eq!(dock.move_to(Top), DockMove::Local);
+        assert_eq!(
+            DockStateStore::load_from_path(&dock.path).unwrap().position,
+            Top
+        );
+    }
+
+    #[test]
     fn moving_the_dock_keeps_its_pins() {
         let dir = tempfile::tempdir().unwrap();
         let mut dock = host(dir.path());
         assert!(dock.reorder(vec!["a.desktop".into(), "b.desktop".into()]));
-        assert!(dock.move_to(DockPosition::Left));
-        assert!(!dock.move_to(DockPosition::Left));
+        assert_eq!(dock.move_to(DockPosition::Left), DockMove::Local);
+        assert_eq!(dock.move_to(DockPosition::Left), DockMove::Restore);
         let saved = DockStateStore::load_from_path(&dir.path().join("dock_state.json")).unwrap();
         assert_eq!(saved.position, DockPosition::Left);
         assert_eq!(saved.pinned, vec!["a.desktop", "b.desktop"]);
@@ -188,7 +287,7 @@ mod tests {
     fn builtin_catalog_carries_position_without_apps_or_pins() {
         let dir = tempfile::tempdir().unwrap();
         let mut dock = host(dir.path());
-        assert!(dock.move_to(DockPosition::Right));
+        assert_eq!(dock.move_to(DockPosition::Right), DockMove::Local);
         let icons = IconCache::empty();
         let catalog = dock.builtin_catalog(&icons);
         assert!(catalog.apps.is_empty());

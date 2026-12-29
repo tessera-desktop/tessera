@@ -119,7 +119,16 @@ impl CompositorRuntime<'_> {
                             &request.intent,
                             &current,
                             Some(&current_scene),
-                            |window| current_scope.permits_window(window),
+                            |window| {
+                                current_scope.permits_window(window)
+                                    && self
+                                        .server
+                                        .validate_physical_recipient(
+                                            request.intent.interaction_domain,
+                                            request.actor.connection_id,
+                                        )
+                                        .is_ok()
+                            },
                         )
                         .map_err(|refusal| (reserved_action_id, refusal))?;
                     let action_id = validated.action_id;
@@ -683,7 +692,20 @@ impl CompositorRuntime<'_> {
                 tessera_protocol::Command::InjectInput { .. }
                     | tessera_protocol::Command::InjectOutputInput { .. }
             ) {
-                pending_synthetic_input.push((cmd, ts, origin));
+                if self.auth.active() {
+                    journal_effect_and_broadcast(
+                        &self.journal,
+                        &self.ipc,
+                        ts,
+                        origin,
+                        cmd,
+                        tessera_protocol::Effect::Refused {
+                            reason: "system authentication in progress".into(),
+                        },
+                    );
+                } else {
+                    pending_synthetic_input.push((cmd, ts, origin));
+                }
                 continue;
             }
             // The vista lives in the shell; toggling it is a presentation

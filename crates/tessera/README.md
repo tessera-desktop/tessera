@@ -53,23 +53,17 @@ tessera workspace switch next
 
 ## Use
 
-For cross-repository development, create a linked Tessera worktree next to the
-Optics checkout, enable the local Cargo patch there, then build and run:
+Follow [Local Worktree](../../docs/dev/guides/local-worktree.md) to create
+or locate the linked checkout and configure the local Optics patch. The
+[Quick Start](../../README.md#quick-start) covers system dependencies.
+From the root of the linked checkout, run
 
 ```bash
-git worktree add -b local ../tessera-local main
-cd ../tessera-local
-cp .cargo/optics-local.toml .cargo/config.toml
-git config core.hooksPath .githooks
 meson compile -C ../optics/build
-cargo check -p tessera
-cargo run -p tessera
+python3 -B scripts/dev.py doctor
+cargo check --locked -p tessera
+cargo run --locked -p tessera
 ```
-
-The repository [Quick Start](../../README.md#quick-start) contains the full
-dependency build sequence. Contributors editing both repositories should
-follow
-[Local Worktree](../../docs/dev/guides/local-worktree.md).
 
 ## Related Documentation
 

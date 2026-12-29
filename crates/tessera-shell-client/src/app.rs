@@ -40,10 +40,10 @@ use wayland_protocols::wp::{
 };
 
 use crate::actions::{self, Intent};
-use crate::dock::DockHost;
+use crate::dock::{DockHost, DockMove};
 use crate::gpu::{PanelGeometry, PanelSurface};
 use crate::input::{Keyboard, Pointer};
-use crate::link::{Link, LinkEvent};
+use crate::link::{EntryDispatch, Link, LinkEvent};
 use crate::protocol::tessera_shell_panel_v1::TesseraShellPanelV1;
 use crate::protocol::tessera_shell_v1::TesseraShellV1;
 use crate::role::RoleState;
@@ -418,15 +418,53 @@ impl App {
             }
         }
         if let Some(position) = position {
-            changed |= self.dock.move_to(position);
+            let action = self.dock.move_to(position);
+            if action == DockMove::Local {
+                changed = true;
+            } else {
+                if let DockMove::Request { revision, bindings } = action {
+                    self.link.act(EntryDispatch::settings(
+                        Some(revision),
+                        tessera_desktop::settings::SettingsAction::SetHotZones {
+                            bindings: Some(bindings),
+                        },
+                    ));
+                }
+                // End the preview now. Only the committed snapshot can
+                // move a bound Dock, even if a request fails or is dropped.
+                crate::chrome::sync_dock_position(&mut self.shell, self.dock.position());
+                self.dirty = true;
+            }
         }
         if changed {
-            let catalog = if self.catalog_loaded {
-                self.dock.catalog(&self.apps, &self.icons)
-            } else {
-                self.dock.builtin_catalog(&self.icons)
-            };
-            self.shell.set_app_catalog(catalog);
+            self.refresh_dock_catalog();
+        }
+    }
+
+    fn refresh_dock_catalog(&mut self) {
+        let catalog = if self.catalog_loaded {
+            self.dock.catalog(&self.apps, &self.icons)
+        } else {
+            self.dock.builtin_catalog(&self.icons)
+        };
+        self.shell.set_app_catalog(catalog);
+        self.dirty = true;
+    }
+
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_cursor.leave();
+        if self.pointer.left() {
+            // Input synthesises a release on focus loss. Disarm a panel
+            // drag before that release can be mistaken for a real drop.
+            crate::chrome::sync_dock_position(&mut self.shell, self.dock.position());
+            self.dirty = true;
+        }
+    }
+
+    pub(crate) fn summon_dock(&mut self, edge: tessera_desktop::dock::DockPosition) {
+        // A summon can cross a settings update on the other connection.
+        if edge == self.dock.position() {
+            crate::chrome::summon_dock(&mut self.shell, edge);
             self.dirty = true;
         }
     }
@@ -484,6 +522,16 @@ impl App {
                     .set_appearance(preferences, snapshot.color_theme, material);
                 self.shell.set_reduced_motion(preferences.reduced_motion);
                 let icon_theme = preferences.icon_theme.clone();
+                let old_position = self.dock.position();
+                if self
+                    .dock
+                    .sync_binding(&snapshot.hot_zones, snapshot.revision)
+                {
+                    crate::chrome::sync_dock_position(&mut self.shell, self.dock.position());
+                    if old_position != self.dock.position() {
+                        self.refresh_dock_catalog();
+                    }
+                }
                 self.shell.set_hot_zones(snapshot.hot_zones.resolve());
                 self.shell.set_settings(*snapshot);
                 self.want_scan(Some(icon_theme));

@@ -1,19 +1,22 @@
-//! The out-of-process Bluetooth service (`tessera-bluetoothd`, ADR-0339).
+//! The out-of-process Bluetooth service (`tessera-bluetoothd`, ADR-0339, ADR-0364).
 //!
 //! One long-lived process owns the system D-Bus connection to BlueZ, a backend,
 //! and a neutral [`BluetoothSnapshot`]. The compositor connects to a per-user
 //! Unix socket, subscribes, and sends verbs. The wire format is the 4-byte
 //! big-endian length + JSON framing in [`tessera_bluetooth::protocol`].
 //!
+//! Both the accept loop (`poll(2)` + `eventfd`) and the worker loop
+//! (deadline-driven `Receiver::recv` woken by D-Bus signals) perform zero
+//! periodic timer wakeups while idle (`[INV-RADIO-ZERO-IDLE-WAKEUP]`).
 //! Shutdown is bounded (ADR-0281): the socket is unlinked first, the worker is
 //! asked to stop via `Request::Shutdown`, and the join is bounded well inside
 //! the systemd unit's `TimeoutStopSec`.
 
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -24,13 +27,12 @@ use tessera_bluetooth::{
     BackendKind, BluetoothBackend, BluetoothNotice, BluetoothSnapshot, UnavailableBluetoothBackend,
 };
 use tessera_desktop::system::BluetoothLinkState;
+use tessera_env::signals::ShutdownSignal;
 
 use crate::selection::{DaemonBackend, open_backend};
 
-const IDLE_CADENCE: Duration = Duration::from_millis(500);
 const INITIAL_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(60);
-const ACCEPT_POLL: Duration = Duration::from_millis(50);
 /// Bounded wait for the worker after signalling stop (ADR-0281).
 const SHUTDOWN_JOIN: Duration = Duration::from_secs(2);
 const JOIN_POLL: Duration = Duration::from_millis(10);
@@ -57,24 +59,31 @@ struct DaemonState {
     subscribers: Vec<(u64, Sender<Event>)>,
 }
 
+enum WorkerMsg {
+    Command(Request),
+    Wake,
+}
+
 type BackendOpener = Box<dyn FnMut() -> Box<dyn BluetoothBackend> + Send>;
 
 /// Run the service until signalled or a client sends `Shutdown`.
 pub fn run(options: DaemonOptions) -> Result<(), String> {
-    let shutdown = Arc::new(AtomicBool::new(false));
-    tessera_env::signals::install_shutdown_flag_into(&shutdown)
+    let shutdown =
+        ShutdownSignal::new().map_err(|error| format!("could not create shutdown fd: {error}"))?;
+    shutdown
+        .install_signal_handlers()
         .map_err(|error| format!("could not install signal handlers: {error}"))?;
     run_until(options, shutdown)
 }
 
-fn run_until(options: DaemonOptions, shutdown: Arc<AtomicBool>) -> Result<(), String> {
+fn run_until(options: DaemonOptions, shutdown: ShutdownSignal) -> Result<(), String> {
     let choice = options.backend;
     run_with_opener(options, shutdown, Box::new(move || open_backend(choice)))
 }
 
 fn run_with_opener(
     options: DaemonOptions,
-    shutdown: Arc<AtomicBool>,
+    shutdown: ShutdownSignal,
     mut opener: BackendOpener,
 ) -> Result<(), String> {
     let listener = bind_socket(&options.socket)
@@ -102,23 +111,30 @@ fn run_with_opener(
     let (commands, worker) = spawn_worker(backend, opener, state.clone())
         .map_err(|error| format!("could not start the bluetooth worker: {error}"))?;
 
-    while !shutdown.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let state = state.clone();
-                let commands = commands.clone();
-                let shutdown = shutdown.clone();
-                thread::Builder::new()
-                    .name("tessera-bluetooth-client".into())
-                    .spawn(move || handle_client(stream, state, commands, shutdown))
-                    .ok();
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL);
-            }
+    loop {
+        match shutdown.wait_readable(listener.as_raw_fd()) {
+            Ok(false) => break,
+            Ok(true) => loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let state = state.clone();
+                        let commands = commands.clone();
+                        let shutdown = shutdown.clone();
+                        thread::Builder::new()
+                            .name("tessera-bluetooth-client".into())
+                            .spawn(move || handle_client(stream, state, commands, shutdown))
+                            .ok();
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => {
+                        log::warn!("bluetooth service: accept failed: {error}");
+                        break;
+                    }
+                }
+            },
             Err(error) => {
-                log::warn!("bluetooth service: accept failed: {error}");
-                thread::sleep(ACCEPT_POLL);
+                log::warn!("bluetooth service: poll failed: {error}");
+                break;
             }
         }
     }
@@ -127,7 +143,7 @@ fn run_with_opener(
     let _ = std::fs::remove_file(&options.socket);
     // Ask the worker to stop explicitly rather than relying on channel closure
     // (ADR-0281).
-    let _ = commands.send(Request::Shutdown);
+    let _ = commands.send(WorkerMsg::Command(Request::Shutdown));
     if !join_within(worker, SHUTDOWN_JOIN) {
         log::warn!(
             "bluetooth service: worker did not stop within {SHUTDOWN_JOIN:?} \
@@ -153,35 +169,80 @@ fn spawn_worker(
     mut backend: Box<dyn BluetoothBackend>,
     mut opener: BackendOpener,
     state: Arc<Mutex<DaemonState>>,
-) -> io::Result<(Sender<Request>, thread::JoinHandle<()>)> {
-    let (commands, receiver) = mpsc::channel::<Request>();
+) -> io::Result<(Sender<WorkerMsg>, thread::JoinHandle<()>)> {
+    let (commands, receiver) = mpsc::channel::<WorkerMsg>();
+    let wake_tx = commands.clone();
+    let waker: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = wake_tx.send(WorkerMsg::Wake);
+    });
+    backend.set_waker(Arc::clone(&waker));
     let handle = thread::Builder::new()
         .name("tessera-bluetooth".into())
         .spawn(move || {
             let mut retry = INITIAL_RETRY;
             let mut next_probe =
                 (backend.kind() == BackendKind::Unavailable).then(|| Instant::now() + retry);
+            // Catch any signal emitted between `open()` and `set_waker()`.
+            backend.poll();
             let mut last_published = backend.snapshot();
+            publish(&state, last_published.clone());
+
             loop {
-                let request = match receiver.recv_timeout(IDLE_CADENCE) {
-                    Ok(Request::Shutdown) => break,
-                    Ok(request) => Some(request),
-                    Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                let deadline = [next_probe, backend.next_deadline()]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                let first = match deadline {
+                    Some(until) => match receiver
+                        .recv_timeout(until.saturating_duration_since(Instant::now()))
+                    {
+                        Ok(msg) => Some(msg),
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
+                    None => match receiver.recv() {
+                        Ok(msg) => Some(msg),
+                        Err(mpsc::RecvError) => break,
+                    },
                 };
+
+                let mut batch = Vec::new();
+                let mut need_poll = first.is_none();
+                let mut should_shutdown = false;
+                if let Some(msg) = first {
+                    match msg {
+                        WorkerMsg::Command(Request::Shutdown) => break,
+                        WorkerMsg::Command(cmd) => batch.push(cmd),
+                        WorkerMsg::Wake => need_poll = true,
+                    }
+                }
+                while let Ok(msg) = receiver.try_recv() {
+                    match msg {
+                        WorkerMsg::Command(Request::Shutdown) => {
+                            should_shutdown = true;
+                            break;
+                        }
+                        WorkerMsg::Command(cmd) => batch.push(cmd),
+                        WorkerMsg::Wake => need_poll = true,
+                    }
+                }
+                if should_shutdown {
+                    break;
+                }
 
                 // Reopen when unavailable: immediately on an incoming command,
                 // or on the exponential backoff schedule (5 s -> 60 s).
                 if backend.kind() == BackendKind::Unavailable
-                    && (request.is_some()
-                        || next_probe.is_none_or(|deadline| Instant::now() >= deadline))
+                    && (!batch.is_empty() || next_probe.is_none_or(|probe| Instant::now() >= probe))
                 {
                     let candidate = opener();
+                    candidate.set_waker(Arc::clone(&waker));
                     if candidate.kind() != BackendKind::Unavailable {
                         log::info!("bluetooth service: backend ready");
                         backend = candidate;
                         retry = INITIAL_RETRY;
                         next_probe = None;
+                        need_poll = true;
                     } else {
                         backend = candidate;
                         next_probe = Some(Instant::now() + retry);
@@ -189,11 +250,14 @@ fn spawn_worker(
                     }
                 }
 
-                if let Some(cmd) = request {
-                    match apply(&*backend, &cmd) {
+                for cmd in &batch {
+                    match apply(&*backend, cmd) {
                         Ok(()) => {
                             if let Request::SetEnabled { enabled } = cmd {
-                                broadcast_notice(&state, BluetoothNotice::Power { enabled });
+                                broadcast_notice(
+                                    &state,
+                                    BluetoothNotice::Power { enabled: *enabled },
+                                );
                             }
                         }
                         Err(error) => {
@@ -203,7 +267,9 @@ fn spawn_worker(
                     }
                 }
 
-                backend.poll();
+                if need_poll {
+                    backend.poll();
+                }
                 if backend.kind() != BackendKind::Unavailable
                     && backend.state() == BluetoothLinkState::Unavailable
                 {
@@ -227,6 +293,7 @@ fn apply(backend: &dyn BluetoothBackend, request: &Request) -> Result<(), String
     match request {
         Request::SetEnabled { enabled } => backend.set_enabled(*enabled),
         Request::Scan => backend.scan(),
+        Request::StopScan => backend.stop_scan(),
         Request::Pair { address } => backend.pair(address),
         Request::Connect { address } => backend.connect(address),
         Request::Disconnect { address } => backend.disconnect(address),
@@ -269,8 +336,8 @@ fn broadcast_error(state: &Arc<Mutex<DaemonState>>, message: String) {
 fn handle_client(
     stream: UnixStream,
     state: Arc<Mutex<DaemonState>>,
-    commands: Sender<Request>,
-    shutdown: Arc<AtomicBool>,
+    commands: Sender<WorkerMsg>,
+    shutdown: ShutdownSignal,
 ) {
     let Ok(mut writer) = stream.try_clone() else {
         return;
@@ -334,8 +401,8 @@ fn handle_client(
                 let _ = events.send(Event::Status { status });
             }
             Request::Shutdown => {
-                shutdown.store(true, Ordering::Relaxed);
-                let _ = commands.send(Request::Shutdown);
+                shutdown.trigger();
+                let _ = commands.send(WorkerMsg::Command(Request::Shutdown));
                 break;
             }
             other => {
@@ -346,7 +413,7 @@ fn handle_client(
                     });
                     break;
                 }
-                if commands.send(other).is_err() {
+                if commands.send(WorkerMsg::Command(other)).is_err() {
                     break;
                 }
             }
@@ -411,7 +478,7 @@ fn bind_socket(path: &Path) -> io::Result<UnixListener> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use tessera_bluetooth::MockBluetoothBackend;
 
     fn connect_with_retry(path: &Path) -> UnixStream {
@@ -448,7 +515,7 @@ mod tests {
     fn daemon_round_trip_mock_lifecycle_and_clean_shutdown() {
         let directory = tempfile::tempdir().expect("tempdir");
         let socket = directory.path().join("tessera-bluetoothd.sock");
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown = ShutdownSignal::new().expect("shutdown");
         let daemon_socket = socket.clone();
         let daemon = thread::spawn(move || {
             run_until(
@@ -489,6 +556,30 @@ mod tests {
             Some(Event::Status { status }) if status.available && status.backend == BackendKind::Mock
         ));
 
+        // Scan and StopScan keep the connected mock link state orthogonal.
+        write_frame(&mut stream, &Request::Scan).expect("scan");
+        loop {
+            match read_frame::<_, Event>(&mut stream).expect("event") {
+                Some(Event::Status { status }) if status.scanning => {
+                    assert_eq!(status.state, BluetoothLinkState::Connected);
+                    break;
+                }
+                Some(_) => {}
+                None => panic!("unexpected EOF"),
+            }
+        }
+        write_frame(&mut stream, &Request::StopScan).expect("stop scan");
+        loop {
+            match read_frame::<_, Event>(&mut stream).expect("event") {
+                Some(Event::Status { status }) if !status.scanning => {
+                    assert_eq!(status.state, BluetoothLinkState::Connected);
+                    break;
+                }
+                Some(_) => {}
+                None => panic!("unexpected EOF"),
+            }
+        }
+
         // Power off -> Notice::Power { enabled: false } + Status { Disabled }
         write_frame(&mut stream, &Request::SetEnabled { enabled: false }).expect("power off");
         let mut saw_notice = false;
@@ -519,7 +610,7 @@ mod tests {
     fn worker_reopens_on_demand_after_initial_failure() {
         let directory = tempfile::tempdir().expect("tempdir");
         let socket = directory.path().join("tessera-bluetoothd.sock");
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown = ShutdownSignal::new().expect("shutdown");
         let attempts = Arc::new(AtomicUsize::new(0));
         let daemon_socket = socket.clone();
         let daemon_shutdown = shutdown.clone();
@@ -574,7 +665,7 @@ mod tests {
             }
         }
 
-        shutdown.store(true, Ordering::Relaxed);
+        shutdown.trigger();
         daemon.join().expect("daemon join");
     }
 
@@ -596,7 +687,7 @@ mod tests {
     fn protocol_version_mismatch_and_unnegotiated_commands_are_rejected() {
         let directory = tempfile::tempdir().expect("tempdir");
         let socket = directory.path().join("tessera-bluetoothd.sock");
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown = ShutdownSignal::new().expect("shutdown");
         let daemon_socket = socket.clone();
         let daemon_shutdown = shutdown.clone();
         let daemon = thread::spawn(move || {
@@ -638,7 +729,7 @@ mod tests {
         assert!(matches!(err, Some(Event::Error { .. })));
         assert_eq!(read_frame::<_, Event>(&mut unneg).expect("eof"), None);
 
-        shutdown.store(true, Ordering::Relaxed);
+        shutdown.trigger();
         daemon.join().expect("daemon join");
     }
 
@@ -656,6 +747,9 @@ mod tests {
                 while !self.0.load(Ordering::Relaxed) {
                     thread::sleep(Duration::from_millis(20));
                 }
+                Ok(())
+            }
+            fn stop_scan(&self) -> Result<(), String> {
                 Ok(())
             }
             fn pair(&self, _: &str) -> Result<(), String> {
@@ -677,6 +771,9 @@ mod tests {
             fn state(&self) -> BluetoothLinkState {
                 BluetoothLinkState::Idle
             }
+            fn scanning(&self) -> bool {
+                false
+            }
             fn devices(&self) -> Vec<tessera_desktop::system::BluetoothDevice> {
                 Vec::new()
             }
@@ -684,7 +781,7 @@ mod tests {
 
         let directory = tempfile::tempdir().expect("tempdir");
         let socket = directory.path().join("tessera-bluetoothd.sock");
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown = ShutdownSignal::new().expect("shutdown");
         let release_worker = Arc::new(AtomicBool::new(false));
         let worker_flag = release_worker.clone();
         let daemon_socket = socket.clone();
@@ -715,7 +812,7 @@ mod tests {
 
         // Signal stop while client stays connected and worker is parked.
         let started = Instant::now();
-        shutdown.store(true, Ordering::Relaxed);
+        shutdown.trigger();
         daemon.join().expect("bounded daemon join");
         let elapsed = started.elapsed();
         assert!(

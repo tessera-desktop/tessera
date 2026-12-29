@@ -90,10 +90,13 @@ impl Dial {
         match status.bluetooth_enabled {
             None => i18n.text(Message::Unavailable).to_owned(),
             Some(false) => i18n.text(Message::Off).to_owned(),
-            Some(true) => match status.bluetooth_state {
-                tessera_desktop::system::BluetoothLinkState::Scanning => "Scanning…".to_owned(),
-                _ => i18n.text(Message::On).to_owned(),
-            },
+            Some(true) => {
+                if status.bluetooth_scanning {
+                    "Scanning…".to_owned()
+                } else {
+                    i18n.text(Message::On).to_owned()
+                }
+            }
         }
     }
 

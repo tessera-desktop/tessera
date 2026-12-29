@@ -30,35 +30,15 @@ include. Rounding corners the capture actually keeps reads as a floating surface
 rather than a tool. Optical instruments are the exception — the pixel-picking
 loupe frames a reading, so it keeps a rounded body.
 
-## Surface tokens (dark appearance, `Material::Opaque`)
+## Surface tokens
 
-| Token | Value | Used by |
-|-------|-------|---------|
-| `panel_surface` | rgb(30, 30, 34), alpha 255 | Floating and prominent panel bodies (material scales alpha) |
-| `panel_border` | white, alpha 26, 1 px | Subtle hairline rim in `Translucent` / `Frosted` only (borderless in `Opaque` & `LiquidGlass`) |
-| `high_contrast_border` | rgb(132, 132, 140), alpha 255, 1 px | Explicit floating-body boundary under `Contrast::High` |
-| `popover_surface` | rgb(44, 44, 46), alpha 255 | Menu and popover bodies over arbitrary content |
-| `popover_border` | white, alpha 34, 1 px | Subtle popover rim in `Translucent` / `Frosted` only |
-| `card_surface` | white, alpha 14 | Card and tile fill on panels and the Dock |
-| `shadow_ink` | black, alpha 255 | Analytic elevation shadow beneath a floating body |
-| `radii.panel_lg` | 18 px | Shared outer radius for Dock, Dial, Pivot, preview, and Reel panels |
-| `interaction.row.tint(PointerState::Hover)` | white, alpha 4 | Immediate pointer feedback inside a body |
-| `interaction.row.tint(PointerState::Press)` | white, alpha 7 | Acknowledgement on press |
-| `interaction.current` | white, alpha 11 | Current item inside the parent body |
-| `preview.inactive_content_brightness` | 0.74 | Opaque brightness for nonfocused preview siblings |
-| `preview.focused` | scale 1.0, lift 0 px | Stationary focus inside an anchored preview panel |
-| `preview.staged` | scale 1.06, lift 7 px | Restrained foreground staging in Reel |
-| `DialColors::background` | rgb(18, 18, 20), alpha 255 | Dial dark grouped background |
-| `DialColors::surface` | rgb(30, 30, 34), alpha 255 | Dial dark elevated cards |
-| `DialColors::surface_recessed` | rgb(20, 20, 23), alpha 255 | Dial dark recessed tiles and wells (borderless in normal contrast) |
-| `DialColors::border` | white, alpha 26 (normal) / rgb(132, 132, 140) (high contrast) | Dial rim (`Translucent`/`Frosted`) or high-contrast edge |
-| `DialColors::accent` | rgb(10, 132, 255) | Dial active controls, sliders, and gauges |
-| `DialColors::selection_surface` | rgb(24, 55, 86), alpha 255 | Dial dark selected surface |
-
-The light Dial appearance maps the same roles to
-`rgb(242, 242, 247)` for the grouped background, opaque white (`rgb(255, 255, 255)`)
-elevated cards, `rgb(240, 240, 244)` recessed borderless tiles, dark text, and
-`rgb(0, 122, 255)` for the accent.
+The default dark appearance uses Mosaic's graphite canvas (`#1B1B1E`),
+panel and popover fill (`#242428`), and blue accent (`#669CFF`).
+The light appearance uses `#F2F2F3`, `#FAFAFB` and `#2B65E8`.
+The [theme catalog](../../../crates/tessera-theme/themes/) supplies the
+opaque inputs for both variants. `tessera-theme` resolves text and action
+roles against those planes and applies any user overrides. Material
+resolution changes the alpha of each panel or popover separately.
 
 ## Surface roles
 
@@ -72,7 +52,7 @@ is deeper in dark appearance so dark solid surfaces float cleanly off dark windo
 | `Tooltip` | 0.26 | 0.16 | 10 px | 5 px | Dock and Dial hover labels |
 | `Menu` | 0.36 | 0.20 | 18 px | 8 px | Text-bearing transient surfaces: context menus, tray popovers |
 | `FloatingPanel` | 0.36 | 0.20 | 18 px | 8 px | Dial cards, Dock live previews, Reel |
-| `ProminentPanel` | 0.42 | 0.24 | 22 px | 10 px | Modal prompts, app picker, and Pivot |
+| `ProminentPanel` | 0.42 | 0.24 | 24 px | 10 px | Modal prompts, app picker, and Pivot |
 | `Dock` | 0.38 | 0.22 | 18 px | 3 px | The resting Dock; morphing scales blur and offset with its body |
 | `Tile` | 0.00 | 0.00 | — | — | A reading or control cell sitting on a panel or the Dock body |
 
@@ -95,13 +75,9 @@ The current role-to-component mapping:
 
 ## Layering rules
 
-- `Opaque` (solid) and `LiquidGlass` floating chrome carry **no UI border** in
-  normal contrast: solid bodies separate through analytic elevation shadows and
-  tonal lift, while `LiquidGlass` renders its own directional optical rim in
-  shader.
-- `Translucent` and `Frosted` carry a quiet `1 px` hairline rim because neither
-  draws a shader edge. `Contrast::High` restores strong `1 px` borders across
-  all floating chrome and nested tiles.
+- Floating chrome uses tonal separation and elevation in every material at
+  normal contrast. Liquid Glass retains its directional shader lighting.
+- `Contrast::High` restores strong 1 px outlines on floating bodies and tiles.
 - Nested tiles share the [edge policy](foundations/shape-and-border.md).
   Dial, Settings, preview drawers and prompt fields use tone and spacing
   for grouping in normal contrast. Settings keeps its opaque canvas even

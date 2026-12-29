@@ -184,6 +184,106 @@ fn capture_window_writer_rechecks_live_security_before_sending_memfd() {
 }
 
 #[test]
+fn workspace_handoff_requires_v53_and_live_observation_authority_before_prompting() {
+    use tessera_authority::authority::AgentIdentity;
+    use tessera_authority::interaction_domain::{InteractionDomainId, InteractionDomainMutation};
+    use tessera_ipc::codec::{read_msg, write_msg};
+    use tessera_primitives::WorkspaceId;
+    use tessera_protocol::{
+        AgentHello, LeaseRequest, Request, Response, WORKSPACE_HANDOFF_VERSION,
+    };
+
+    let path = scratch();
+    let handler = Arc::new(TestHandler::permissive(vec![]));
+    let identity = AgentIdentity {
+        principal: tessera_protocol::ActorPrincipal::new("prin_handoff").unwrap(),
+        pregranted: vec![
+            ActorCapability::ObserveWorkspaces,
+            ActorCapability::ObserveInteractionDomains,
+        ],
+        gated: vec![ActorCapability::TransactInteractionDomain],
+    };
+    *handler.lookup_result.lock().unwrap() = Some(identity.clone());
+    *handler.request_grant_result.lock().unwrap() = Ok(false);
+    let _server = Server::start(&path, Arc::clone(&handler)).unwrap();
+    let connect = |version| {
+        let mut stream = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write_msg(
+            &mut stream,
+            &Request::Hello {
+                version,
+                caps: ConnectionCapabilities {
+                    interaction_domain: true,
+                    ..ConnectionCapabilities::QUERY
+                },
+                lease: Some(LeaseRequest::default()),
+                scope: None,
+                delegated_subject: None,
+                agent: Some(AgentHello {
+                    label: None,
+                    requested: vec![ActorCapability::TransactInteractionDomain],
+                    credential: Some("cred_handoff".into()),
+                }),
+            },
+        )
+        .unwrap();
+        assert!(matches!(read_msg(&mut stream).unwrap(),
+            Response::Hello { version: negotiated, agent: Some(_), .. } if negotiated == version));
+        stream
+    };
+    // Use raw frames so the reference client's own version check cannot mask
+    // a missing server-side gate.
+    let request = Request::InteractionDomain {
+        action: InteractionDomainAction::TransferWorkspace {
+            workspace: WorkspaceId(0),
+            expected_revision: 4,
+            mutations: vec![InteractionDomainMutation::TransferWindow {
+                window: WindowId(7),
+                target: InteractionDomainId(2),
+                expected_members: Some([WindowId(7)].into()),
+                retain_source_as_observer: true,
+            }],
+        },
+    };
+    let refuse = |stream: &mut std::os::unix::net::UnixStream, reason: &str| {
+        write_msg(stream, &request).unwrap();
+        let response: Response = read_msg(stream).unwrap();
+        assert!(
+            matches!(&response, Response::Error { message } if message.contains(reason)),
+            "expected refusal containing {reason:?}, got {response:?}"
+        );
+    };
+    refuse(
+        &mut connect(WORKSPACE_HANDOFF_VERSION - 1),
+        "requires protocol v53",
+    );
+    let mut current = connect(WORKSPACE_HANDOFF_VERSION);
+    let mut narrowed = identity.clone();
+    narrowed
+        .pregranted
+        .retain(|cap| *cap != ActorCapability::ObserveWorkspaces);
+    *handler.refresh_result.lock().unwrap() = Ok(Some(narrowed));
+    refuse(&mut current, "out of scope");
+    assert!(handler.grant_calls.lock().unwrap().is_empty());
+    *handler.refresh_result.lock().unwrap() = Ok(Some(identity));
+    refuse(&mut current, "user denied");
+    let grants = handler.grant_calls.lock().unwrap();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].1, "prin_handoff");
+    assert_eq!(grants[0].2, ActorCapability::TransactInteractionDomain);
+    assert!(
+        handler
+            .interaction_domain_actions
+            .lock()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn wrong_protocol_version_is_refused_at_handshake() {
     use tessera_protocol::Request;
     let path = scratch();

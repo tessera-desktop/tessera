@@ -6,6 +6,15 @@ use tessera_shell_echo::{
 
 const DISPLAY: (f32, f32) = (1920.0, 1080.0);
 
+#[test]
+fn offline_preview_has_a_stable_sample_identity() {
+    let panel = Dial::without_sources();
+    assert_eq!(panel.profile.display_name, "Mira");
+    assert_eq!(panel.profile.username, "mira");
+    assert_eq!(panel.profile.hostname, "tessera");
+    assert!(panel.profile.groups.is_empty());
+}
+
 /// The reserved band a bottom-docked, non-autohidden dock publishes through
 /// `ChromeUpdate::ModalReserved` (`DOCK_PANEL_HEIGHT + DOCK_EDGE_MARGIN = 78`).
 fn bottom_dock_reserved() -> Reserved {
@@ -500,15 +509,20 @@ fn escape_peels_menu_then_strip_then_page_then_sheet() {
 }
 
 #[test]
-fn wireless_pages_request_scans_without_assuming_discovery() {
+fn wireless_pages_scan_only_when_disconnected_and_stop_bluetooth_on_exit() {
+    use tessera_desktop::system::{BluetoothLinkState, WifiLinkState};
+
     let mut panel = Dial::presented_for_test();
     panel.set_reduced_motion(false);
+    panel.status.wifi_enabled = Some(true);
+    panel.status.wifi_state = WifiLinkState::Disconnected;
     let mut out = ChromeEvents::default();
     panel.show_page(Page::Wifi, &mut out);
     assert_eq!(out.system_actions, vec![SystemAction::ScanWifi]);
 
     out.system_actions.clear();
     panel.status.bluetooth_enabled = Some(true);
+    panel.status.bluetooth_state = BluetoothLinkState::Idle;
     panel.show_page(Page::Bluetooth, &mut out);
     assert_eq!(out.system_actions, vec![SystemAction::ScanBluetooth]);
     assert!(
@@ -516,11 +530,75 @@ fn wireless_pages_request_scans_without_assuming_discovery() {
         "a request alone does not confirm discovery"
     );
 
+    // Leaving the Bluetooth page (including closing Dial) releases discovery
+    // immediately even before a snapshot confirms `bluetooth_scanning`.
     out.system_actions.clear();
     panel.close(&mut out);
-    assert!(out.system_actions.is_empty());
+    assert_eq!(out.system_actions, vec![SystemAction::StopBluetoothScan]);
     assert!(!panel.scan_animating());
     assert_eq!(panel.page, Page::Main);
+}
+
+#[test]
+fn connected_wireless_pages_stay_quiet_on_entry() {
+    use tessera_desktop::system::{BluetoothLinkState, WifiLinkState};
+
+    let mut panel = Dial::presented_for_test();
+    panel.status.wifi_enabled = Some(true);
+    panel.status.wifi_state = WifiLinkState::Connected;
+    panel.status.bluetooth_enabled = Some(true);
+    panel.status.bluetooth_state = BluetoothLinkState::Connected;
+    let mut out = ChromeEvents::default();
+
+    panel.show_page(Page::Wifi, &mut out);
+    assert!(
+        out.system_actions.is_empty(),
+        "connected Wi-Fi must not auto-scan on page entry"
+    );
+
+    panel.show_page(Page::Bluetooth, &mut out);
+    assert!(
+        out.system_actions.is_empty(),
+        "connected Bluetooth must not auto-scan on page entry"
+    );
+
+    panel.close(&mut out);
+    assert!(
+        out.system_actions.is_empty(),
+        "closing a quiet Bluetooth page must not emit spurious StopBluetoothScan"
+    );
+}
+
+#[test]
+fn manual_scan_while_connected_animates_orthogonally_and_bluetooth_stops_on_exit() {
+    use tessera_desktop::system::{BluetoothLinkState, WifiLinkState};
+
+    let mut panel = Dial::presented_for_test();
+    panel.set_reduced_motion(false);
+    panel.status.wifi_enabled = Some(true);
+    panel.status.wifi_state = WifiLinkState::Connected;
+    panel.status.wifi_scanning = true;
+    let mut out = ChromeEvents::default();
+    panel.show_page(Page::Wifi, &mut out);
+    assert!(out.system_actions.is_empty());
+    assert!(
+        panel.scan_animating(),
+        "manual Wi-Fi scan while connected must animate the scan indicator"
+    );
+
+    panel.status.bluetooth_enabled = Some(true);
+    panel.status.bluetooth_state = BluetoothLinkState::Connected;
+    panel.status.bluetooth_scanning = true;
+    panel.show_page(Page::Bluetooth, &mut out);
+    assert!(out.system_actions.is_empty());
+    assert!(
+        panel.scan_animating(),
+        "manual Bluetooth scan while connected must animate the scan indicator"
+    );
+
+    // Leaving Bluetooth while an active scan is confirmed must stop discovery.
+    panel.show_page(Page::Main, &mut out);
+    assert_eq!(out.system_actions, vec![SystemAction::StopBluetoothScan]);
 }
 
 #[test]
@@ -2549,14 +2627,22 @@ fn closing_session_strip_never_ticks_an_invisible_fade_spring() {
 }
 
 #[test]
-fn bluetooth_page_scans_once_only_when_powered() {
-    for enabled in [None, Some(false), Some(true)] {
+fn bluetooth_page_scans_once_only_when_powered_and_idle() {
+    use tessera_desktop::system::BluetoothLinkState;
+
+    for (enabled, state, expected_scan) in [
+        (None, BluetoothLinkState::Unavailable, false),
+        (Some(false), BluetoothLinkState::Disabled, false),
+        (Some(true), BluetoothLinkState::Connected, false),
+        (Some(true), BluetoothLinkState::Idle, true),
+    ] {
         let mut panel = Dial::presented_for_test();
         panel.status.bluetooth_enabled = enabled;
+        panel.status.bluetooth_state = state;
         let mut out = ChromeEvents::default();
         panel.show_page(Page::Bluetooth, &mut out);
         panel.show_page(Page::Bluetooth, &mut out);
-        if enabled == Some(true) {
+        if expected_scan {
             assert!(matches!(
                 out.system_actions.as_slice(),
                 [SystemAction::ScanBluetooth]
@@ -2571,6 +2657,7 @@ fn bluetooth_page_scans_once_only_when_powered() {
 fn bluetooth_detail_actions_validate() {
     let mut out = ChromeEvents::default();
     out.system_actions.push(SystemAction::ScanBluetooth);
+    out.system_actions.push(SystemAction::StopBluetoothScan);
     out.system_actions.push(SystemAction::PairBluetooth {
         address: "AC:12:34:56:78:9A".to_string(),
     });
@@ -2583,7 +2670,7 @@ fn bluetooth_detail_actions_validate() {
     out.system_actions.push(SystemAction::ForgetBluetooth {
         address: "AC:12:34:56:78:9A".to_string(),
     });
-    assert_eq!(out.system_actions.len(), 5);
+    assert_eq!(out.system_actions.len(), 6);
     assert!(
         out.system_actions
             .iter()
@@ -2706,7 +2793,14 @@ fn indicator_spring_actually_overshoots() {
 #[test]
 fn transport_targets_fit_inside_the_card_with_long_metadata() {
     let mut panel = Dial::presented_for_test();
-    panel.now_playing = mpris::MediaHandle::mock().snapshot();
+    panel.now_playing = mpris::MediaSnapshot {
+        available: true,
+        playing: true,
+        can_previous: true,
+        can_next: true,
+        can_play_pause: true,
+        ..Default::default()
+    };
     panel.now_playing.title = "抖音精选电脑版".repeat(30);
     panel.now_playing.artist = "Artist ".repeat(50);
     let mut ui = optics_ui::Ui::headless().unwrap();
@@ -2765,22 +2859,51 @@ fn the_header_gauge_is_read_only_and_does_not_reserve_a_footer() {
 }
 
 #[test]
-fn mpris_mock_handle_state_and_commands() {
-    let handle = mpris::MediaHandle::mock();
-    let snap = handle.snapshot();
-    assert!(snap.available);
-    assert!(snap.playing);
-    assert_eq!(snap.title, "Resonance");
-
-    handle.send(mpris::MediaCommand::PlayPause);
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    let snap = handle.snapshot();
-    assert!(!snap.playing);
-
-    handle.send(mpris::MediaCommand::Next);
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    let snap = handle.snapshot();
-    assert_eq!(snap.title, "Sunlight");
+fn expanded_media_controls_expose_named_sliders_and_actions() {
+    let mut panel = Dial::presented_for_test();
+    panel.now_playing = mpris::MediaSnapshot {
+        available: true,
+        expanded: true,
+        can_control: true,
+        can_seek: true,
+        track: Some(tessera_dbus::OwnedObjectPath::new("/song").unwrap()),
+        position: Some(20_000_000),
+        length: Some(60_000_000),
+        volume: Some(0.5),
+        shuffle: Some(false),
+        repeat: Some(tessera_mpris::Loop::Track),
+        ..Default::default()
+    };
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let (windows, ws) = no_windows();
+    let i18n = Localizer::default();
+    render_headless(
+        &mut ui,
+        &mut panel,
+        &Input::new(DISPLAY, 0.016),
+        &windows,
+        &ws,
+        &i18n,
+        &mut ChromeEvents::default(),
+    );
+    let snap = ui.snapshot().unwrap();
+    let nodes = snap.accessibility_nodes();
+    for label in [
+        Message::MediaPosition,
+        Message::MediaVolume,
+        Message::MediaRewind,
+        Message::MediaForward,
+        Message::MediaShuffle,
+        Message::MediaOne,
+        Message::Stop,
+    ] {
+        assert!(
+            nodes
+                .iter()
+                .any(|node| node.name.as_deref() == Some(i18n.text(label))),
+            "{label:?}"
+        );
+    }
 }
 
 /// Dial is chrome like the Dock: its cards change with the
@@ -2863,6 +2986,8 @@ fn notification_shortcut_opens_switches_and_closes_independently() {
     assert!(panel.is_dial_active() && panel.open);
     assert!(!panel.is_echo_active());
     assert!(panel.animation_deadline_in().is_none());
+    panel.status.wifi_enabled = Some(true);
+    panel.status.wifi_state = tessera_desktop::system::WifiLinkState::Disconnected;
     panel.show_page(Page::Wifi, &mut out);
     panel.open_echo(&mut out);
     assert_eq!(panel.page, Page::Main);

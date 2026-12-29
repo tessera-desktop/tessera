@@ -251,7 +251,7 @@ impl crate::SettingsHost {
 #[test]
 fn saved_palette_round_trips_and_never_overwrites_an_existing_file() {
     let dir = tempfile::tempdir().unwrap();
-    let palette = tessera_theme::builtin("forest").unwrap();
+    let palette = tessera_theme::builtin("iris").unwrap();
     let text = tessera_theme::encode(palette).unwrap();
     write_palette(dir.path(), "pine", &text).unwrap();
     assert_eq!(

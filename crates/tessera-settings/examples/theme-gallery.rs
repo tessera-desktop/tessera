@@ -73,7 +73,7 @@ fn main() -> Result<()> {
 fn appearance_paints_the_selected_palette() -> Result<()> {
     use tessera_design::{Design, SettingsColors};
     let locale = Localizer::new("en-US");
-    for (name, scheme) in [("forest", ColorScheme::Dark), ("ocean", ColorScheme::Light)] {
+    for (name, scheme) in [("iris", ColorScheme::Dark), ("clay", ColorScheme::Light)] {
         let mut snapshot = SettingsSnapshot::default();
         snapshot.preferences.theme = Some(name.into());
         snapshot.preferences.color_scheme = scheme;

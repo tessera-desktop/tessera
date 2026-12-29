@@ -149,7 +149,9 @@ impl ThemePalette {
             .into_iter()
             .map(bounded)
             .fold(base, worst);
-        let target = if light { 0.25 } else { 0.1 };
+        // Near-white controls need more linear tint to remain distinct from
+        // a subtle accent wash after quantization. The ink bound still wins.
+        let target = if light { 0.28 } else { 0.1 };
         let subtle = {
             let candidate = self.surface.mix(seed, target);
             if candidate.contrast_ratio(ink) >= text_plane.contrast_ratio(ink) {

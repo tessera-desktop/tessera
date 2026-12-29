@@ -1,19 +1,20 @@
+# Mosaic default palette. The design crate verifies this projection against its vendored release.
 schema_version = 1
 
 [dark]
 accent = "#669CFF"
-background = "#191C28"
-surface = "#1E1E22"
+background = "#1B1B1E"
+surface = "#242428"
 foreground = "#F4F6FC"
-success = "#40D268"
-warning = "#FFA626"
-danger = "#FF4854"
+success = "#70E8A0"
+warning = "#FFC564"
+danger = "#FF5966"
 
 [light]
 accent = "#2B65E8"
-background = "#F3F5F9"
-surface = "#F6F6F8"
+background = "#F2F2F3"
+surface = "#FAFAFB"
 foreground = "#1D212C"
-success = "#147C38"
-warning = "#A55300"
+success = "#106530"
+warning = "#804000"
 danger = "#D22837"

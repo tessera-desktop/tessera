@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tessera_dbus::{Connection, FromArgs, FromValue, MessageStream, OwnedObjectPath, Value};
+use tessera_dbus::{
+    Connection, FromArgs, FromValue, Message, MessageStream, OwnedObjectPath, Value,
+};
 use tessera_desktop::system::{NetworkState, WifiLinkState, WifiNetwork, WifiSecurity};
 use tessera_network::{BackendKind, NetworkBackend, NetworkError, NetworkSnapshot};
 
@@ -18,6 +20,7 @@ const KESTREL_SERVICE: &str = "com.hihusky.Kestrel";
 const KESTREL_ROOT: &str = "/com/hihusky/Kestrel";
 const API_VERSION: &str = "1";
 
+const DBUS_IFACE: &str = "org.freedesktop.DBus";
 const MANAGER_IFACE: &str = "com.hihusky.Kestrel.Manager";
 const DEVICE_IFACE: &str = "com.hihusky.Kestrel.Device";
 const HOTSPOT_IFACE: &str = "com.hihusky.Kestrel.Hotspot";
@@ -26,10 +29,18 @@ const PROFILE_IFACE: &str = "com.hihusky.Kestrel.Profile";
 const OBJECT_MANAGER_IFACE: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES_IFACE: &str = "org.freedesktop.DBus.Properties";
 
-/// How long an initiated scan stays reflected as `Scanning` if the daemon has
-/// not yet flipped `Device.Scanning` or emitted a signal.
+/// How long an initiated scan stays reflected in `wifi_scanning` if the daemon
+/// has not yet flipped `Device.Scanning` or emitted a signal.
 const SCAN_VISIBLE: Duration = Duration::from_secs(6);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
+const SIGNAL_COALESCE: Duration = Duration::from_millis(150);
+
+const KESTREL_MATCH_RULES: &[&str] = &[
+    "type='signal',sender='com.hihusky.Kestrel'",
+    "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='com.hihusky.Kestrel'",
+];
+
+type WakerSlot = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
 
 #[derive(Debug, Clone, Default)]
 struct KestrelManager {
@@ -325,11 +336,15 @@ impl KestrelApi for DbusKestrelApi {
 
 pub struct KestrelBackend {
     api: Arc<dyn KestrelApi>,
+    signal_conn: Option<Connection>,
     device: Mutex<String>,
     cache: Mutex<NetworkSnapshot>,
     scan_security: Mutex<HashMap<String, String>>,
     dirty: Arc<AtomicBool>,
+    waker: WakerSlot,
     scan_until: Mutex<Option<Instant>>,
+    debounce_until: Mutex<Option<Instant>>,
+    last_refresh: Mutex<Option<Instant>>,
     retry_at: Mutex<Option<Instant>>,
 }
 
@@ -363,9 +378,9 @@ impl KestrelBackend {
         let device = select_station_device(&objects.devices, &manager.default_device)?
             .path
             .clone();
-        let backend = Self::assemble(api, device);
+        let backend = Self::assemble(api, Some(connection.clone()), device);
         backend.refresh()?;
-        if start_signal_thread(connection, backend.dirty.clone()) {
+        if start_signal_thread(connection, backend.dirty.clone(), backend.waker.clone()) {
             log::debug!("network service: Kestrel signal subscription active");
         } else {
             log::warn!(
@@ -376,9 +391,10 @@ impl KestrelBackend {
         Ok(backend)
     }
 
-    fn assemble(api: Arc<dyn KestrelApi>, device: String) -> Self {
+    fn assemble(api: Arc<dyn KestrelApi>, signal_conn: Option<Connection>, device: String) -> Self {
         Self {
             api,
+            signal_conn,
             device: Mutex::new(device),
             cache: Mutex::new(NetworkSnapshot::unavailable(
                 BackendKind::Kestrel,
@@ -386,14 +402,17 @@ impl KestrelBackend {
             )),
             scan_security: Mutex::new(HashMap::new()),
             dirty: Arc::new(AtomicBool::new(false)),
+            waker: Arc::new(Mutex::new(None)),
             scan_until: Mutex::new(None),
+            debounce_until: Mutex::new(None),
+            last_refresh: Mutex::new(None),
             retry_at: Mutex::new(None),
         }
     }
 
     #[cfg(test)]
     fn with_api(api: Arc<dyn KestrelApi>, device: &str) -> Self {
-        let backend = Self::assemble(api, device.to_string());
+        let backend = Self::assemble(api, None, device.to_string());
         backend.refresh().expect("test Kestrel refresh");
         backend
     }
@@ -429,14 +448,24 @@ impl KestrelBackend {
         };
 
         let wifi_enabled = manager.wireless_enabled && manager.wireless_hardware_enabled;
-        let scan_active = device.scanning
-            || self
+        if !wifi_enabled || device.scanning {
+            // Once Kestrel reports `Device.Scanning = true` directly (or the
+            // radio is off), drop the fallback timer so the live daemon flag
+            // drives `wifi_scanning` without trailing delay.
+            *self
                 .scan_until
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .is_some_and(|deadline| Instant::now() < deadline);
+                .unwrap_or_else(|error| error.into_inner()) = None;
+        }
+        let scan_active = wifi_enabled
+            && (device.scanning
+                || self
+                    .scan_until
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .is_some_and(|deadline| Instant::now() < deadline));
 
-        let wifi_state = map_link_state(wifi_enabled, &device.state, scan_active);
+        let wifi_state = map_link_state(wifi_enabled, &device.state);
         let active_ssid = (wifi_enabled && !device.ssid.is_empty()).then(|| device.ssid.clone());
 
         let mut profiles_by_ssid: HashMap<&str, Vec<&KestrelProfile>> = HashMap::new();
@@ -524,6 +553,7 @@ impl KestrelBackend {
             network_interface: device.interface.clone(),
             wifi_enabled: Some(wifi_enabled),
             wifi_state,
+            wifi_scanning: scan_active,
             wifi_ssid: if wifi_state == WifiLinkState::Connected {
                 active_ssid
             } else {
@@ -565,6 +595,15 @@ impl NetworkBackend for KestrelBackend {
     }
 
     fn refresh(&self) -> Result<(), NetworkError> {
+        let now = Instant::now();
+        *self
+            .debounce_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+        *self
+            .last_refresh
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(now);
         match self.read_snapshot() {
             Ok(snapshot) => {
                 *self.cache.lock().unwrap_or_else(|error| error.into_inner()) = snapshot;
@@ -579,6 +618,7 @@ impl NetworkBackend for KestrelBackend {
                 snapshot.available = false;
                 snapshot.wifi_enabled = None;
                 snapshot.wifi_state = WifiLinkState::Disconnected;
+                snapshot.wifi_scanning = false;
                 snapshot.wifi_ssid = None;
                 snapshot.wifi_networks.clear();
                 snapshot.network = NetworkState::Offline;
@@ -588,39 +628,89 @@ impl NetworkBackend for KestrelBackend {
                 *self
                     .retry_at
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner()) =
-                    Some(Instant::now() + RETRY_DELAY);
+                    .unwrap_or_else(|error| error.into_inner()) = Some(now + RETRY_DELAY);
                 Err(error)
             }
         }
     }
 
     fn poll(&self) -> bool {
-        let dirty = self.dirty.swap(false, Ordering::Relaxed);
-        let scan_finished = {
+        let now = Instant::now();
+        let dirty = self.dirty.swap(false, Ordering::AcqRel);
+        let mut should_refresh = false;
+        if dirty {
+            let throttle_until = self
+                .last_refresh
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .map(|last| last + SIGNAL_COALESCE)
+                .filter(|until| *until > now);
+            if let Some(until) = throttle_until {
+                self.debounce_until
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_or_insert(until);
+            } else {
+                should_refresh = true;
+            }
+        }
+        {
+            let mut debounce = self
+                .debounce_until
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if debounce.is_some_and(|deadline| now >= deadline) {
+                *debounce = None;
+                should_refresh = true;
+            }
+        }
+        {
             let mut scan_until = self
                 .scan_until
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            match *scan_until {
-                Some(deadline) if Instant::now() >= deadline => {
-                    *scan_until = None;
-                    true
-                }
-                _ => false,
+            if scan_until.is_some_and(|deadline| now >= deadline) {
+                *scan_until = None;
+                should_refresh = true;
             }
-        };
-        let retry_due = self
+        }
+        if self
             .retry_at
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .is_some_and(|deadline| Instant::now() >= deadline);
-        if dirty || scan_finished || retry_due {
+            .is_some_and(|deadline| now >= deadline)
+        {
+            should_refresh = true;
+        }
+        if should_refresh {
             let _ = self.refresh();
             true
         } else {
             false
         }
+    }
+
+    fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+        *self.waker.lock().unwrap_or_else(|error| error.into_inner()) = Some(waker);
+    }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        let scan_until = *self
+            .scan_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let debounce_until = *self
+            .debounce_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let retry_at = *self
+            .retry_at
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        [scan_until, debounce_until, retry_at]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn scan(&self) -> Result<(), NetworkError> {
@@ -710,6 +800,12 @@ impl NetworkBackend for KestrelBackend {
 
     fn set_enabled(&self, enabled: bool) -> Result<(), NetworkError> {
         self.api.set_wireless_enabled(enabled)?;
+        if !enabled {
+            *self
+                .scan_until
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = None;
+        }
         let _ = self.refresh();
         Ok(())
     }
@@ -749,6 +845,14 @@ impl NetworkBackend for KestrelBackend {
         }
         let _ = self.refresh();
         Ok(())
+    }
+}
+
+impl Drop for KestrelBackend {
+    fn drop(&mut self) {
+        if let Some(conn) = &self.signal_conn {
+            conn.close();
+        }
     }
 }
 
@@ -876,14 +980,13 @@ fn device_state_rank(device: &KestrelDevice) -> (u8, u8) {
     }
 }
 
-fn map_link_state(wifi_enabled: bool, state: &str, scan_active: bool) -> WifiLinkState {
+fn map_link_state(wifi_enabled: bool, state: &str) -> WifiLinkState {
     if !wifi_enabled || state == "disabled" {
         return WifiLinkState::Disabled;
     }
     match state {
         "connected" => WifiLinkState::Connected,
         "associating" | "configuring-l3" | "reconnecting" => WifiLinkState::Connecting,
-        _ if scan_active => WifiLinkState::Scanning,
         _ => WifiLinkState::Disconnected,
     }
 }
@@ -964,23 +1067,60 @@ fn profile_security_for_bss(
     }
 }
 
-fn start_signal_thread(connection: Connection, dirty: Arc<AtomicBool>) -> bool {
+fn is_relevant_kestrel_signal(msg: &Message) -> bool {
+    match (msg.interface.as_deref(), msg.member.as_deref()) {
+        (Some(DBUS_IFACE), Some("NameOwnerChanged")) => {
+            msg.body.first().and_then(Value::as_str) == Some(KESTREL_SERVICE)
+        }
+        (Some(PROPERTIES_IFACE), Some("PropertiesChanged"))
+            if msg.body.first().and_then(Value::as_str) == Some(DEVICE_IFACE) =>
+        {
+            // Ignore `Device.Signal`-only fluctuations while steady/connected:
+            // signal bars come from `GetScanResults`, not `Device.Signal`.
+            let non_signal_changed = matches!(
+                msg.body.get(1),
+                Some(Value::Array(_, entries))
+                    if entries.iter().any(|entry| {
+                        matches!(entry, Value::DictEntry(k, _) if k.as_str() != Some("Signal"))
+                    })
+            );
+            let non_signal_invalidated = matches!(
+                msg.body.get(2),
+                Some(Value::Array(_, items))
+                    if items.iter().any(|k| k.as_str() != Some("Signal"))
+            );
+            non_signal_changed || non_signal_invalidated
+        }
+        _ => true,
+    }
+}
+
+fn wake(slot: &WakerSlot) {
+    let waker = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(waker) = waker {
+        waker();
+    }
+}
+
+fn start_signal_thread(connection: Connection, dirty: Arc<AtomicBool>, waker: WakerSlot) -> bool {
     std::thread::Builder::new()
         .name("tessera-kestrel-signals".into())
         .spawn(move || {
-            let stream = match MessageStream::for_match_rule(
-                &connection,
-                "type='signal',sender='com.hihusky.Kestrel'",
-            ) {
+            let stream = match MessageStream::for_match_rules(&connection, KESTREL_MATCH_RULES) {
                 Ok(stream) => stream,
                 Err(error) => {
                     log::warn!("network service: could not subscribe to Kestrel signals: {error}");
                     return;
                 }
             };
-            while stream.next().is_some() {
-                dirty.store(true, Ordering::Relaxed);
+            while let Some(msg) = stream.next() {
+                if is_relevant_kestrel_signal(&msg) {
+                    dirty.store(true, Ordering::Release);
+                    wake(&waker);
+                }
             }
+            dirty.store(true, Ordering::Release);
+            wake(&waker);
         })
         .is_ok()
 }
@@ -1268,8 +1408,17 @@ mod tests {
         assert_eq!(snapshot.network_interface, "wlan0");
         assert_eq!(snapshot.wifi_enabled, Some(true));
         assert_eq!(snapshot.wifi_state, WifiLinkState::Connected);
+        assert!(!snapshot.wifi_scanning);
+        assert!(backend.next_deadline().is_none());
         assert_eq!(snapshot.wifi_ssid.as_deref(), Some("Home"));
         assert_eq!(snapshot.wifi_networks.len(), 3);
+
+        // Manual scan while connected keeps Connected state orthogonal.
+        backend.scan().unwrap();
+        let scanning = backend.snapshot();
+        assert_eq!(scanning.wifi_state, WifiLinkState::Connected);
+        assert!(scanning.wifi_scanning);
+        assert!(backend.next_deadline().is_some());
 
         let home = &snapshot.wifi_networks[0];
         assert_eq!(home.ssid, "Home");

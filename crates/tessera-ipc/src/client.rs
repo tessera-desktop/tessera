@@ -900,6 +900,9 @@ impl Client {
         &mut self,
         action: InteractionDomainAction,
     ) -> io::Result<InteractionDomainActionResult> {
+        action
+            .check_wire_version(self.protocol_version)
+            .map_err(|message| io::Error::new(io::ErrorKind::Unsupported, message))?;
         write_msg(&mut self.stream, &Request::InteractionDomain { action })?;
         match read_msg::<_, Response>(&mut self.stream)? {
             Response::InteractionDomain { result } => Ok(result),

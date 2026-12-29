@@ -258,6 +258,64 @@ fn clicking_desktop_outside_dock_dismisses_open_context_menu_and_retires_damage(
 }
 
 #[test]
+fn dock_edge_preview_commits_only_on_uninterrupted_release() {
+    use DockPosition::*;
+    let drag = |dock: &mut Dock, down, released| {
+        dock.handle_press_and_drag(
+            &[],
+            down,
+            released,
+            (8.0, 540.0),
+            (1920.0, 1080.0),
+            1920.0,
+            8.0,
+            0,
+            0,
+            &mut ChromeEvents::default(),
+        );
+    };
+    let begin = || {
+        let mut dock = Dock::new();
+        dock.press = Some(PressState {
+            origin: (960.0, 1040.0),
+            target: PressTarget::Panel,
+            dragging: false,
+            section: DropSection::Pinned,
+            insert: None,
+            start_position: Bottom,
+        });
+        drag(&mut dock, true, false);
+        assert_eq!(dock.position, Left);
+        assert_eq!(dock.take_position(), None);
+        dock
+    };
+    let mut dock = begin();
+    drag(&mut dock, false, true);
+    assert_eq!(dock.take_position(), Some(Left));
+    assert_eq!(dock.take_position(), None);
+
+    let mut dock = begin();
+    dock.request_dismiss();
+    drag(&mut dock, false, true);
+    assert_eq!(dock.take_position(), None);
+    assert_eq!(dock.position, Bottom);
+
+    let mut dock = begin();
+    drag(&mut dock, false, false);
+    drag(&mut dock, false, true);
+    assert_eq!(dock.position, Bottom);
+    assert_eq!(dock.take_position(), None);
+
+    for edge in [Bottom, Top] {
+        let mut dock = begin();
+        dock.sync_position(edge);
+        drag(&mut dock, false, true);
+        assert_eq!(dock.position, edge);
+        assert_eq!(dock.take_position(), None);
+    }
+}
+
+#[test]
 fn edge_drag_target_recognizes_all_four_edges() {
     let display = (1920.0, 1080.0);
     assert_eq!(

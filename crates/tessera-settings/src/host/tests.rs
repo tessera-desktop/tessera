@@ -186,7 +186,7 @@ fn controls_carry_their_row_title_and_subtitle() {
     assert!(
         nodes
             .iter()
-            .any(|node| node.name.as_deref() == Some("Forest"))
+            .any(|node| node.name.as_deref() == Some("Iris"))
     );
     // A slider reads out the same formatted value the row shows.
     let full = present(
@@ -917,6 +917,23 @@ fn appearance_preview_follows_the_visible_page_without_publishing_a_draft() {
 }
 
 #[test]
+fn palette_names_are_localized_and_retired_presets_are_absent() {
+    let i18n = Localizer::new("zh-CN");
+    let size = (1080., 760.);
+    let mut host = connected();
+    host.navigate("appearance");
+    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = optics_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &i18n);
+    let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
+    let visible = |name| nodes.iter().any(|n| n.name.as_deref() == Some(name));
+    assert!(visible("鸢尾") && visible("陶土"));
+    for name in ["Iris", "Clay", "Forest", "Ocean", "森林", "海洋"] {
+        assert!(!visible(name));
+    }
+}
+
+#[test]
 fn preset_changes_preview_without_publishing_and_apply_only_the_name() {
     let i18n = Localizer::new("en-US");
     let size = (1080., 760.);
@@ -926,12 +943,12 @@ fn preset_changes_preview_without_publishing_and_apply_only_the_name() {
     let idle = optics_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
-    let forest = nodes
+    let iris = nodes
         .iter()
-        .find(|n| n.name.as_deref() == Some("Forest"))
+        .find(|n| n.name.as_deref() == Some("Iris"))
         .unwrap();
     let initial = *host.design();
-    click_at(&mut ui, &mut host, center(forest), size, &i18n);
+    click_at(&mut ui, &mut host, center(iris), size, &i18n);
     assert_ne!(
         host.design().colors.application_accent,
         initial.colors.application_accent
@@ -940,7 +957,7 @@ fn preset_changes_preview_without_publishing_and_apply_only_the_name() {
     host.apply_selected();
     let actions = host.take_outbox();
     assert!(
-        matches!(&actions[0].1,SettingsAction::SetDesktopPreferences{preferences} if preferences.theme.as_deref()==Some("forest"))
+        matches!(&actions[0].1,SettingsAction::SetDesktopPreferences{preferences} if preferences.theme.as_deref()==Some("iris"))
     );
 }
 
@@ -1071,11 +1088,11 @@ fn switching_presets_clears_only_the_previous_theme_accent() {
     let idle = optics_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
-    let forest = nodes
+    let iris = nodes
         .iter()
-        .find(|n| n.name.as_deref() == Some("Forest"))
+        .find(|n| n.name.as_deref() == Some("Iris"))
         .unwrap();
-    let next = click_at(&mut ui, &mut host, center(forest), size, &locale);
+    let next = click_at(&mut ui, &mut host, center(iris), size, &locale);
     let default = next
         .iter()
         .find(|n| n.name.as_deref() == Some("Default"))
@@ -1083,7 +1100,7 @@ fn switching_presets_clears_only_the_previous_theme_accent() {
     click_at(&mut ui, &mut host, center(default), size, &locale);
     host.apply_selected();
     assert!(!host.has_outbox());
-    click_at(&mut ui, &mut host, center(forest), size, &locale);
+    click_at(&mut ui, &mut host, center(iris), size, &locale);
     host.apply_selected();
     assert!(
         matches!(&host.take_outbox()[0].1, SettingsAction::SetDesktopPreferences{preferences} if preferences.accent_color.is_none() && preferences.icon_theme=="External")
@@ -1123,7 +1140,7 @@ fn desktop_preview_shares_apply_and_revert_but_simulated_power_stays_local() {
         ))
     ));
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
-    choose(&mut host, "Forest");
+    choose(&mut host, "Iris");
     choose(&mut host, "Video");
     assert_eq!(
         host.modules.draft_state(host.selected()),
@@ -1133,7 +1150,7 @@ fn desktop_preview_shares_apply_and_revert_but_simulated_power_stays_local() {
     assert!(!host.has_outbox());
     host.revert_selected();
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
-    choose(&mut host, "Ocean");
+    choose(&mut host, "Clay");
     host.wallpaper_picked = Some(Ok((
         tessera_desktop::settings::WallpaperMode::Image,
         "/tmp/test.png".into(),
@@ -1141,7 +1158,7 @@ fn desktop_preview_shares_apply_and_revert_but_simulated_power_stays_local() {
     present(&mut ui, &mut host, &idle, size, &locale);
     assert!(
         matches!(&host.panel,Some((_,Panel::Desktop{preferences,draft,..}))
-        if preferences.theme.as_deref()==Some("ocean") && draft.source.as_deref()==Some("/tmp/test.png"))
+        if preferences.theme.as_deref()==Some("clay") && draft.source.as_deref()==Some("/tmp/test.png"))
     );
     assert!(!host.has_outbox());
     host.apply_selected();
@@ -1217,7 +1234,7 @@ fn named_palette_is_local_until_applied_and_survives_the_preview_reply() {
     present(&mut ui, &mut host, &text, size, &locale);
     let sample = present(&mut ui, &mut host, &idle, size, &locale)
         .into_iter()
-        .find(|n| n.name.as_deref() == Some("Accent · Forest"))
+        .find(|n| n.name.as_deref() == Some("Accent · Iris"))
         .unwrap();
     click_at(&mut ui, &mut host, center(&sample), size, &locale);
     press(&mut ui, &mut host, Message::PaletteSave);
@@ -1225,7 +1242,7 @@ fn named_palette_is_local_until_applied_and_survives_the_preview_reply() {
     present(&mut ui, &mut host, &idle, size, &locale);
     assert_eq!(
         host.palettes["Aurora"].dark.accent,
-        tessera_theme::builtin("forest").unwrap().dark.accent
+        tessera_theme::builtin("iris").unwrap().dark.accent
     );
     assert_eq!(
         host.palettes["Aurora"].light,
@@ -1270,20 +1287,20 @@ fn palette_editor_allows_switching_back_to_the_source_and_other_themes() {
     press(&mut ui, &mut host, "New palette");
     press(&mut ui, &mut host, "Collapse palette editor");
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
-    press(&mut ui, &mut host, "Ocean");
-    let ocean = *host.design();
-    assert_ne!(initial, ocean);
+    press(&mut ui, &mut host, "Clay");
+    let clay = *host.design();
+    assert_ne!(initial, clay);
     press(&mut ui, &mut host, "New palette");
-    press(&mut ui, &mut host, "Ocean");
+    press(&mut ui, &mut host, "Clay");
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Dirty);
     press(&mut ui, &mut host, "New palette");
     press(&mut ui, &mut host, locale.text(Message::PaletteName));
     let mut text = optics_ui::Input::new(size, 0.016);
     text.set_text("Aurora");
     present(&mut ui, &mut host, &text, size, &locale);
-    press(&mut ui, &mut host, "Accent · Forest");
+    press(&mut ui, &mut host, "Accent · Iris");
     let edited = *host.design();
-    assert_ne!(edited, ocean);
+    assert_ne!(edited, clay);
     press(&mut ui, &mut host, locale.text(Message::SystemDefault));
     assert_eq!(*host.design(), initial);
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);

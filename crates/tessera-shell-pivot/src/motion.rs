@@ -1,7 +1,6 @@
 //! Motion dynamics for Pivot (ADR-0172, ADR-0174).
 //!
-//! Pure critically-damped spring dynamics:
-//! - Reveal & dismiss: quiet vertical settle and opacity fade (faster on close).
+//! - Reveal & dismiss: slight vertical rebound on entry and faster fade on close.
 //! - Panel height: smooth vertical morphing as the list grows or shrinks.
 //! - List scroll: buttery pixel-level spring scrolling for wheel and trackpad.
 //! - Selection highlight: fluid vertical glide between rows.
@@ -51,7 +50,13 @@ impl PivotMotion {
         let response = if target > 0.0 { REVEAL } else { DISMISS };
         response.advance(&mut self.reveal, target, dt, reduced_motion);
         let reveal_settled = response.settled(&self.reveal, target);
-        self.visibility = self.reveal.value.clamp(0.0, 1.0);
+        // Keep the fade fully opaque as the translation settles back to rest.
+        let opacity = self.reveal.value.clamp(0.0, 1.0);
+        self.visibility = if target == 1.0 {
+            self.visibility.max(opacity)
+        } else {
+            opacity
+        };
         self.anim_active = !reveal_settled;
         if target <= 0.0 && reveal_settled {
             self.height_initialized = false;
@@ -59,6 +64,11 @@ impl PivotMotion {
             self.selection_initialized = false;
         }
         self.visibility
+    }
+
+    /// Unclipped reveal position for placement and hit testing.
+    pub(super) fn travel(&self) -> f32 {
+        self.reveal.value
     }
 
     /// Advance the panel height spring towards `target_height`.

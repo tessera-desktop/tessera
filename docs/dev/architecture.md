@@ -39,7 +39,8 @@ layer boundaries are prohibited.
 │    `tessera-assets`, `tessera-audio`, `tessera-control`,        │
 │    `tessera-mcp`, `tessera-nora`, `tessera-idle`,               │
 │    `tessera-network-system`, `tessera-bluetooth-system`,        │
-│    `tessera-config`, `tessera-design`, `tessera-env`            │
+│    `tessera-config`, `tessera-design`, `tessera-env`,           │
+│    `tessera-auth`                                               │
 ├─────────────────────────────────────────────────────────────────┤
 │  Layer 2: Domain Contracts & Wire                               │
 │  - Desktop, network & Bluetooth state: `tessera-desktop`,       │
@@ -151,15 +152,20 @@ the agent glyph independently. Both read embedded vectors through
   backend trait and a test double. Native short-form feedback playback links
   `libpipewire` and therefore lives in its own capability package,
   `tessera-audio` ([ADR-0318](../adr/0318-semantic-session-feedback-and-native-playback.md)).
-- **Out-of-process system-bus services**: subsystems that own a system D-Bus
-  connection ship as a package pair — a pure contract/protocol crate linked by
-  the compositor, and a `-system` daemon crate that owns `tessera-dbus`:
+- **Network and Bluetooth** each ship as a package pair. The compositor links
+  a pure contract crate and the `-system` daemon owns `tessera-dbus`.
   - `tessera-network` + `tessera-network-system` (`tessera-networkd`,
     [ADR-0242](../adr/0242-networkmanager-owns-station-networking-behind-a-neutral-service.md)).
   - `tessera-bluetooth` + `tessera-bluetooth-system` (`tessera-bluetoothd`,
     [ADR-0339](../adr/0339-out-of-process-bluetooth-service.md)).
-- **Enforcement**: `check-boundaries` forbids `tessera -> tessera-dbus`,
-  `tessera -> tessera-network-system`, and `tessera -> tessera-bluetooth-system`
+- **System authentication** runs in a supervised `tessera-auth` process
+  ([ADR-0359](../adr/0359-session-polkit-agent.md)). The agent owns the
+  Polkit registration and authentication conversation. The compositor hosts
+  the trusted prompt and communicates over a private socket pair. The
+  session build checks that only `tessera-auth` links Polkit directly.
+- **Enforcement** via `check-boundaries` forbids `tessera -> tessera-dbus`,
+  `tessera -> tessera-auth`, `tessera -> tessera-network-system`, and
+  `tessera -> tessera-bluetooth-system`
   ([ADR-0159](../adr/0159-package-boundaries-follow-capabilities.md),
   [ADR-0207](../adr/0207-compositor-dbus-isolation-and-prebaked-cursor-strategy.md),
   [ADR-0339](../adr/0339-out-of-process-bluetooth-service.md)).

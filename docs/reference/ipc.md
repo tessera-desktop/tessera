@@ -1,9 +1,11 @@
 # IPC Reference
 
-The tessera IPC is protocol version 52, carried as length-framed JSON over the
+The tessera IPC is protocol version 53, carried as length-framed JSON over the
 owner-only Unix socket at `$XDG_RUNTIME_DIR/tessera.sock`, or at
 `$TESSERA_IPC_SOCKET` when that is set (see [Socket Path](#socket-path)). Every connection starts
 with `Hello`; commands are accepted only after capability and scope checks.
+Version 53 adds atomic physical workspace handoff
+([ADR-0360](../adr/0360-concurrent-agent-handoffs.md)).
 Version 52 removes the wireless display actions, `ControlCast`, receiver
 snapshots and `cast.*` entries ([ADR-0353](../adr/0353-archive-miracast.md)).
 Discover supported actions with `ListEntries`. The `cast_streams` counter
@@ -500,6 +502,7 @@ mutation journal.
 |--------|-----------------|--------|
 | `Create { label, capabilities, output }` | `CreateInteractionDomain` | `Created { bundle }` |
 | `Transact { expected_revision, mutations }` | `TransactInteractionDomain` or state-only grant below | `TransactionCommitted { receipt }` |
+| `TransferWorkspace { workspace, expected_revision, mutations }` | Paired actor, `ObserveWorkspaces`, `ObserveInteractionDomains`, `TransactInteractionDomain` | `TransactionCommitted { receipt }` (protocol 53) |
 | `Revoke { interaction_domain, fallback, expected_revision }` | `RevokeInteractionDomain` | `Revoked { receipt }` |
 
 Protocol 43 adds `ObserveOwnInteractionDomains` for paired agents.
@@ -512,11 +515,32 @@ transaction consisting entirely of `SetState` mutations. All domain allowlists
 and principal ownership checks still apply. A mixed transaction requires
 `TransactInteractionDomain` even when its first mutation only pauses a domain.
 
+Protocol 53 requires `TransferWorkspace` to name one live physical workspace
+(ID zero is valid), an exact authority revision, and one `TransferWindow`
+per group. Each transfer must name a distinct complete group of 1–256
+members in `expected_members`, including its anchor, with the same
+subject-owned agent target and `retain_source_as_observer: true`. Reject
+unknown, missing, repeated, cross-workspace or non-human-controlled groups.
+The server rechecks live workspace placement even when the authority
+revision matches. Older connections cannot request this action or receive
+its journal entries.
+
+For all versions, paired handoffs of physical groups are connection-bound.
+The originating connection must release them before a competing connection
+can take over the seat. Desktop control and physical delegation exclude each
+other. An active workspace reservation prevents a new transfer of any group
+touching that workspace. A window moving in never conveys authority.
+The last return or close releases the workspace. Agent handoffs use the
+human domain as the revocation fallback. Paused reservations still conflict.
+EOF, actor expiry, principal removal, ceiling changes and withdrawal of
+transfer or input grants trigger reclamation. Private launches do not
+reserve the physical seat.
+
 A transaction contains 1–64 mutations and commits all or none:
 
 | Mutation | Effect |
 |----------|--------|
-| `TransferWindow { window, target, retain_source_as_observer }` | Transfers the complete interaction group containing `window`. |
+| `TransferWindow { window, target, retain_source_as_observer, expected_members? }` | Transfers the complete interaction group containing `window`. |
 | `SetObserver { group, interaction_domain, observe }` | Adds or removes a read-only presentation Interaction Domain. |
 | `ConfigureOutput { interaction_domain, output }` | Changes a virtual output. |
 | `SetState { interaction_domain, state }` | Pauses or resumes an Interaction Domain. Permanent revocation is a separate action. |
@@ -526,8 +550,9 @@ complete interaction group before commit. If any affected sibling window is
 outside `scope.windows`, the whole action is refused; allowlisting one
 toplevel cannot smuggle another toplevel on the same client connection.
 
-`expected_revision` is optional on the wire. When present, a stale value
-rejects the complete operation. The reference shell and CLI always supply
+Paired transfers require `expected_revision` and `expected_members`.
+For other transactions the revision is optional. A stale value rejects
+the complete operation. The reference shell and CLI always supply
 the revision they observed.
 
 Virtual output dimensions are logical pixels. `scale_milli` is scale times
@@ -1073,8 +1098,9 @@ from the ceiling: ordinary approved operations are pregranted, and the
 platform dangerous set (`Close`, `InjectInteractionDomainInput`, `CreateInteractionDomain`,
 `SetInteractionDomainState`, `TransactInteractionDomain`, `RevokeInteractionDomain`, `CaptureInteractionDomain`, `ObserveInteractionDomain`,
 `LaunchInInteractionDomain`, `LaunchApp`) lands in
-`ask_ops`, where every use routes through an interactive runtime grant
-(Deny / Allow once / Allow session / Always allow) before dispatch.
+`ask_ops`, where the broker checks for a runtime grant before dispatch.
+If a prompt is needed, the user chooses the duration (once, session or
+always) separately from the decision to deny or allow the request.
 
 Handshake scope names, labels, credentials, and capability lists are bounded
 and validated before registry lookup or pairing; duplicate requested

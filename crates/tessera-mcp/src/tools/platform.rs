@@ -1,13 +1,16 @@
 use super::*;
 
 impl TesseraPlatform {
-    /// Probe the compositor grant and acquire the per-scope Interaction Domain recovery lock.
+    /// Probe the compositor grant without reserving an Interaction Domain.
     pub fn connect(config: BridgeConfig) -> Result<Self, PlatformError> {
         config.validate()?;
         // Never recover a desktop or multi-app session into a narrower profile.
         let namespace = match config.mode {
             BridgeMode::Desktop => format!("desktop:{}", config.instance_id),
             BridgeMode::Workspace => format!("workspace-v43:{}", config.instance_id),
+            BridgeMode::PhysicalWorkspace(id) => {
+                format!("physical-workspace:{id}:{}", config.instance_id)
+            }
             BridgeMode::Window(id) => format!("window:{id}:{}", config.instance_id),
         };
         let identity = tessera_ipc::IdentityStore::load(config.data_dir.clone(), &namespace);
@@ -41,6 +44,13 @@ impl TesseraPlatform {
         {
             return Err(invalid("workspace mode requires Tessera protocol v43"));
         }
+        if matches!(config.mode, BridgeMode::PhysicalWorkspace(_))
+            && protocol_version < tessera_protocol::WORKSPACE_HANDOFF_VERSION
+        {
+            return Err(invalid(
+                "physical workspace handoff requires Tessera protocol v53",
+            ));
+        }
         let grant = ToolGrant {
             protocol_version,
             capabilities,
@@ -48,12 +58,12 @@ impl TesseraPlatform {
         };
         let principal = conn.principal().to_owned();
         Ok(Self {
-            interaction_domain: InteractionDomainSession::acquire(
+            interaction_domain: InteractionDomainSession::deferred(
                 &config.interaction_domain_label,
                 &namespace,
                 &principal,
                 &config.state_dir(),
-            )?,
+            ),
             config,
             grant,
             conn,
@@ -519,22 +529,20 @@ impl TesseraPlatform {
     /// Best-effort normal shutdown. Failure is returned so the CLI can report
     /// that the recovery record was intentionally retained for the next run.
     pub fn shutdown(&mut self) -> Result<(), PlatformError> {
-        self.interaction_domain.clear_desktop_capture()?;
-        if !self.config.revoke_on_exit {
-            return Ok(());
-        }
-        let can_revoke = self.can_revoke_interaction_domain();
-        run(&mut self.conn, GRANT_TIMEOUT, |client| {
-            let (_, managed) = self.interaction_domain.locate(client)?;
-            if managed.is_none() {
-                return Ok(false);
+        // A discovery-only peer must never adopt or revoke a sibling's domain.
+        let result = if self.config.revoke_on_exit && self.interaction_domain.owns_recovery_lock() {
+            if self.can_revoke_interaction_domain() {
+                run(&mut self.conn, GRANT_TIMEOUT, |client| {
+                    self.interaction_domain.revoke(client)?;
+                    Ok(())
+                })
+            } else {
+                Err(PlatformError::InteractionDomainCleanupNotGranted)
             }
-            if !can_revoke {
-                return Err(PlatformError::InteractionDomainCleanupNotGranted);
-            }
-            Ok(self.interaction_domain.revoke(client)?)
-        })?;
-        Ok(())
+        } else {
+            Ok(())
+        };
+        result.and(self.interaction_domain.release().map_err(Into::into))
     }
 
     fn invoke(
@@ -695,7 +703,7 @@ impl TesseraPlatform {
                 self.command(
                     Command::MoveToWorkspace {
                         window: window_id(args.window_id)?,
-                        workspace: workspace_id(args.workspace_id)?,
+                        workspace: WorkspaceId(args.workspace_id),
                     },
                     "move_window_to_workspace",
                 )
@@ -713,7 +721,7 @@ impl TesseraPlatform {
                 let args: WorkspaceArgs = parse(arguments)?;
                 self.command(
                     Command::SwitchWorkspaceTo {
-                        id: workspace_id(args.workspace_id)?,
+                        id: WorkspaceId(args.workspace_id),
                     },
                     "switch_workspace_to",
                 )
@@ -751,6 +759,8 @@ impl TesseraPlatform {
             ToolKind::InteractionDomainStatus => self.interaction_domain_status(arguments),
             ToolKind::InteractionDomainEnsure => self.interaction_domain_ensure(arguments),
             ToolKind::InteractionDomainLaunchApp => self.interaction_domain_launch(arguments),
+            ToolKind::InteractionDomainPreviewWorkspace => self.preview_workspace(arguments),
+            ToolKind::InteractionDomainTransferWorkspace => self.transfer_workspace(arguments),
             ToolKind::InteractionDomainPreviewTransfer => {
                 let args: WindowIdArgs = parse(arguments)?;
                 let window = window_id(args.window_id)?;
@@ -939,7 +949,7 @@ impl TesseraPlatform {
         parse::<NoArgs>(arguments)?;
         let (snapshot, managed) = run(&mut self.conn, self.config.io_timeout, |client| {
             self.interaction_domain
-                .locate(client)
+                .inspect(client)
                 .map_err(PlatformError::from)
         })?;
         let interaction_domain = managed.and_then(|managed| {
@@ -962,6 +972,7 @@ impl TesseraPlatform {
         });
         Ok(ToolCallResult::json(json!({
             "managed": interaction_domain.is_some(),
+            "owns_recovery_lock": self.interaction_domain.owns_recovery_lock(),
             "interaction_domain": interaction_domain,
             "interaction_groups": groups,
             "revision": snapshot.revision
@@ -1416,14 +1427,11 @@ fn ensure_interaction_domain(
     interaction_domain: &mut InteractionDomainSession,
     client: &mut Client,
 ) -> Result<ManagedInteractionDomain, PlatformError> {
+    if interaction_domain_op_allowed(grant, ActorCapability::CreateInteractionDomain) {
+        return interaction_domain.ensure(client).map_err(Into::into);
+    }
     let (_, managed) = interaction_domain.locate(client)?;
-    if let Some(managed) = managed {
-        return Ok(managed);
-    }
-    if !interaction_domain_op_allowed(grant, ActorCapability::CreateInteractionDomain) {
-        return Err(PlatformError::InteractionDomainCreationNotGranted);
-    }
-    interaction_domain.ensure(client).map_err(Into::into)
+    managed.ok_or(PlatformError::InteractionDomainCreationNotGranted)
 }
 
 /// JSON hosts often use IEEE doubles. Keep all 64 bits of the recovery key.
@@ -1453,7 +1461,7 @@ fn existing_interaction_domain(
     Ok(managed)
 }
 
-fn interaction_domain_op_allowed(grant: &ToolGrant, op: ActorCapability) -> bool {
+pub(super) fn interaction_domain_op_allowed(grant: &ToolGrant, op: ActorCapability) -> bool {
     let listed =
         |ops: &Option<Vec<ActorCapability>>| ops.as_ref().is_some_and(|ops| ops.contains(&op));
     grant.capabilities.interaction_domain
@@ -1463,7 +1471,7 @@ fn interaction_domain_op_allowed(grant: &ToolGrant, op: ActorCapability) -> bool
 /// Run one request on the persistent connection with the right I/O timeout:
 /// query calls use the configured bound, mutation calls get GRANT_TIMEOUT
 /// because they may block on an interactive runtime grant (ADR-0088).
-fn run<T>(
+pub(super) fn run<T>(
     conn: &mut tessera_ipc::PersistentConnection,
     timeout: Duration,
     f: impl FnOnce(&mut Client) -> Result<T, PlatformError>,

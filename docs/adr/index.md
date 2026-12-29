@@ -365,3 +365,9 @@ fit together, see [Architecture](../explanation/architecture.md).
 | [0356](0356-workspace-preview-entry-points.md) | Workspace preview entry points and scenario ownership (extends [0278](0278-development-previews-are-cargo-examples.md), amends [0349](0349-modular-shell-chrome-crates-and-component-previews.md)) | Accepted |
 | [0357](0357-settings-account-actions-and-portrait-ownership.md) | Settings account actions and portrait ownership | Accepted |
 | [0358](0358-wayland-client-presentation.md) | Shared Wayland client presentation | Accepted |
+| [0359](0359-session-polkit-agent.md) | Session Polkit agent and compositor-owned authentication | Accepted |
+| [0360](0360-concurrent-agent-handoffs.md) | Concurrent agent handoffs and physical workspace reservations (amends [0125](0125-ipc-primitive-families-and-shared-ipc-client.md), [0317](0317-computer-use-scopes-and-desktop-handoff.md)) | Accepted |
+| [0361](0361-mosaic-design-and-consent.md) | Mosaic design inputs and deliberate consent | Accepted |
+| [0362](0362-dock-edge-and-hot-zone.md) | One edge for the Dock and its hot zone | Accepted |
+| [0363](0363-mpris-controller.md) | MPRIS controller ownership and Dial media controls (extends [0349](0349-modular-shell-chrome-crates-and-component-previews.md)) | Accepted |
+| [0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) | On-demand wireless discovery, orthogonal scan state, and zero-polling radio services (amends [0162](0162-wireless-network-subsystem-and-iwd-bridge.md), [0175](0175-bluetooth-peripheral-subsystem-and-bluez-bridge.md), [0242](0242-networkmanager-owns-station-networking-behind-a-neutral-service.md), [0339](0339-out-of-process-bluetooth-service.md)) | Accepted |

@@ -9,7 +9,13 @@
 //! live scene: no freeze, no screen-content capture. The edit buffer is
 //! zeroized when the panel closes; the confirmed value is handed to the
 //! compositor's IPC answer path exactly once (further zeroization is the
-//! caller's job — see the portal's vault KDF).
+//! caller's job). System authentication uses a separate conversation and
+//! answer channel. Only the compositor can open it.
+
+mod auth;
+
+use auth::Auth;
+pub use auth::{AuthEvent, AuthPromptParams, AuthUpdate};
 
 use optics_ui::{Align, Frame, Input, LayoutOpts, Rect};
 
@@ -121,6 +127,8 @@ impl PromptLayout {
 /// with [`SecretPrompt::start`].
 pub struct SecretPrompt {
     active: bool,
+    auth: Option<Auth>,
+    pending_auth: Option<AuthEvent>,
     title: String,
     reason: Option<String>,
     /// The edit buffer; zeroized on close.
@@ -139,6 +147,8 @@ impl SecretPrompt {
     pub fn new() -> SecretPrompt {
         SecretPrompt {
             active: false,
+            auth: None,
+            pending_auth: None,
             title: String::new(),
             reason: None,
             buffer: String::new(),
@@ -156,8 +166,57 @@ impl SecretPrompt {
 
     /// Force-close the secret prompt without emitting an answer.
     pub fn force_cancel(&mut self) {
-        if self.active {
-            self.close();
+        self.close();
+        self.pending_auth = None;
+        if let Some(mut answer) = self.pending_confirmed.take() {
+            answer.zeroize();
+        }
+        self.pending_cancelled = false;
+    }
+
+    /// Review a system action and choose one of Polkit's offered identities.
+    /// Never entered via the public secret prompt IPC.
+    pub fn start_auth_prompt(&mut self, params: AuthPromptParams) {
+        self.force_cancel();
+        if params.identities.is_empty() {
+            self.pending_auth = Some(AuthEvent::Cancel);
+            return;
+        }
+        self.auth = Some(Auth::new(params));
+        self.active = true;
+    }
+
+    /// A new PAM question replaces and wipes any previous answer. An
+    /// informational message alone preserves input already in progress.
+    /// Terminal failure erases any pending and partially typed answer.
+    pub fn update_auth_prompt(&mut self, update: AuthUpdate) {
+        if let Some(auth) = &mut self.auth {
+            auth.update(update);
+            if auth.failed() {
+                self.pending_auth = None;
+            }
+        }
+    }
+
+    /// Handle a physical key without any fallback to the vault input field.
+    pub fn auth_key_char(&mut self, key: &KeyChar) {
+        if let Some(auth) = &mut self.auth {
+            let event = auth.key(key);
+            self.auth_event(event);
+        }
+    }
+
+    /// Drain exactly one event, never available to the secret IPC path.
+    pub fn take_auth_event(&mut self) -> Option<AuthEvent> {
+        self.pending_auth.take()
+    }
+
+    fn auth_event(&mut self, event: Option<AuthEvent>) {
+        if let Some(event) = event {
+            if matches!(event, AuthEvent::Cancel) {
+                self.close();
+            }
+            self.pending_auth = Some(event);
         }
     }
 
@@ -185,22 +244,84 @@ impl SecretPrompt {
 
     /// Emit a cancellation and close.
     fn cancel(&mut self, _out: &mut ChromeEvents) {
-        self.pending_cancelled = true;
-        self.close();
+        if self.auth.is_some() {
+            self.auth_event(Some(AuthEvent::Cancel));
+        } else {
+            self.pending_cancelled = true;
+            self.close();
+        }
     }
 
     fn close(&mut self) {
+        self.auth = None;
         self.active = false;
         self.buffer.zeroize();
     }
 
     fn start_secret_prompt(&mut self, params: SecretPromptParams) {
+        self.force_cancel();
         self.title = params.title;
         self.reason = params.reason;
-        self.buffer.zeroize();
-        self.buffer.clear();
         self.active = true;
     }
+}
+
+/// Pass only mask glyphs to the renderer, and keep the caret inside the field.
+fn masked_field(frame: &mut Frame, buffer: &str, field: Rect, design: Design) {
+    // The masked field: one glyph per character, caret after the last
+    // (compositor-owned, like the launcher's search field).
+    let advance = frame
+        .measure_text(MASK, design.typography.body)
+        .width
+        .max(1.0);
+    let visible = ((field.w - 26.0) / advance) as usize;
+    let masked = MASK.repeat(buffer.chars().take(visible).count());
+    let metrics = frame.measure_text(&masked, design.typography.body);
+    let font_metrics = frame.measure_text("Ag", design.typography.body);
+    frame.place(
+        "tessera-secret-prompt-field",
+        &materials::chrome_place(
+            field,
+            materials::surface(&design, tessera_design::SurfaceRole::Tile),
+        ),
+        |frame| {
+            frame
+                .row()
+                .with_opts(&LayoutOpts {
+                    width: field.w,
+                    height: field.h,
+                    cross: Align::Center,
+                    ..Default::default()
+                })
+                .show(|frame| {
+                    frame.spacer(12.0);
+                    frame.label_with(
+                        &masked,
+                        &optics_ui::LabelOpts {
+                            size: design.typography.body,
+                            ..Default::default()
+                        },
+                    );
+                });
+        },
+    );
+    frame.place(
+        "tessera-secret-prompt-caret",
+        &materials::chrome_place(
+            Rect {
+                x: field.x + 12.0 + metrics.width,
+                y: field.y + (field.h - font_metrics.height) * 0.5,
+                w: 2.0,
+                h: font_metrics.height,
+            },
+            LayoutOpts {
+                bg: design.colors.application_text,
+                padding: optics_ui::Insets::ZERO,
+                ..materials::surface_layout()
+            },
+        ),
+        |_| {},
+    );
 }
 
 impl Default for SecretPrompt {
@@ -220,10 +341,15 @@ impl Chrome for SecretPrompt {
         input: &Input,
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
-        _i18n: &Localizer,
+        i18n: &Localizer,
         out: &mut ChromeEvents,
     ) {
         if !self.active {
+            return;
+        }
+        if let Some(auth) = &mut self.auth {
+            let event = auth.render(frame, input, self.modal_reserved, &self.design, i18n);
+            self.auth_event(event);
             return;
         }
         let display = input.display_size();
@@ -288,55 +414,7 @@ impl Chrome for SecretPrompt {
             );
         }
 
-        // The masked field: one glyph per character, caret after the last
-        // (compositor-owned, like the launcher's search field).
-        let masked = MASK.repeat(self.buffer.chars().count());
-        let metrics = frame.measure_text(&masked, design.typography.body);
-        let font_metrics = frame.measure_text("Ag", design.typography.body);
-        frame.place(
-            "tessera-secret-prompt-field",
-            &materials::chrome_place(
-                layout.field,
-                materials::surface(&design, tessera_design::SurfaceRole::Tile),
-            ),
-            |frame| {
-                frame
-                    .row()
-                    .with_opts(&LayoutOpts {
-                        width: layout.field.w,
-                        height: layout.field.h,
-                        cross: Align::Center,
-                        ..Default::default()
-                    })
-                    .show(|frame| {
-                        frame.spacer(12.0);
-                        frame.label_with(
-                            &masked,
-                            &optics_ui::LabelOpts {
-                                size: design.typography.body,
-                                ..Default::default()
-                            },
-                        );
-                    });
-            },
-        );
-        frame.place(
-            "tessera-secret-prompt-caret",
-            &materials::chrome_place(
-                Rect {
-                    x: layout.field.x + 12.0 + metrics.width,
-                    y: layout.field.y + (layout.field.h - font_metrics.height) * 0.5,
-                    w: 2.0,
-                    h: font_metrics.height,
-                },
-                LayoutOpts {
-                    bg: design.colors.application_text,
-                    padding: optics_ui::Insets::ZERO,
-                    ..materials::surface_layout()
-                },
-            ),
-            |_| {},
-        );
+        masked_field(frame, &self.buffer, layout.field, design);
 
         let cancel_hovered = contains(layout.cancel, cursor.0, cursor.1);
         let accept_hovered = contains(layout.accept, cursor.0, cursor.1);
@@ -376,6 +454,12 @@ impl Chrome for SecretPrompt {
 
     fn captures_keyboard(&self) -> bool {
         self.active
+    }
+
+    fn primary_button(&mut self, at: (f32, f32), pressed: bool) {
+        if let Some(auth) = &mut self.auth {
+            auth.edges.record(at, pressed);
+        }
     }
 
     fn captures_pointer(
@@ -419,7 +503,7 @@ impl Chrome for SecretPrompt {
             return None;
         }
         let layout = PromptLayout::for_display(display, self.modal_reserved, self.reason.is_some());
-        Some(if contains(layout.field, x, y) {
+        Some(if self.auth.is_none() && contains(layout.field, x, y) {
             CursorShape::Text
         } else {
             CursorShape::Default
@@ -429,13 +513,19 @@ impl Chrome for SecretPrompt {
     fn update(&mut self, update: ChromeUpdate<'_>) {
         match update {
             ChromeUpdate::ModalReserved(reserved) => self.modal_reserved = reserved,
-            ChromeUpdate::Appearance(design) => self.design = *design,
+            ChromeUpdate::Appearance(design) => {
+                self.design = design.with_material(tessera_desktop::settings::Material::Opaque)
+            }
             _ => {}
         }
     }
 
     fn key_char(&mut self, key: &KeyChar, out: &mut ChromeEvents) {
         if !self.active {
+            return;
+        }
+        if self.auth.is_some() {
+            self.auth_key_char(key);
             return;
         }
         match key_action(key.keysym, key.ch) {

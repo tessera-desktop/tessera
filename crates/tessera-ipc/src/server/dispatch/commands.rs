@@ -96,7 +96,11 @@ pub(super) fn interaction_domain<H: Handler>(
     action: InteractionDomainAction,
 ) -> Response {
     let current_scope = ctx.live_scope.resolve(ctx.handler);
-    let mut rejection = if ctx.principal.is_some()
+    let mut rejection = if matches!(action, InteractionDomainAction::TransferWorkspace { .. })
+        && ctx.principal.is_none()
+    {
+        Some("workspace handoff requires a paired agent".to_owned())
+    } else if ctx.principal.is_some()
         && let Err(message) = action.validate_agent_transfer(ctx.negotiated_version)
     {
         Some(message.to_owned())

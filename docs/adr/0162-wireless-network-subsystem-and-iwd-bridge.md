@@ -18,6 +18,7 @@ superseded_by: null
 - Amended by: [ADR-0167](0167-wireless-known-networks-and-credential-lifecycle.md) — *Wireless Known Networks, Credential Lifecycle, and Profile Autonomy*
 - Extended by: [ADR-0175](0175-bluetooth-peripheral-subsystem-and-bluez-bridge.md) — *Bluetooth Peripheral Subsystem, BlueZ Bridge, and HUD/Control-Center Parity*
 - Amended by: [ADR-0200](0200-event-driven-wireless-subsystem-and-station-lifecycle.md) — *Event-Driven Wireless Subsystem, D-Bus Signal Propagation, and Unconditional Station Association Telemetry*
+- Amended by: [ADR-0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) — discovery state is orthogonal (`wifi_scanning`) rather than a `WifiLinkState` variant, and connected Wi-Fi does not auto-scan on Dial page entry.
 - Extended by: [ADR-0216](0216-audio-subsystem-owns-both-directions-and-capture-is-a-privacy-reading.md) — the same shape, one direction earlier
 
 ## Context

@@ -28,7 +28,11 @@ and `tessera-settings` centralize repeated menu, dialog, picker, chip, and
 settings metrics. Other screen and surface layouts remain with their owning
 components.
 
-These values do not yet constitute a universal spacing scale. A metric is a
+Mosaic supplies the 8 px spacing unit, 32 px control height, 40 px Settings
+navigation row, 16 px glyphs and 7 px slider track. Settings uses larger
+rows when a control has a description or the text scale requires it.
+
+A metric is a
 system token only when its name describes a reusable relationship, such as
 compact row height or modal content padding.
 

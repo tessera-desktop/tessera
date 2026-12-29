@@ -302,6 +302,7 @@ fn system_action_entry_id(action: &SystemAction) -> &'static str {
         SystemAction::SetWifiAutoConnect { .. } => "network.set_wifi_auto_connect",
         SystemAction::SetBluetooth { .. } => "bluetooth.set_enabled",
         SystemAction::ScanBluetooth => "bluetooth.scan",
+        SystemAction::StopBluetoothScan => "bluetooth.stop_scan",
         SystemAction::ConnectBluetooth { .. } => "bluetooth.connect",
         SystemAction::DisconnectBluetooth { .. } => "bluetooth.disconnect",
         SystemAction::PairBluetooth { .. } => "bluetooth.pair",
@@ -340,6 +341,7 @@ fn system_action_to_params(action: &SystemAction) -> Value {
         | SystemAction::ScanWifi
         | SystemAction::DisconnectWifi
         | SystemAction::ScanBluetooth
+        | SystemAction::StopBluetoothScan
         | SystemAction::Suspend
         | SystemAction::Reboot
         | SystemAction::PowerOff => json!({}),
@@ -672,6 +674,9 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
         }),
         "bluetooth.scan" => EntryCall::Command(Command::System {
             action: SystemAction::ScanBluetooth,
+        }),
+        "bluetooth.stop_scan" => EntryCall::Command(Command::System {
+            action: SystemAction::StopBluetoothScan,
         }),
         "bluetooth.connect" => EntryCall::Command(Command::System {
             action: SystemAction::ConnectBluetooth {
@@ -1420,6 +1425,15 @@ pub fn catalog() -> Vec<EntryDescriptor> {
             empty_schema(),
         ),
         desc(
+            "bluetooth.stop_scan",
+            "bluetooth",
+            EntryKind::Action,
+            EntryRisk::Reversible,
+            cap_control(),
+            "Stop Tessera's active Bluetooth peripheral discovery scan.",
+            empty_schema(),
+        ),
+        desc(
             "bluetooth.connect",
             "bluetooth",
             EntryKind::Action,
@@ -1677,6 +1691,7 @@ pub fn required_actor_capability(id: &str) -> Option<ActorCapability> {
         | "network.set_wifi_auto_connect" => Some(Cap::ControlWifi),
         "bluetooth.set_enabled"
         | "bluetooth.scan"
+        | "bluetooth.stop_scan"
         | "bluetooth.connect"
         | "bluetooth.disconnect"
         | "bluetooth.pair"
@@ -1888,6 +1903,9 @@ mod tests {
             }),
             EntryCall::Command(Command::System {
                 action: SystemAction::ScanBluetooth,
+            }),
+            EntryCall::Command(Command::System {
+                action: SystemAction::StopBluetoothScan,
             }),
             EntryCall::Command(Command::System {
                 action: SystemAction::ConnectBluetooth {

@@ -13,14 +13,14 @@ The current `Radii` snapshot is scheme-invariant.
 
 | Token | Logical radius | Typical use |
 |------|----------------|-------------|
-| `menu_item` | 7 px | Compact menu rows |
-| `popover` | 12 px | Frosted popover bodies |
-| `control` | 12 px | Controls and live-preview clips |
-| `card` | 16 px | Content cards |
+| `menu_item` | 8 px | Compact menu rows |
+| `popover` | 14 px | Frosted popover bodies |
+| `control` | 8 px | Controls and live-preview clips |
+| `card` | 14 px | Content cards |
 | `chip` | 16 px | Compact floating status pills |
 | `panel_lg` | 18 px | Large floating panels (Dock, Dial, Pivot, Reel) |
-| `cell` | 22 px | Large cells and grouped controls |
-| `application` | 24 px | Application-level surfaces |
+| `cell` | 14 px | Large cells and grouped controls |
+| `application` | 18 px | Application-level surfaces |
 | `scrollbar` | 2.5 px | Scrollbar thumb |
 
 Use a role token instead of choosing the nearest number. If an element has no
@@ -33,20 +33,12 @@ shared meaning.
 A hairline still resolves at the physical output scale; it must not disappear
 or become uneven after rasterization.
 
-Borders are **not** a default decoration on modern solid chrome. Edge
-treatment follows one pure policy on `(Material, Contrast)` in
-`tessera-design`:
+Mosaic separates controls and panels by tone, spacing and shadow.
 
-- **`Opaque` (Normal contrast):** Borderless (`0 px`). Solid floating chrome
-  (Dock, Dial, Pivot, menus, popovers, toasts) separates from the
-  desktop through scheme-tuned analytic elevation shadows and tonal lift, never
-  a wireframe outline.
-- **`LiquidGlass` (Normal contrast):** Borderless in UI (`0 px`). The GPU
-  liquid-glass shader renders its own directional `rim_light` and
-  `ambient_fresnel`; a flat UI stroke would clash with that optical rim.
-- **`Translucent` and `Frosted` (Normal contrast):** Quiet `1 px` hairline rim.
-  Neither material renders an optical shader edge, so a subtle low-alpha
-  hairline keeps the cut edge crisp over arbitrary content.
+- **Normal contrast, all materials** use zero-width boundaries on floating
+  chrome and nested controls. Liquid Glass retains its optical shader lighting.
+  A focused Optics text input lifts from its recessed fill to its elevated
+  fill when the host leaves background styling to the toolkit.
 - **`Contrast::High` (any material; capped to `Opaque`):** Explicit high-contrast
   `1 px` borders on floating bodies and nested controls.
 - **Nested surfaces** use `SurfaceRole::Tile` regardless of the outer

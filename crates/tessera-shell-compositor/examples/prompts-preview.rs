@@ -5,9 +5,9 @@
 use std::process::ExitCode;
 
 use tessera_shell_compositor::{
-    AppPickParams, AppPicker, CapabilityFamily, CapabilityGroup, CapabilityPickParams,
-    CapabilityPrompt, ConfirmPickParams, ConfirmPickStyle, ConfirmPrompt, SecretPrompt,
-    SecretPromptParams,
+    AppPickParams, AppPicker, AuthEvent, AuthPromptParams, AuthUpdate, CapabilityFamily,
+    CapabilityGroup, CapabilityPickParams, CapabilityPrompt, ConfirmPickParams, ConfirmPickStyle,
+    ConfirmPrompt, SecretPrompt, SecretPromptParams,
 };
 use tessera_shell_preview::{
     CliAction, Control, ControlEvent, ExtraFlagOutcome, HostState, KeyMods, Keysym, PreviewApp,
@@ -18,15 +18,15 @@ const META: PreviewMeta = PreviewMeta {
     example: "prompts-preview",
     app_id: "dev.tessera.PromptsPreview",
     title: "Tessera Trusted Prompts Preview",
-    summary: "Standalone preview of Confirm, Grant, Desktop, Capability, Secret, and AppPicker prompts",
+    summary: "Standalone preview of Confirm, Grant, Desktop, Capability, Secret, AppPicker and Auth prompts",
     default_size: (620, 540),
     extra_help: "\
 COMPONENT OPTIONS:
   --kind <KIND>          Prompt kind: confirm | grant | desktop | capability |
-                         secret | app-picker (default: confirm)
+                         secret | app-picker | auth (default: confirm)
 
 COMPONENT SHORTCUTS:
-  Alt+1..Alt+6           Switch between Confirm / Grant / Desktop / Capability / Secret / AppPicker
+  Alt+1..Alt+7           Switch between Confirm / Grant / Desktop / Capability / Secret / AppPicker / Auth
   Alt+R                  Reopen the active prompt after dismissing",
 };
 
@@ -38,6 +38,7 @@ enum PromptKind {
     Capability,
     Secret,
     AppPicker,
+    Auth,
 }
 
 #[derive(Debug, Clone)]
@@ -81,12 +82,16 @@ impl PromptsPreview {
                     self.kind = PromptKind::Secret;
                     ExtraFlagOutcome::Handled
                 }
+                Some("auth") => {
+                    self.kind = PromptKind::Auth;
+                    ExtraFlagOutcome::Handled
+                }
                 Some("app-picker") => {
                     self.kind = PromptKind::AppPicker;
                     ExtraFlagOutcome::Handled
                 }
                 Some(other) => ExtraFlagOutcome::Error(format!(
-                    "unknown --kind '{other}' (expected confirm|grant|desktop|capability|secret|app-picker)"
+                    "unknown --kind '{other}' (expected confirm|grant|desktop|capability|secret|app-picker|auth)"
                 )),
                 None => ExtraFlagOutcome::Error("--kind requires a value".into()),
             },
@@ -193,6 +198,20 @@ impl PromptsPreview {
                     });
                 });
             }
+            PromptKind::Auth => {
+                let message = if host.shell.locale() == "zh-CN" {
+                    "仅供预览。更改系统时间需要验证身份。"
+                } else {
+                    "Preview only. Changing the system clock requires authentication."
+                };
+                host.shell.with_component_mut::<SecretPrompt, _>(|prompt| {
+                    prompt.start_auth_prompt(AuthPromptParams {
+                        action_id: "org.example.preview.change-time".into(),
+                        message: message.into(),
+                        identities: vec!["alex (UID 1000)".into(), "sam (UID 1001)".into()],
+                    });
+                });
+            }
             PromptKind::AppPicker => {
                 host.shell.with_component_mut::<AppPicker, _>(|picker| {
                     picker.start(AppPickParams {
@@ -237,6 +256,7 @@ impl PreviewApp for PromptsPreview {
             PromptKind::Capability => "capability",
             PromptKind::Secret => "secret",
             PromptKind::AppPicker => "app-picker",
+            PromptKind::Auth => "auth",
         };
         vec![
             Control::Section("Trusted Prompts"),
@@ -250,6 +270,7 @@ impl PreviewApp for PromptsPreview {
                     ("capability", "Caps"),
                     ("secret", "Secret"),
                     ("app-picker", "Apps"),
+                    ("auth", "Auth"),
                 ],
                 selected,
             },
@@ -270,6 +291,7 @@ impl PreviewApp for PromptsPreview {
                     "capability" => PromptKind::Capability,
                     "secret" => PromptKind::Secret,
                     "app-picker" => PromptKind::AppPicker,
+                    "auth" => PromptKind::Auth,
                     _ => PromptKind::Confirm,
                 };
                 self.open_kind(host);
@@ -294,7 +316,24 @@ impl PreviewApp for PromptsPreview {
         {
             eprintln!("prompts-preview: capability answered: {ans:?}");
         }
+        let chinese = host.shell.locale() == "zh-CN";
         if let Some(prompt) = host.shell.component_mut::<SecretPrompt>() {
+            match prompt.take_auth_event() {
+                Some(AuthEvent::Select(_)) => {
+                    let question = if chinese {
+                        "仅供测试，请勿输入真实密码。"
+                    } else {
+                        "Test input only. Do not enter real credentials."
+                    };
+                    prompt.update_auth_prompt(AuthUpdate::Prompt(question.into()));
+                    host.dirty = true;
+                }
+                Some(AuthEvent::Response(_) | AuthEvent::Cancel) => {
+                    prompt.force_cancel();
+                    host.dirty = true;
+                }
+                None => {}
+            }
             if prompt.take_confirmed().is_some() {
                 eprintln!("prompts-preview: secret confirmed (redacted)");
             }
@@ -329,6 +368,8 @@ impl PreviewApp for PromptsPreview {
             Some(PromptKind::Secret)
         } else if raw == Keysym::_6.raw() {
             Some(PromptKind::AppPicker)
+        } else if raw == Keysym::_7.raw() {
+            Some(PromptKind::Auth)
         } else {
             None
         };
@@ -372,6 +413,7 @@ mod tests {
             ("capability", PromptKind::Capability),
             ("secret", PromptKind::Secret),
             ("app-picker", PromptKind::AppPicker),
+            ("auth", PromptKind::Auth),
         ] {
             let mut app = PromptsPreview::default();
             let action = parse_cli(
@@ -403,6 +445,7 @@ mod tests {
             PromptKind::Capability,
             PromptKind::Secret,
             PromptKind::AppPicker,
+            PromptKind::Auth,
         ] {
             let mut app = PromptsPreview { kind };
             let mut host = HostState::new(true, 1.0).unwrap();

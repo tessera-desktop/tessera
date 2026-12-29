@@ -129,7 +129,6 @@ impl Feedback {
                 self.wifi.get_or_insert(false);
                 return None;
             }
-            WifiLinkState::Scanning => return None,
         };
         let previous = self.wifi.replace(connected)?;
         (previous != connected).then_some(Event::WifiLink { connected })
@@ -374,28 +373,35 @@ mod tests {
     fn wifi_only_announces_confirmed_edges() {
         use WifiLinkState::*;
         let mut f = Feedback::new(true);
-        let mut observe = |state: Option<WifiLinkState>| {
+        let mut observe = |state: Option<WifiLinkState>, scanning: bool| {
             f.observe_wifi(&tessera_network::NetworkSnapshot {
                 available: state.is_some(),
                 wifi_enabled: state.map(|s| s != Disabled),
                 wifi_state: state.unwrap_or_default(),
+                wifi_scanning: scanning,
                 ..Default::default()
             })
         };
-        for state in [Connected, Scanning, Connected, Connecting, Connected] {
-            assert_eq!(observe(Some(state)), None);
+        for (state, scanning) in [
+            (Connected, false),
+            (Connected, true),
+            (Connected, false),
+            (Connecting, false),
+            (Connected, false),
+        ] {
+            assert_eq!(observe(Some(state), scanning), None);
         }
         assert_eq!(
-            observe(Some(Disconnected)),
+            observe(Some(Disconnected), false),
             Some(Event::WifiLink { connected: false })
         );
-        assert_eq!(observe(Some(Connecting)), None);
+        assert_eq!(observe(Some(Connecting), false), None);
         assert_eq!(
-            observe(Some(Connected)),
+            observe(Some(Connected), false),
             Some(Event::WifiLink { connected: true })
         );
-        assert_eq!(observe(None), None);
-        assert_eq!(observe(Some(Disconnected)), None);
+        assert_eq!(observe(None, false), None);
+        assert_eq!(observe(Some(Disconnected), false), None);
     }
 
     #[test]

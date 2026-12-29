@@ -7,7 +7,7 @@ different crates must read as one product, so the rules in this directory are
 normative for contributor-written Tessera UI.
 
 Chrome is a quiet functional layer above client content. By default, every
-surface is a flat painted body: an opaque fill, a hairline boundary, and a
+surface at normal contrast has an opaque fill and a
 painted elevation halo that separates it from whatever it floats over
 ([ADR-0213](../../adr/0213-flat-chrome-and-removal-of-the-status-hud.md)). Users may also opt
 into swappable shell-wide chrome materials — translucent, frosted glass, or
@@ -16,6 +16,10 @@ liquid glass — backed by `tessera-material` ([ADR-0252](../../adr/0252-chrome-
 with automatic demotion when backdrop capture is unavailable. The default stays
 opaque so chrome remains calm infrastructure rather than competing with client
 pixels.
+
+[Mosaic](../../../crates/tessera-design/README.md#mosaic-release) supplies the
+shared typography, geometry and default color inputs used by this guide.
+Tessera owns the compositor-specific rendering and interaction policy.
 
 ## System map
 

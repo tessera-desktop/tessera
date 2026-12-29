@@ -19,6 +19,7 @@ percent-encoding.workspace = true
 tessera-assets.workspace = true
 tessera-avatar = { workspace = true, features = ["persona"] }
 tessera-dbus.workspace = true
+tessera-mpris.workspace = true
 tessera-design.workspace = true
 tessera-desktop.workspace = true
 tessera-launch-services.workspace = true
@@ -28,6 +29,7 @@ tessera-shell-echo.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
+tessera-test-support.workspace = true
 flate2.workspace = true
 tessera-shell-preview.workspace = true
 

@@ -17,7 +17,7 @@ use zeroize::Zeroize;
 use crate::backend::{BackendKind, NetworkSnapshot};
 
 /// Bumped whenever [`Request`] or [`Event`] changes shape.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// A command from the compositor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +179,7 @@ mod tests {
                     network_interface: "wlan0".to_owned(),
                     wifi_enabled: Some(true),
                     wifi_state: WifiLinkState::Connected,
+                    wifi_scanning: true,
                     wifi_ssid: Some("Home-WiFi-5G".to_owned()),
                     wifi_networks: vec![WifiNetwork {
                         ssid: "Home-WiFi-5G".to_owned(),

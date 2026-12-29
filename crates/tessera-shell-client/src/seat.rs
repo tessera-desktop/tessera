@@ -43,8 +43,7 @@ impl Dispatch<WlSeat, ()> for App {
                 device.destroy();
             }
             pointer.release();
-            app.pointer_cursor.leave();
-            app.pointer.left();
+            app.pointer_left();
         }
         let has_keyboard = capabilities.contains(Capability::Keyboard);
         if has_keyboard && app.wl_keyboard.is_none() {
@@ -78,10 +77,7 @@ impl Dispatch<WlPointer, ()> for App {
                 app.pointer_cursor.enter(serial);
                 app.pointer.moved((surface_x, surface_y));
             }
-            wl_pointer::Event::Leave { .. } => {
-                app.pointer_cursor.leave();
-                app.pointer.left();
-            }
+            wl_pointer::Event::Leave { .. } => app.pointer_left(),
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,

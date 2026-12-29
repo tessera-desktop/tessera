@@ -9,6 +9,7 @@ superseded_by: null
 # ADR-0125: IPC primitive families and the shared IPC client library
 
 - Status: Accepted
+- Amended by: [ADR-0360](0360-concurrent-agent-handoffs.md) — defer the recovery lock until domain use.
 - Date: 2026-08-16
 - Amended by: [ADR-0340](0340-unified-desktop-entry-and-context-contract.md) — *Unified Desktop Entry and Context Contract*: adds `ListEntries`, `GetDesktopContext`, and `InvokeEntry` as the canonical self-describing desktop entry surface on `tessera-ipc::Client`
 

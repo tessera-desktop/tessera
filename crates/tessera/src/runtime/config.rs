@@ -746,7 +746,9 @@ fn authorize_interaction_domain_action_groups_against_snapshot(
     action: &tessera_protocol::InteractionDomainAction,
     snapshot: &tessera_authority::interaction_domain::InteractionDomainSnapshot,
 ) -> Result<(), String> {
-    let tessera_protocol::InteractionDomainAction::Transact { mutations, .. } = action else {
+    let (tessera_protocol::InteractionDomainAction::Transact { mutations, .. }
+    | tessera_protocol::InteractionDomainAction::TransferWorkspace { mutations, .. }) = action
+    else {
         return Ok(());
     };
     for mutation in mutations {

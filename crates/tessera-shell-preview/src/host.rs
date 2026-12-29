@@ -410,9 +410,23 @@ impl HostState {
                     } else {
                         BluetoothLinkState::Disabled
                     };
+                    if !enabled {
+                        self.status.bluetooth_scanning = false;
+                    }
+                    status_changed = true;
+                }
+                SystemAction::ScanBluetooth => {
+                    if self.status.bluetooth_enabled == Some(true) {
+                        self.status.bluetooth_scanning = true;
+                        status_changed = true;
+                    }
+                }
+                SystemAction::StopBluetoothScan => {
+                    self.status.bluetooth_scanning = false;
                     status_changed = true;
                 }
                 SystemAction::ConnectBluetooth { address } => {
+                    self.status.bluetooth_scanning = false;
                     for dev in &mut self.status.bluetooth_devices {
                         if dev.address == address {
                             dev.connected = true;

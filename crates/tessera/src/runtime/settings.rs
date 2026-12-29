@@ -556,7 +556,7 @@ pub(super) fn hot_zone_settings(
         && config.hot_zones.bindings.is_some()
     {
         HotZoneSettings {
-            dock_position: config.dock.position,
+            dock_position: policy.dock_edge().unwrap_or(config.dock.position),
             bindings: Some(policy.bindings.clone()),
         }
     } else {

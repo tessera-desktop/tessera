@@ -20,9 +20,10 @@ use crate::types::{CapabilityFamily, CapabilityPickParams, CapabilityPickResult}
 use tessera_design::{Design, materials, themes};
 use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
+use tessera_i18n::Message;
 use tessera_primitives::input::KeyAction;
 use tessera_primitives::input::KeyChar;
-use tessera_primitives::input::key_action;
+
 use tessera_shell::component::{
     Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, Localizer, Reserved, ellipsize,
 };
@@ -212,6 +213,9 @@ enum RowHit {
 /// it with [`CapabilityPrompt::start`].
 pub struct CapabilityPrompt {
     active: bool,
+    allow_focused: bool,
+    press: Option<(f32, f32)>,
+    presented: Option<(f32, f32)>,
     title: String,
     warning: Option<String>,
     families: Vec<CapabilityFamily>,
@@ -232,6 +236,9 @@ impl CapabilityPrompt {
     pub fn new() -> CapabilityPrompt {
         CapabilityPrompt {
             active: false,
+            allow_focused: false,
+            press: None,
+            presented: None,
             title: String::new(),
             warning: None,
             families: Vec::new(),
@@ -309,6 +316,9 @@ impl CapabilityPrompt {
     }
 
     fn start_capability_pick(&mut self, params: CapabilityPickParams) {
+        self.allow_focused = false;
+        self.presented = None;
+        self.press = None;
         self.title = params.title;
         self.warning = params.warning;
         self.families = params.families;
@@ -357,6 +367,7 @@ impl CapabilityPrompt {
     }
 
     fn apply_row_hit(&mut self, hit: RowHit) {
+        self.allow_focused = false;
         match hit {
             RowHit::FamilyToggle(index) => {
                 if let Some(family) = self.families.get_mut(index) {
@@ -426,7 +437,7 @@ impl Chrome for CapabilityPrompt {
         input: &Input,
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
-        _i18n: &Localizer,
+        i18n: &Localizer,
         out: &mut ChromeEvents,
     ) {
         if !self.active {
@@ -438,6 +449,14 @@ impl Chrome for CapabilityPrompt {
         let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
+        if !crate::consent::fits(layout.panel, display, self.modal_reserved) {
+            self.answer(None, out);
+            return;
+        }
+        let ready = self.presented.replace(display) == Some(display);
+        if !ready {
+            self.allow_focused = false;
+        }
 
         let original_theme = frame.theme();
         frame.set_theme(themes::application(&design));
@@ -699,8 +718,8 @@ impl Chrome for CapabilityPrompt {
             frame,
             "tessera-capability-prompt-deny",
             layout.deny,
-            "Deny",
-            ActionButtonStyle::Default,
+            i18n.text(Message::ConsentDeny),
+            ActionButtonStyle::Default.with_focus(!self.allow_focused),
             tessera_design::PointerState::at(deny_hovered, down),
             &design,
         );
@@ -708,16 +727,18 @@ impl Chrome for CapabilityPrompt {
             frame,
             "tessera-capability-prompt-allow",
             layout.allow,
-            "Allow",
-            ActionButtonStyle::Accented,
+            i18n.text(Message::ConsentAllow),
+            ActionButtonStyle::Accented.with_focus(self.allow_focused),
             tessera_design::PointerState::at(allow_hovered, down),
             &design,
         );
 
         frame.set_theme(original_theme);
 
-        if pressed {
-            self.press_at(cursor.0, cursor.1, display, out);
+        if let Some((x, y)) = self.press.take()
+            && ready
+        {
+            self.press_at(x, y, display, out);
         }
 
         // Shell input carries optics-ui-convention scroll deltas: scrolling down
@@ -739,6 +760,12 @@ impl Chrome for CapabilityPrompt {
 
     fn captures_keyboard(&self) -> bool {
         self.active
+    }
+
+    fn primary_button(&mut self, at: (f32, f32), pressed: bool) {
+        if pressed {
+            self.press = Some(at);
+        }
     }
 
     fn captures_pointer(
@@ -772,7 +799,11 @@ impl Chrome for CapabilityPrompt {
 
     fn update(&mut self, update: ChromeUpdate<'_>) {
         match update {
-            ChromeUpdate::ModalReserved(reserved) => self.modal_reserved = reserved,
+            ChromeUpdate::ModalReserved(reserved) if reserved != self.modal_reserved => {
+                self.modal_reserved = reserved;
+                self.presented = None;
+                self.allow_focused = false;
+            }
             ChromeUpdate::Appearance(design) => self.design = *design,
             _ => {}
         }
@@ -782,9 +813,13 @@ impl Chrome for CapabilityPrompt {
         if !self.active {
             return;
         }
-        match key_action(key.keysym, key.ch) {
-            KeyAction::Enter => self.allow(out),
-            KeyAction::Escape => self.answer(None, out),
+        match crate::consent::action(key, self.presented.is_some()) {
+            KeyAction::Tab => {
+                self.allow_focused = !self.allow_focused;
+                out.scene_changed = true;
+            }
+            KeyAction::Enter if self.allow_focused => self.allow(out),
+            KeyAction::Enter | KeyAction::Escape => self.answer(None, out),
             _ => {}
         }
     }
@@ -992,6 +1027,33 @@ mod tests {
             })
         );
         assert!(!prompt.is_active());
+    }
+
+    #[test]
+    fn approval_requires_deliberate_focus_and_resets_on_change() {
+        use tessera_primitives::input::{Mods, XKB_KEY_Return, XKB_KEY_Tab};
+        let mut prompt = CapabilityPrompt::new();
+        let mut out = ChromeEvents::default();
+        let key = |keysym| KeyChar {
+            keysym,
+            ch: None,
+            mods: Mods::NONE,
+        };
+        for allow in [false, true] {
+            prompt.start(params());
+            prompt.presented = Some((1280., 800.));
+            if allow {
+                prompt.key_char(&key(XKB_KEY_Tab), &mut out);
+            }
+            prompt.key_char(&key(XKB_KEY_Return), &mut out);
+            assert_eq!(prompt.take_answered().unwrap().approved.is_some(), allow);
+        }
+        prompt.start(params());
+        prompt.presented = Some((1280., 800.));
+        prompt.key_char(&key(XKB_KEY_Tab), &mut out);
+        prompt.apply_row_hit(RowHit::FamilyToggle(0));
+        prompt.key_char(&key(XKB_KEY_Return), &mut out);
+        assert!(prompt.take_answered().unwrap().approved.is_none());
     }
 
     #[test]

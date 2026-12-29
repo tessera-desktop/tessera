@@ -13,8 +13,8 @@ log diagnostic and never crashes the compositor.
 
 The Settings application (`tessera-settings`) does not write TOML directly.
 It submits revisioned, typed settings transactions to the compositor, which validates authority, serializes
-all configuration writes, and applies live state. Dock pin changes use the
-same serialized path.
+all configuration writes, and applies live state. The shell stores Dock pin
+changes in its own state file.
 
 `tessera-config::ConfigStore` translates the accepted dock, hot zone, input, output,
 desktop-preference, and idle-policy edits into TOML. Each edit preserves
@@ -68,6 +68,7 @@ not written back to TOML.
 | `XCURSOR_SIZE` | `[ui] cursor_size`, then `24` | Highest-precedence cursor size override. Values outside 8–128 are ignored. |
 | `TESSERA_WALLPAPER` | `[wallpaper]`, then bundled image | Process-start source override. Accepts a still/animated image or short video and disables the configured source mode for that process. |
 | `TESSERA_BACKEND` | `auto` | Presentation backend target: `auto`, `drm`, `nested`, or `headless`. When `auto`, automatically selects `nested` if `$WAYLAND_DISPLAY` is present, or `drm` on bare-metal virtual terminals. `headless` runs an offscreen virtual output (`VIRTUAL-headless`) with full Vulkan rendering and IPC capture for automated testing and CI. |
+| `TESSERA_AUTH_AGENT` | built-in on physical sessions | Set to `external` at launch to let another [Polkit agent](session-services.md#system-authentication) own authentication. |
 | `TESSERA_HEADLESS_OUTPUT` | `1280x720@60@1.0` | Virtual output geometry, refresh rate, and scale (`WxH[@Hz[@scale]]`) when `TESSERA_BACKEND=headless`. |
 | `TESSERA_IPC_SOCKET` | `$XDG_RUNTIME_DIR/tessera.sock` | Session IPC socket path. The compositor binds it, and `tessera-shell`, `tessera-idle`, the `tessera` CLI, `tessera-settings`, `tessera-mcp`, and `tessera-nora` connect to it when no `--socket` flag is given. It must be an absolute path: the compositor refuses to start on an empty or relative value, and clients refuse to connect. It selects only the endpoint: scope executable checks and lock-screen refusal still apply. The compositor passes it on to the applications it launches. See [IPC](ipc.md). |
 | `TESSERA_PREVIEW` | unset | Opens `dial` (aliases `control-center`, `control_center`), `echo`, `skylight`, `vista`, `pivot` or `reel` (alias `switcher`). Its presence enables mock host, network and Bluetooth services even for unknown values. The nested launcher defaults to Dial and removes the variable when passed an empty value. Unset it for normal direct execution. |
@@ -684,7 +685,7 @@ text_scale = 1.0
 
 ### Color themes
 
-Set `theme = "forest"` or `theme = "ocean"` in the existing `[appearance]`
+Set `theme = "iris"` or `theme = "clay"` in the existing `[appearance]`
 table. Both ship with Tessera. Remove `theme` and `accent_color` to return to
 the standard palette. Settings → Appearance lists built-in themes, valid
 files in the user themes directory and the active custom theme. Select a
@@ -693,10 +694,17 @@ and light colors. Saving a palette creates a new file without overwriting
 another theme. Applying it switches the desktop and clears the previous
 explicit accent override.
 
+When an older configuration selects `forest` or `ocean`, the desktop falls
+back to the standard palette and keeps any explicit accent. Loading does
+not edit the configuration file. A custom file with that name takes
+precedence over this fallback and follows normal validation and reload rules.
+
 For a custom theme, save a file such as `themes/pine.toml` beside
 `config.toml` and set `theme = "pine"`. Use 1–64 ASCII letters, digits,
-hyphens or underscores. Bundled names (`default`, `forest`, `ocean`) are
-reserved and take precedence over files. The theme has its own required
+hyphens or underscores. Bundled names (`default`, `iris`, `clay`) are
+reserved and take precedence over files. If a custom file already uses one
+of these names, rename the file and update the reference to keep using it.
+No file is overwritten. The theme has its own required
 `schema_version = 1`, independent of the main configuration version.
 Both variants need all four keys shown below. Each may also set `success`,
 `warning` and `danger`. Omitted status colors inherit the default variant.
@@ -856,16 +864,16 @@ settings, and `transform` values are preserved.
 
 ## Dock
 
-The `[dock]` table controls persistent application pins and the minimize
-flight effect. Changes apply on live reload. Each value matches a
-desktop-file id, desktop-file stem, `StartupWMClass`, or icon name,
-case-insensitively.
+The `[dock]` table seeds the first run's pinned applications and standalone
+edge. The shell saves later changes to `$XDG_STATE_HOME/tessera/dock_state.json`.
+A pin matches a desktop-file id, desktop-file stem, `StartupWMClass`, or
+icon name, case-insensitively. The minimize effect applies on live reload.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `pinned` | array of strings | `[]` | Persistent applications shown in the listed order. An empty array leaves only the `Applications` tile plus transient running applications. |
-| `autopopulate` | boolean | `false` | Whether an empty `pinned` list auto-selects up to 12 applications with decoded icons. Manual pin or unpin actions write this as `false`. |
-| `position` | string | `"bottom"` | Screen edge the dock anchors to: `"bottom"`, `"top"`, `"left"`, or `"right"`. The dock is horizontal on `top` and `bottom` and vertical on `left` and `right`. |
+| `autopopulate` | boolean | `false` | Whether an empty `pinned` list auto-selects up to 12 applications with decoded icons. Manual pin or unpin actions disable this in shell state. |
+| `position` | string | `"bottom"` | Initial standalone edge, one of `"bottom"`, `"top"`, `"left"`, or `"right"`. The dock is horizontal on `top` and `bottom` and vertical on `left` and `right`. |
 | `minimize_animation` | string | `"genie"` | The effect played when a window minimizes into its dock tile (and, reversed, when it restores): `"genie"` funnels the window's lower edge into the icon first, `"scale"` shrinks the window uniformly into the icon, and `"suck"` collapses it into the icon's centre with accelerating ease-in. Also selectable on the Settings Dock page. |
 
 ```toml
@@ -885,8 +893,7 @@ covers its strip (leaving nothing on screen until summoned by its edge
 Pinned applications stay on the left of the dock; running applications that
 are not pinned appear on the right of a divider and disappear again when their
 last window closes. Right-click a dock tile and select `Keep in Dock` or
-`Remove from Dock` to change this list from the desktop; the compositor writes
-the result back to this file and sets `autopopulate = false`.
+`Remove from Dock` to change this list in shell state.
 
 Set `autopopulate = true` to opt into automatic selection when `pinned` is
 empty. The first manual pin or unpin materializes the visible selection,
@@ -948,7 +955,7 @@ Each `[[hot_zones.binding]]` entry specifies **either** `edge` (with optional
 | `show-desktop` | any | `click` | Shows the desktop. |
 | `pivot` | any | `click` | Toggles Pivot. |
 
-Without explicit bindings, the defaults follow `[dock] position`. The Dock
+Without explicit bindings, the defaults follow the saved Dock edge. The Dock
 takes its own edge at `0.5`, and Skylight takes `top` at `0.5` (or `bottom`
 when the dock is on top). Vista takes `top-left` and Show Desktop takes
 `bottom-right`. The top edge at `at = 0.85` hosts the shared mapping:
@@ -963,10 +970,16 @@ Notifications. To separate the sheets, give each a primary binding on the desire
 
 Validation rejects entries that set both or neither of `edge`/`corner`,
 out-of-range `at` values, duplicate corners, multiple Dock bindings, and
-unsupported targets. A Dock binding on another edge moves the Dock there when
-summoned. Omitting the Dock leaves an autohidden Dock without a pointer
-trigger. Set `binding = []` under `[hot_zones]` to disable all perimeter
-triggers.
+unsupported targets.
+
+An explicit Dock binding owns the edge. Editing it in Settings moves the
+Dock immediately. Dragging the Dock to another edge moves that binding,
+including any paired action. The Dock stays centered while `at` offsets the
+trigger along the edge. A conflicting drop leaves the previous edge intact.
+Removing the binding restores the standalone position. An explicit list
+without Dock leaves an autohidden Dock without a pointer trigger. Set
+`binding = []` under `[hot_zones]` to disable all perimeter triggers.
+See [ADR-0362](../adr/0362-dock-edge-and-hot-zone.md).
 
 This example keeps the bottom Dock and places both sheets at the top right.
 

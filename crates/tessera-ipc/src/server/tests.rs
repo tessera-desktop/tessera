@@ -390,6 +390,97 @@ fn authenticated_subject_cannot_cross_agent_interaction_domain_ownership() {
     ));
 }
 
+#[test]
+fn workspace_handoff_checks_every_source_target_and_reviewed_member() {
+    use tessera_authority::interaction_domain::{
+        HUMAN_INTERACTION_DOMAIN, InteractionDomainModel, InteractionDomainMutation,
+        SeatCapabilities,
+    };
+    use tessera_primitives::{WindowId, WorkspaceId};
+    let mut model = InteractionDomainModel::new();
+    let own = model.create_agent_interaction_domain_for_subject(
+        "own",
+        SeatCapabilities::POINTER_KEYBOARD,
+        Some("prin_a".into()),
+    );
+    let other = model.create_agent_interaction_domain_for_subject(
+        "other",
+        SeatCapabilities::POINTER_KEYBOARD,
+        Some("prin_b".into()),
+    );
+    for (domain, members) in [
+        (HUMAN_INTERACTION_DOMAIN, vec![WindowId(1), WindowId(2)]),
+        (other.interaction_domain, vec![WindowId(3)]),
+    ] {
+        let client = model.register_client(None);
+        model
+            .create_interaction_group(client, &members, domain)
+            .unwrap();
+    }
+    let snapshot = model.snapshot();
+    let group = |target, members: &[u64]| InteractionDomainMutation::TransferWindow {
+        window: WindowId(members[0]),
+        target,
+        retain_source_as_observer: true,
+        expected_members: Some(members.iter().copied().map(WindowId).collect()),
+    };
+    let action = |mutations| InteractionDomainAction::TransferWorkspace {
+        workspace: WorkspaceId(0),
+        expected_revision: snapshot.revision,
+        mutations,
+    };
+    let permits = |mutations| {
+        authorize_subject_interaction_domain_action("prin_a", &action(mutations), &snapshot).is_ok()
+    };
+    let first = group(own.interaction_domain, &[1, 2]);
+    assert!(permits(vec![first.clone()]));
+    assert!(!permits(vec![group(own.interaction_domain, &[1])]));
+    assert!(!permits(vec![group(other.interaction_domain, &[1, 2])]));
+    assert!(!permits(vec![
+        first.clone(),
+        group(own.interaction_domain, &[3])
+    ]));
+
+    let entry = JournalEntry {
+        seq: 1,
+        ts_mono_ms: 1,
+        ts_wall_ms: 1,
+        topic: tessera_protocol::EventTopic::Authority,
+        correlation_id: None,
+        origin: tessera_protocol::journal::Origin::Internal,
+        mutation: JournalMutation::InteractionDomain {
+            action: action(vec![first]),
+            before_revision: 1,
+            after_revision: 2,
+        },
+        effect: tessera_protocol::journal::Effect::Applied,
+    };
+    assert!(!journal_decodable(
+        &entry,
+        tessera_protocol::WORKSPACE_HANDOFF_VERSION - 1
+    ));
+    assert!(journal_decodable(
+        &entry,
+        tessera_protocol::WORKSPACE_HANDOFF_VERSION
+    ));
+    assert_eq!(
+        Event::Journal { entry }.min_version(),
+        tessera_protocol::WORKSPACE_HANDOFF_VERSION
+    );
+    let handler = StreamHandler::new();
+    let streams = Mutex::new(HashMap::new());
+    std::thread::scope(|scope| {
+        let (mut client, rx) = spawn_connection(scope, &handler, &streams, 1, PROTOCOL_VERSION);
+        let request = Request::InteractionDomain {
+            action: action(vec![group(own.interaction_domain, &[1, 2])]),
+        };
+        write_msg(&mut client, &request).unwrap();
+        assert!(
+            matches!(recv_response(&rx), Response::Error { message } if message.contains("paired agent"))
+        );
+    });
+}
+
 /// Minimal handler for the stream dispatch paths: always permits the
 /// "stream" scope, records the dmabuf opt-in gate and slot releases, and
 /// answers a dmabuf start with a real three-slot descriptor table.

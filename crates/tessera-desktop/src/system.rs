@@ -7,14 +7,16 @@
 use crate::settings::DisplayStatus;
 use tessera_primitives::input::InputStatus;
 
-/// Link and radio state of the Bluetooth adapter (ADR-0175).
+/// Link and radio state of the Bluetooth adapter (ADR-0175, ADR-0364).
+///
+/// Active discovery is orthogonal and reported via
+/// [`SystemStatus::bluetooth_scanning`] so scanning never obscures a live link.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum BluetoothLinkState {
     #[default]
     Disabled,
     Unavailable,
     Idle,
-    Scanning,
     Connected,
 }
 
@@ -36,13 +38,16 @@ pub enum WifiSecurity {
     Enterprise,
 }
 
-/// Link and radio state of the wireless interface (ADR-0162).
+/// Link and radio state of the wireless interface (ADR-0162, ADR-0364).
+///
+/// Active discovery is orthogonal and reported via
+/// [`SystemStatus::wifi_scanning`] so scanning while connected never obscures
+/// the live link.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WifiLinkState {
     #[default]
     Disabled,
     Disconnected,
-    Scanning,
     Connecting,
     Connected,
 }
@@ -613,17 +618,26 @@ pub struct SystemStatus {
     pub power: PowerState,
     /// `None` means the Wi-Fi radio service is unavailable.
     pub wifi_enabled: Option<bool>,
-    /// Fine-grained wireless link state (ADR-0162).
+    /// Fine-grained wireless link state (ADR-0162, ADR-0364).
     #[serde(default)]
     pub wifi_state: WifiLinkState,
+    /// Whether an active wireless scan is currently in flight (ADR-0364).
+    /// Orthogonal to [`Self::wifi_state`] so a manual scan while connected
+    /// never dims or replaces live link state.
+    #[serde(default)]
+    pub wifi_scanning: bool,
     /// Discovered wireless networks, sorted by signal strength (ADR-0162).
     #[serde(default)]
     pub wifi_networks: Vec<WifiNetwork>,
     /// `None` means no Bluetooth radio service is available.
     pub bluetooth_enabled: Option<bool>,
-    /// Fine-grained Bluetooth link state (ADR-0175).
+    /// Fine-grained Bluetooth link state (ADR-0175, ADR-0364).
     #[serde(default)]
     pub bluetooth_state: BluetoothLinkState,
+    /// Whether an active Bluetooth discovery scan is currently in flight
+    /// (ADR-0364). Orthogonal to [`Self::bluetooth_state`].
+    #[serde(default)]
+    pub bluetooth_scanning: bool,
     /// Known and discovered Bluetooth peripherals (ADR-0175). Presentation
     /// shows paired peripherals first, then in-range ones by recency.
     #[serde(default)]
@@ -807,8 +821,10 @@ pub enum SystemAction {
     SetBluetooth {
         enabled: bool,
     },
-    /// Request an active Bluetooth discovery scan (ADR-0175).
+    /// Request an active Bluetooth discovery scan (ADR-0175, ADR-0364).
     ScanBluetooth,
+    /// Release Tessera's active Bluetooth discovery session early (ADR-0364).
+    StopBluetoothScan,
     /// Initiate or accept a connection to a peripheral by address (ADR-0175).
     ConnectBluetooth {
         address: String,
@@ -1144,9 +1160,11 @@ mod tests {
         assert_eq!(status.brightness, None);
         assert_eq!(status.wifi_enabled, None);
         assert_eq!(status.wifi_state, WifiLinkState::Disabled);
+        assert!(!status.wifi_scanning);
         assert!(status.wifi_networks.is_empty());
         assert_eq!(status.bluetooth_enabled, None);
         assert_eq!(status.bluetooth_state, BluetoothLinkState::Disabled);
+        assert!(!status.bluetooth_scanning);
         assert!(status.bluetooth_devices.is_empty());
         assert_eq!(status.kbd_brightness_levels, None);
     }
@@ -1173,6 +1191,7 @@ mod tests {
             );
         }
         assert!(SystemAction::ScanBluetooth.validate().is_ok());
+        assert!(SystemAction::StopBluetoothScan.validate().is_ok());
         assert!(
             SystemAction::ConnectBluetooth {
                 address: "AC:12:34:56:78:9A".to_string(),

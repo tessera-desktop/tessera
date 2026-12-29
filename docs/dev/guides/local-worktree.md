@@ -1,6 +1,6 @@
 # Local worktree
 
-Use one repository with a primary checkout on `main` and an adjacent linked checkout on `local`. Both consume the same tracked dependency declarations. The local worktree alone overrides the Optics source. Keep a separate Cargo target directory in each checkout.
+Use one repository with a primary checkout on `main` and a linked checkout on `local`. Both consume the same tracked dependency declarations. The local worktree alone overrides the Optics source. Keep a separate Cargo target directory in each checkout.
 
 | Component | main | local |
 | --- | --- | --- |
@@ -11,18 +11,41 @@ Use one repository with a primary checkout on `main` and an adjacent linked chec
 
 ## Workspace setup
 
-Use the prerequisites in [Setup](setup.md). Run from a clean primary checkout.
+Use the prerequisites in [Setup](setup.md).
+
+The examples use this layout under `tessera-desktop/`. Check
+`git worktree list` in either checkout for the actual paths on your machine.
+Only the local checkout needs access to Optics at `../optics`.
+
+```text
+tessera-desktop/
+├── main/
+│   └── tessera/
+└── workspace/
+    ├── tessera-local/
+    └── optics -> ../../optics
+```
+
+For an existing linked checkout, skip creation. If the branch exists
+without a checkout, run `git worktree add ../../workspace/tessera-local local`
+from `main/tessera/` instead of using `-b local`.
+
+If Optics lives beside `tessera-desktop/`, create the shared link once
+from `tessera-desktop/` with `ln -s ../../optics workspace/optics` when the
+path is free. You can also keep a checkout directly at `workspace/optics/`.
+
+For a fresh pair, start with a clean checkout in `main/tessera/` and run
 
 ```bash
 python3 -B scripts/dev.py setup
-git worktree add -b local ../tessera-local main
-cd ../tessera-local
+git worktree add -b local ../../workspace/tessera-local main
+cd ../../workspace/tessera-local
 python3 -B scripts/dev.py setup
 python3 -B scripts/dev.py doctor
 git worktree list
 ```
 
-Skip creation when the linked tree already exists. Setup enables the repository hook for the current worktree only. On local it creates a missing configuration, preserves existing files and lets Cargo refresh the working lock. On main the graph must already be locked. Setup stops if a custom core.hooksPath is active. Integrate the hooks manually before switching paths. Keep only one of the two Cargo config filenames.
+Setup enables the repository hook for the current worktree only. On local it creates a missing configuration, preserves existing files and lets Cargo refresh the working lock. On main the graph must already be locked. Setup stops if a custom core.hooksPath is active. Integrate the hooks manually before switching paths. Keep only one of the two Cargo config filenames.
 
 ## Daily development
 

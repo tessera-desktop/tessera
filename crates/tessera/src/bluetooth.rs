@@ -1,20 +1,22 @@
-//! Client and supervisor for the out-of-process Bluetooth service (ADR-0339).
+//! Client and supervisor for the out-of-process Bluetooth service (ADR-0339, ADR-0364).
 //!
 //! The compositor never opens BlueZ or links `tessera-dbus`. It supervises one
 //! sibling `tessera-bluetoothd` process, speaks its control protocol over a
 //! per-user Unix socket, and publishes the service's backend-neutral
 //! [`BluetoothSnapshot`] and [`BluetoothNotice`].
 //!
-//! Mirrors [`crate::network`] (`tessera-networkd`, ADR-0242) and completes
-//! ADR-0207's D-Bus isolation invariant.
+//! Both the reader thread (blocking `read(2)`) and the command/supervision loop
+//! (blocking `Condvar` mailbox) perform zero idle polling wakeups
+//! (`[INV-RADIO-ZERO-IDLE-WAKEUP]`). Mirrors [`crate::network`] (`tessera-networkd`,
+//! ADR-0242) and completes ADR-0207's D-Bus isolation invariant.
 
+use std::collections::VecDeque;
 use std::net::Shutdown;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use tessera_bluetooth::protocol::{self, Event, Request};
@@ -63,10 +65,118 @@ struct Publication {
     notice: Option<BluetoothNotice>,
 }
 
+struct MailboxState {
+    queue: VecDeque<Request>,
+    closed: bool,
+    disconnect_reason: Option<String>,
+}
+
+struct ClientMailbox {
+    state: Mutex<MailboxState>,
+    wake: Condvar,
+    capacity: usize,
+}
+
+enum NextInput {
+    Command(Request),
+    Disconnected(String),
+    Closed,
+}
+
+impl ClientMailbox {
+    fn new(capacity: usize) -> Self {
+        Self {
+            state: Mutex::new(MailboxState {
+                queue: VecDeque::new(),
+                closed: false,
+                disconnect_reason: None,
+            }),
+            wake: Condvar::new(),
+            capacity,
+        }
+    }
+
+    fn try_send(&self, request: Request) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.closed && state.queue.len() < self.capacity {
+            state.queue.push_back(request);
+            self.wake.notify_one();
+        }
+    }
+
+    fn clear_disconnect(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.disconnect_reason = None;
+    }
+
+    fn notify_disconnect(&self, reason: String) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.disconnect_reason.get_or_insert(reason);
+        self.wake.notify_one();
+    }
+
+    fn close(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closed = true;
+        self.wake.notify_all();
+    }
+
+    fn wait_next(&self) -> NextInput {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(reason) = state.disconnect_reason.take() {
+                return NextInput::Disconnected(reason);
+            }
+            if let Some(command) = state.queue.pop_front() {
+                return NextInput::Command(command);
+            }
+            if state.closed {
+                return NextInput::Closed;
+            }
+            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn drain_queued(&self) -> Vec<Request> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.queue.drain(..).collect()
+    }
+
+    /// Wait up to `delay` before retrying connection, waking immediately if
+    /// all handles drop. Returns `true` when closed.
+    fn sleep_or_closed(&self, delay: Duration) -> bool {
+        let deadline = Instant::now() + delay;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if state.closed {
+                return true;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (next, _) = self
+                .wake
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            state = next;
+        }
+    }
+}
+
+/// Closes the mailbox when the last [`BluetoothHandle`] clone drops.
+struct MailboxSender(Arc<ClientMailbox>);
+
+impl Drop for MailboxSender {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 /// Non-blocking handle to the Bluetooth service.
 #[derive(Clone)]
 pub struct BluetoothHandle {
-    commands: mpsc::SyncSender<Request>,
+    sender: Arc<MailboxSender>,
     publication: Arc<Mutex<Publication>>,
     revision: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -83,9 +193,10 @@ impl BluetoothHandle {
             notice: None,
         }));
         let revision = Arc::new(std::sync::atomic::AtomicU64::new(1));
-        let (commands, command_rx) = mpsc::sync_channel(BLUETOOTH_COMMAND_QUEUE_CAPACITY);
+        let mailbox = Arc::new(ClientMailbox::new(BLUETOOTH_COMMAND_QUEUE_CAPACITY));
         let thread_publication = publication.clone();
         let thread_revision = revision.clone();
+        let thread_mailbox = mailbox.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("tessera-bluetooth".into())
             .spawn(move || {
@@ -96,14 +207,14 @@ impl BluetoothHandle {
                     options,
                     thread_publication,
                     thread_revision,
-                    command_rx,
+                    thread_mailbox,
                 );
             })
         {
             log::error!("failed to spawn the bluetooth service client: {error}");
         }
         Self {
-            commands,
+            sender: Arc::new(MailboxSender(mailbox)),
             publication,
             revision,
         }
@@ -139,27 +250,31 @@ impl BluetoothHandle {
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        let _ = self.commands.try_send(Request::SetEnabled { enabled });
+        self.sender.0.try_send(Request::SetEnabled { enabled });
     }
 
     pub fn request_scan(&self) {
-        let _ = self.commands.try_send(Request::Scan);
+        self.sender.0.try_send(Request::Scan);
+    }
+
+    pub fn stop_scan(&self) {
+        self.sender.0.try_send(Request::StopScan);
     }
 
     pub fn pair(&self, address: String) {
-        let _ = self.commands.try_send(Request::Pair { address });
+        self.sender.0.try_send(Request::Pair { address });
     }
 
     pub fn connect(&self, address: String) {
-        let _ = self.commands.try_send(Request::Connect { address });
+        self.sender.0.try_send(Request::Connect { address });
     }
 
     pub fn disconnect(&self, address: String) {
-        let _ = self.commands.try_send(Request::Disconnect { address });
+        self.sender.0.try_send(Request::Disconnect { address });
     }
 
     pub fn forget(&self, address: String) {
-        let _ = self.commands.try_send(Request::Forget { address });
+        self.sender.0.try_send(Request::Forget { address });
     }
 }
 
@@ -168,7 +283,7 @@ fn run_client(
     options: BluetoothServiceOptions,
     publication: Arc<Mutex<Publication>>,
     revision: Arc<std::sync::atomic::AtomicU64>,
-    commands: Receiver<Request>,
+    mailbox: Arc<ClientMailbox>,
 ) {
     let mut child: Option<Child> = None;
     let mut next_spawn = Instant::now();
@@ -184,13 +299,15 @@ fn run_client(
         }
 
         if !socket_parent_is_private(&socket) {
-            discard_commands(&commands, &publication, &revision);
+            discard_commands(&mailbox, &publication, &revision);
             set_unavailable(
                 &publication,
                 &revision,
                 "the bluetooth service socket directory is not private",
             );
-            std::thread::sleep(RECONNECT_DELAY);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         }
 
@@ -216,13 +333,15 @@ fn run_client(
                 match connected {
                     Some(stream) => stream,
                     None => {
-                        discard_commands(&commands, &publication, &revision);
+                        discard_commands(&mailbox, &publication, &revision);
                         set_unavailable(
                             &publication,
                             &revision,
                             "the bluetooth service is not reachable",
                         );
-                        std::thread::sleep(RECONNECT_DELAY);
+                        if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                            break;
+                        }
                         continue;
                     }
                 }
@@ -230,76 +349,87 @@ fn run_client(
         };
 
         let Ok(mut writer) = stream.try_clone() else {
-            discard_commands(&commands, &publication, &revision);
-            std::thread::sleep(RECONNECT_DELAY);
+            discard_commands(&mailbox, &publication, &revision);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         };
         let Ok(shutdown_handle) = stream.try_clone() else {
-            discard_commands(&commands, &publication, &revision);
-            std::thread::sleep(RECONNECT_DELAY);
+            discard_commands(&mailbox, &publication, &revision);
+            if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                break;
+            }
             continue;
         };
-        let (events_tx, events_rx) = mpsc::channel();
+        mailbox.clear_disconnect();
         let mut reader = stream;
+        let reader_pub = publication.clone();
+        let reader_rev = revision.clone();
+        let reader_mailbox = mailbox.clone();
         let reader_thread = match std::thread::Builder::new()
             .name("tessera-bluetooth-reader".into())
             .spawn(move || {
                 crate::runtime::sched::mark_background();
                 while let Ok(Some(event)) = protocol::read_frame::<_, Event>(&mut reader) {
-                    if events_tx.send(event).is_err() {
-                        break;
+                    if let Event::HelloAck { version, .. } = &event
+                        && *version != protocol::PROTOCOL_VERSION
+                    {
+                        reader_mailbox.notify_disconnect(format!(
+                            "the bluetooth service speaks protocol version {version}; \
+                             this client speaks {}",
+                            protocol::PROTOCOL_VERSION
+                        ));
+                        return;
                     }
+                    apply_event(&reader_pub, &reader_rev, event);
                 }
+                reader_mailbox
+                    .notify_disconnect("the bluetooth service is not reachable".to_string());
             }) {
             Ok(handle) => handle,
             Err(error) => {
                 log::warn!("bluetooth service: could not start the event reader: {error}");
-                discard_commands(&commands, &publication, &revision);
+                discard_commands(&mailbox, &publication, &revision);
                 let _ = shutdown_handle.shutdown(Shutdown::Both);
-                std::thread::sleep(RECONNECT_DELAY);
+                if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+                    break;
+                }
                 continue;
             }
         };
 
-        let _ = protocol::write_frame(
+        let handshake_ok = protocol::write_frame(
             &mut writer,
             &Request::Hello {
                 version: protocol::PROTOCOL_VERSION,
             },
-        );
-        let _ = protocol::write_frame(&mut writer, &Request::Subscribe);
+        )
+        .is_ok()
+            && protocol::write_frame(&mut writer, &Request::Subscribe).is_ok();
 
         let mut connection_error = "the bluetooth service is not reachable".to_string();
-        loop {
-            match events_rx.try_recv() {
-                Ok(Event::HelloAck { version, .. }) if version != protocol::PROTOCOL_VERSION => {
-                    connection_error = format!(
-                        "the bluetooth service speaks protocol version {version}; \
-                         this client speaks {}",
-                        protocol::PROTOCOL_VERSION
-                    );
-                    break;
-                }
-                Ok(event) => apply_event(&publication, &revision, event),
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => break,
-            }
-
-            match commands.recv_timeout(Duration::from_millis(100)) {
-                Ok(request) => {
-                    if protocol::write_frame(&mut writer, &request).is_err() {
+        if handshake_ok {
+            loop {
+                match mailbox.wait_next() {
+                    NextInput::Command(request) => {
+                        if protocol::write_frame(&mut writer, &request).is_err() {
+                            break;
+                        }
+                    }
+                    NextInput::Disconnected(reason) => {
+                        connection_error = reason;
                         break;
                     }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    let _ = protocol::write_frame(&mut writer, &Request::Shutdown);
-                    let _ = shutdown_handle.shutdown(Shutdown::Both);
-                    let _ = reader_thread.join();
-                    if let Some(child) = child.take() {
-                        stop_child_gracefully(child);
+                    NextInput::Closed => {
+                        let _ = protocol::write_frame(&mut writer, &Request::Shutdown);
+                        let _ = shutdown_handle.shutdown(Shutdown::Both);
+                        let _ = reader_thread.join();
+                        if let Some(child) = child.take() {
+                            stop_child_gracefully(child);
+                        }
+                        return;
                     }
-                    return;
                 }
             }
         }
@@ -309,9 +439,15 @@ fn run_client(
         // Drop commands queued while disconnected so stale pair/connect/power
         // actions are never replayed after a service restart, and surface a
         // failure notice for any dropped user action.
-        discard_commands(&commands, &publication, &revision);
+        discard_commands(&mailbox, &publication, &revision);
         set_unavailable(&publication, &revision, &connection_error);
-        std::thread::sleep(RECONNECT_DELAY);
+        if mailbox.sleep_or_closed(RECONNECT_DELAY) {
+            break;
+        }
+    }
+
+    if let Some(child) = child.take() {
+        stop_child_gracefully(child);
     }
 }
 
@@ -353,12 +489,12 @@ fn stop_child_gracefully(mut child: Child) {
 }
 
 fn discard_commands(
-    commands: &Receiver<Request>,
+    mailbox: &ClientMailbox,
     publication: &Arc<Mutex<Publication>>,
     revision: &std::sync::atomic::AtomicU64,
 ) {
     let mut dropped_user_action = false;
-    while let Ok(req) = commands.try_recv() {
+    for req in mailbox.drain_queued() {
         if !matches!(
             req,
             Request::Hello { .. } | Request::Subscribe | Request::Shutdown
@@ -471,6 +607,7 @@ mod tests {
                     backend: BackendKind::Bluez,
                     enabled: Some(true),
                     state: BluetoothLinkState::Connected,
+                    scanning: false,
                     devices: vec![BluetoothDevice {
                         address: "AA:BB:CC:DD:EE:01".to_owned(),
                         name: "Headphones".to_owned(),
@@ -528,15 +665,13 @@ mod tests {
 
     #[test]
     fn commands_queued_while_disconnected_are_discarded_and_emit_failed_notice() {
-        let (sender, receiver) = mpsc::channel();
+        let mailbox = ClientMailbox::new(8);
         let publication = Arc::new(Mutex::new(Publication::default()));
         let revision = std::sync::atomic::AtomicU64::new(1);
-        sender.send(Request::Scan).expect("scan");
-        sender
-            .send(Request::SetEnabled { enabled: false })
-            .expect("power");
-        discard_commands(&receiver, &publication, &revision);
-        assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+        mailbox.try_send(Request::Scan);
+        mailbox.try_send(Request::SetEnabled { enabled: false });
+        discard_commands(&mailbox, &publication, &revision);
+        assert!(mailbox.drain_queued().is_empty());
         assert_eq!(revision.load(std::sync::atomic::Ordering::Acquire), 2);
         assert_eq!(
             publication.lock().expect("publication").notice,
@@ -580,6 +715,7 @@ mod tests {
                         backend: BackendKind::Mock,
                         enabled: Some(true),
                         state: BluetoothLinkState::Idle,
+                        scanning: false,
                         devices: Vec::new(),
                         last_error: None,
                     },
@@ -603,16 +739,17 @@ mod tests {
 
         let publication = Arc::new(Mutex::new(Publication::default()));
         let revision = Arc::new(std::sync::atomic::AtomicU64::new(1));
-        let (tx, rx) = mpsc::sync_channel(8);
+        let mailbox = Arc::new(ClientMailbox::new(8));
         let client_pub = publication.clone();
         let client_rev = revision.clone();
+        let client_mailbox = mailbox.clone();
         let client = std::thread::spawn(move || {
             run_client(
                 socket,
                 BluetoothServiceOptions::default(),
                 client_pub,
                 client_rev,
-                rx,
+                client_mailbox,
             );
         });
 
@@ -622,8 +759,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
 
-        tx.send(Request::SetEnabled { enabled: false })
-            .expect("send");
+        mailbox.try_send(Request::SetEnabled { enabled: false });
         let deadline = Instant::now() + Duration::from_secs(3);
         while publication.lock().expect("pub").notice
             != Some(BluetoothNotice::Power { enabled: false })
@@ -632,7 +768,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
 
-        drop(tx);
+        mailbox.close();
         client.join().expect("client join");
         server.join().expect("server join");
         assert!(revision.load(std::sync::atomic::Ordering::Acquire) >= 3);

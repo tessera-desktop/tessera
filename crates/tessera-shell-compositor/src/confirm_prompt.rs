@@ -1,8 +1,7 @@
 //! The user-consent confirmation dialog: a modal, centered panel asking
 //! one question. The yes/no style offers Cancel and an affirmative button
 //! (portal consent flows: Account, Access, DynamicLauncher); the grant
-//! style offers the four runtime-grant persistences (ADR-0088): Deny,
-//! Allow once, This session, Always.
+//! style selects a duration before a separate explicit approval (ADR-0088).
 //!
 //! The flow mirrors the other pickers: [`ConfirmPrompt::start`] opens
 //! the panel, and the user's answer is drained through
@@ -15,9 +14,10 @@ use crate::types::{ConfirmAnswer, ConfirmPickParams, ConfirmPickStyle};
 use tessera_design::{Design, materials, themes};
 use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
+use tessera_i18n::Message;
 use tessera_primitives::input::KeyAction;
 use tessera_primitives::input::KeyChar;
-use tessera_primitives::input::key_action;
+
 use tessera_shell::component::{
     Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, Localizer, Reserved, ellipsize,
 };
@@ -28,7 +28,6 @@ use tessera_shell::widgets::dialog::DEFAULT_MODAL_PAD;
 use tessera_shell::widgets::dialog::DEFAULT_MODAL_WIDTH;
 use tessera_shell::widgets::dialog::DEFAULT_TITLE_HEIGHT;
 use tessera_shell::widgets::dialog::render_action_button;
-use tessera_shell::widgets::dialog::render_grant_action_buttons;
 use tessera_shell::widgets::dialog::{place_modal_panel, place_modal_veil};
 use tessera_shell::widgets::geom::contains;
 use tessera_shell::widgets::geom::stretch;
@@ -42,8 +41,7 @@ const REMEMBER_GAP: f32 = 12.0;
 const REMEMBER_H: f32 = 24.0;
 const BUTTON_H: f32 = DEFAULT_BUTTON_HEIGHT;
 const BUTTON_W: f32 = DEFAULT_BUTTON_WIDTH;
-const GRANT_ANSWERS: [ConfirmAnswer; 4] = [
-    ConfirmAnswer::Cancelled,
+const GRANT_ANSWERS: [ConfirmAnswer; 3] = [
     ConfirmAnswer::AllowOnce,
     ConfirmAnswer::AllowSession,
     ConfirmAnswer::AllowAlways,
@@ -58,7 +56,7 @@ struct PromptLayout {
     remember: Option<Rect>,
     cancel: Rect,
     accept: Rect,
-    grant: [Rect; 4],
+    grant: [Rect; 3],
 }
 
 impl PromptLayout {
@@ -67,6 +65,7 @@ impl PromptLayout {
         reserved: Reserved,
         body_lines: usize,
         has_remember: bool,
+        has_grant: bool,
     ) -> PromptLayout {
         let left = reserved.left.max(0) as f32;
         let top = reserved.top.max(0) as f32;
@@ -80,8 +79,16 @@ impl PromptLayout {
         } else {
             0.0
         };
-        let panel_h =
-            PANEL_PAD + TITLE_H + 4.0 + body_h + remember_extra + 14.0 + BUTTON_H + PANEL_PAD;
+        let grant_extra = if has_grant { BUTTON_H * 3.0 + 8.0 } else { 0.0 };
+        let panel_h = grant_extra
+            + PANEL_PAD
+            + TITLE_H
+            + 4.0
+            + body_h
+            + remember_extra
+            + 14.0
+            + BUTTON_H
+            + PANEL_PAD;
         let panel = Rect {
             x: left + ((usable_w - panel_w) * 0.5).max(0.0),
             y: top + ((usable_h - panel_h) * 0.5).max(0.0),
@@ -110,23 +117,23 @@ impl PromptLayout {
             h: REMEMBER_H,
         });
         let buttons_y = panel.y + panel.h - PANEL_PAD - BUTTON_H;
+        let button_w = BUTTON_W.min((inner_w - 8.0) * 0.5);
         let accept = Rect {
-            x: panel.x + panel.w - PANEL_PAD - BUTTON_W,
+            x: panel.x + panel.w - PANEL_PAD - button_w,
             y: buttons_y,
-            w: BUTTON_W,
+            w: button_w,
             h: BUTTON_H,
         };
         let cancel = Rect {
-            x: accept.x - BUTTON_W - 8.0,
+            x: accept.x - button_w - 8.0,
             y: buttons_y,
-            w: BUTTON_W,
+            w: button_w,
             h: BUTTON_H,
         };
-        let grant_w = ((inner_w - 3.0 * 8.0) / 4.0).floor();
         let grant = std::array::from_fn(|index| Rect {
-            x: inner_x + index as f32 * (grant_w + 8.0),
-            y: buttons_y,
-            w: grant_w,
+            x: inner_x,
+            y: buttons_y - grant_extra + index as f32 * BUTTON_H,
+            w: inner_w,
             h: BUTTON_H,
         });
         PromptLayout {
@@ -144,14 +151,17 @@ impl PromptLayout {
 /// The confirmation chrome component. Inert until the runtime opens it
 /// with [`ConfirmPrompt::start`].
 pub struct ConfirmPrompt {
+    edges: crate::consent::PrimaryEdges,
     desktop_armed: bool,
-    desktop_display: Option<(f32, f32)>,
+    presented: Option<(f32, f32)>,
     active: bool,
     title: String,
     body: String,
     accept_label: String,
     remember_label: Option<String>,
     remember_checked: bool,
+    accept_focused: bool,
+    duration: usize,
     style: ConfirmPickStyle,
     modal_reserved: Reserved,
     /// The design snapshot the prompt paints from, from
@@ -165,14 +175,17 @@ pub struct ConfirmPrompt {
 impl ConfirmPrompt {
     pub fn new() -> ConfirmPrompt {
         ConfirmPrompt {
+            edges: Default::default(),
             desktop_armed: false,
-            desktop_display: None,
+            presented: None,
             active: false,
             title: String::new(),
             body: String::new(),
             accept_label: "OK".to_string(),
             remember_label: None,
             remember_checked: false,
+            accept_focused: false,
+            duration: 0,
             style: ConfirmPickStyle::YesNo,
             modal_reserved: Reserved::default(),
             design: Design::dark(),
@@ -223,8 +236,11 @@ impl ConfirmPrompt {
             .then_some(params.remember_label)
             .flatten();
         self.remember_checked = false;
+        self.accept_focused = false;
+        self.duration = 0;
         self.style = params.style;
-        self.desktop_display = None;
+        self.edges = Default::default();
+        self.presented = None;
         self.desktop_armed = false;
         self.active = true;
     }
@@ -241,30 +257,23 @@ impl ConfirmPrompt {
             self.modal_reserved,
             self.body_lines().len(),
             self.remember_label.is_some(),
+            self.style == ConfirmPickStyle::Grant,
         )
     }
 
-    fn pointer_frame(
-        &mut self,
-        display: (f32, f32),
-        cursor: (f32, f32),
-        pressed: bool,
-        released: bool,
-        out: &mut ChromeEvents,
-    ) {
-        // Edges collected before the first layout (or a relayout) belong
-        // to the previous UI, even if they land exactly on Allow.
-        if self.style == ConfirmPickStyle::Desktop
-            && self.desktop_display.replace(display) != Some(display)
-        {
+    fn pointer_frame(&mut self, display: (f32, f32), out: &mut ChromeEvents) {
+        let edges = std::mem::take(&mut self.edges);
+        // Discard edges on the first frame and after a relayout.
+        if self.presented.replace(display) != Some(display) {
+            self.accept_focused = false;
             self.desktop_armed = false;
             return;
         }
-        if pressed {
-            self.press_at(cursor.0, cursor.1, display, out);
+        if let Some((x, y)) = edges.press {
+            self.press_at(x, y, display, out);
         }
-        if released {
-            self.release_at(cursor.0, cursor.1, display, out);
+        if let Some((x, y)) = edges.release {
+            self.release_at(x, y, display, out);
         }
     }
 
@@ -286,26 +295,33 @@ impl ConfirmPrompt {
         if !contains(layout.panel, x, y) {
             return;
         }
+        if contains(layout.cancel, x, y) {
+            self.answer(ConfirmAnswer::Cancelled, out);
+        } else if contains(layout.accept, x, y) {
+            if self.style == ConfirmPickStyle::Desktop {
+                self.desktop_armed = true;
+            } else {
+                self.accept(out);
+            }
+        } else if self.style == ConfirmPickStyle::Grant
+            && let Some(index) = layout.grant.iter().position(|rect| contains(*rect, x, y))
+        {
+            self.select_duration(index, out);
+        }
+    }
+
+    fn select_duration(&mut self, index: usize, out: &mut ChromeEvents) {
+        self.duration = index;
+        self.accept_focused = false;
+        out.scene_changed = true;
+    }
+
+    // Desktop consent has a separate pointer-only release path.
+    fn accept(&mut self, out: &mut ChromeEvents) {
         match self.style {
-            ConfirmPickStyle::YesNo | ConfirmPickStyle::Desktop => {
-                if contains(layout.cancel, x, y) {
-                    self.answer(ConfirmAnswer::Cancelled, out);
-                } else if contains(layout.accept, x, y) {
-                    if self.style == ConfirmPickStyle::Desktop {
-                        self.desktop_armed = true;
-                    } else {
-                        self.answer(self.yes_no_accept_answer(), out);
-                    }
-                }
-            }
-            ConfirmPickStyle::Grant => {
-                for (rect, answer) in layout.grant.iter().zip(GRANT_ANSWERS) {
-                    if contains(*rect, x, y) {
-                        self.answer(answer, out);
-                        return;
-                    }
-                }
-            }
+            ConfirmPickStyle::Desktop => {}
+            ConfirmPickStyle::YesNo => self.answer(self.yes_no_accept_answer(), out),
+            ConfirmPickStyle::Grant => self.answer(GRANT_ANSWERS[self.duration], out),
         }
     }
 }
@@ -327,7 +343,7 @@ impl Chrome for ConfirmPrompt {
         input: &Input,
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
-        _i18n: &Localizer,
+        i18n: &Localizer,
         out: &mut ChromeEvents,
     ) {
         if !self.active {
@@ -339,6 +355,14 @@ impl Chrome for ConfirmPrompt {
         let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
+        if !crate::consent::fits(layout.panel, display, self.modal_reserved) {
+            self.answer(ConfirmAnswer::Cancelled, out);
+            return;
+        }
+        let ready = self.presented == Some(display);
+        if !ready {
+            self.accept_focused = false;
+        }
 
         let original_theme = frame.theme();
         frame.set_theme(themes::application(&design));
@@ -417,7 +441,7 @@ impl Chrome for ConfirmPrompt {
             frame.place(
                 "tessera-confirm-prompt-remember",
                 &optics_ui::PlaceOpts {
-                    interactive: true,
+                    interactive: ready,
                     ..materials::chrome_place(remember_rect, materials::transparent())
                 },
                 |frame| {
@@ -425,7 +449,10 @@ impl Chrome for ConfirmPrompt {
                         .row()
                         .with_opts(&stretch(remember_rect))
                         .show(|frame| {
-                            if frame.checkbox(&label, &mut self.remember_checked) {
+                            let mut checked = self.remember_checked;
+                            if frame.checkbox(&label, &mut checked) && ready {
+                                self.remember_checked = checked;
+                                self.accept_focused = false;
                                 out.scene_changed = true;
                             }
                         });
@@ -433,50 +460,65 @@ impl Chrome for ConfirmPrompt {
             );
         }
 
-        match self.style {
-            ConfirmPickStyle::YesNo | ConfirmPickStyle::Desktop => {
-                let cancel_hovered = contains(layout.cancel, cursor.0, cursor.1);
-                let accept_hovered = contains(layout.accept, cursor.0, cursor.1);
-                render_action_button(
-                    frame,
-                    "tessera-confirm-prompt-cancel",
-                    layout.cancel,
-                    "Cancel",
-                    ActionButtonStyle::Default,
-                    tessera_design::PointerState::at(cancel_hovered, down),
-                    &design,
-                );
-                render_action_button(
-                    frame,
-                    "tessera-confirm-prompt-accept",
-                    layout.accept,
-                    &self.accept_label,
-                    ActionButtonStyle::Accented,
-                    tessera_design::PointerState::at(accept_hovered, down),
-                    &design,
-                );
-            }
-            ConfirmPickStyle::Grant => {
-                render_grant_action_buttons(
-                    frame,
-                    "tessera-confirm-prompt",
-                    &layout.grant,
-                    cursor,
-                    down,
-                    &design,
+        let grant = self.style == ConfirmPickStyle::Grant;
+        if grant {
+            let labels = [
+                Message::GrantOnce,
+                Message::GrantSession,
+                Message::GrantAlways,
+            ];
+            let mut choice = self.duration as i32;
+            for (index, (rect, label)) in layout.grant.iter().zip(labels).enumerate() {
+                frame.place(
+                    &format!("tessera-grant-duration-{index}"),
+                    &optics_ui::PlaceOpts {
+                        interactive: ready,
+                        ..materials::chrome_place(*rect, materials::transparent())
+                    },
+                    |frame| {
+                        frame.row().with_opts(&stretch(*rect)).show(|frame| {
+                            if frame.radio(i18n.text(label), &mut choice, index as i32) && ready {
+                                self.select_duration(index, out);
+                            }
+                        });
+                    },
                 );
             }
         }
+        render_action_button(
+            frame,
+            "tessera-confirm-prompt-cancel",
+            layout.cancel,
+            i18n.text(if grant {
+                Message::ConsentDeny
+            } else {
+                Message::Cancel
+            }),
+            ActionButtonStyle::Default.with_focus(!self.accept_focused),
+            tessera_design::PointerState::at(contains(layout.cancel, cursor.0, cursor.1), down),
+            &design,
+        );
+        render_action_button(
+            frame,
+            "tessera-confirm-prompt-accept",
+            layout.accept,
+            if grant {
+                i18n.text(Message::ConsentAllow)
+            } else {
+                &self.accept_label
+            },
+            ActionButtonStyle::Accented.with_focus(self.accept_focused),
+            tessera_design::PointerState::at(contains(layout.accept, cursor.0, cursor.1), down),
+            &design,
+        );
 
         frame.set_theme(original_theme);
 
-        self.pointer_frame(
-            display,
-            cursor,
-            pressed,
-            input.mouse_released(optics_ui::MouseButton::Left),
-            out,
-        );
+        self.pointer_frame(display, out);
+    }
+
+    fn primary_button(&mut self, at: (f32, f32), pressed: bool) {
+        self.edges.record(at, pressed);
     }
 
     fn captures_keyboard(&self) -> bool {
@@ -514,7 +556,12 @@ impl Chrome for ConfirmPrompt {
 
     fn update(&mut self, update: ChromeUpdate<'_>) {
         match update {
-            ChromeUpdate::ModalReserved(reserved) => self.modal_reserved = reserved,
+            ChromeUpdate::ModalReserved(reserved) if reserved != self.modal_reserved => {
+                self.modal_reserved = reserved;
+                self.desktop_armed = false;
+                self.presented = None;
+                self.accept_focused = false;
+            }
             ChromeUpdate::Appearance(design) => self.design = *design,
             _ => {}
         }
@@ -524,19 +571,30 @@ impl Chrome for ConfirmPrompt {
         if !self.active {
             return;
         }
-        match key_action(key.keysym, key.ch) {
-            KeyAction::Enter => match self.style {
-                ConfirmPickStyle::Desktop => {}
-                ConfirmPickStyle::YesNo => self.answer(self.yes_no_accept_answer(), out),
-                // The least persistent affirmative is the keyboard default.
-                ConfirmPickStyle::Grant => self.answer(ConfirmAnswer::AllowOnce, out),
-            },
+        match crate::consent::action(key, self.presented.is_some()) {
+            KeyAction::Tab if self.style != ConfirmPickStyle::Desktop => {
+                self.accept_focused = !self.accept_focused;
+                out.scene_changed = true;
+            }
+            KeyAction::Enter if self.style != ConfirmPickStyle::Desktop => {
+                if self.accept_focused {
+                    self.accept(out)
+                } else {
+                    self.answer(ConfirmAnswer::Cancelled, out)
+                }
+            }
+            KeyAction::Up | KeyAction::Left if self.style == ConfirmPickStyle::Grant => {
+                self.select_duration(self.duration.saturating_sub(1), out);
+            }
+            KeyAction::Down | KeyAction::Right if self.style == ConfirmPickStyle::Grant => {
+                self.select_duration((self.duration + 1).min(GRANT_ANSWERS.len() - 1), out);
+            }
             KeyAction::Escape => self.answer(ConfirmAnswer::Cancelled, out),
-            _ if key.ch == Some(' ')
-                && self.style == ConfirmPickStyle::YesNo
-                && self.remember_label.is_some() =>
+            KeyAction::Char(' ')
+                if self.style == ConfirmPickStyle::YesNo && self.remember_label.is_some() =>
             {
                 self.remember_checked = !self.remember_checked;
+                self.accept_focused = false;
                 out.scene_changed = true;
             }
             _ => {}
@@ -582,6 +640,13 @@ mod tests {
         }
     }
 
+    fn tab() -> KeyChar {
+        KeyChar {
+            keysym: tessera_primitives::input::XKB_KEY_Tab,
+            ..enter()
+        }
+    }
+
     fn escape() -> KeyChar {
         KeyChar {
             keysym: tessera_primitives::input::XKB_KEY_Escape,
@@ -602,16 +667,48 @@ mod tests {
             });
             let button = prompt.layout(display).accept;
             let cursor = (button.x + 5., button.y + 5.);
-            prompt.pointer_frame(display, cursor, true, true, &mut out);
+            prompt.primary_button(cursor, true);
+            prompt.primary_button(cursor, false);
+            prompt.pointer_frame(display, &mut out);
             assert_eq!(prompt.take_answered(), None);
-            prompt.pointer_frame(display, cursor, true, false, &mut out);
-            prompt.pointer_frame((1202., 800.), cursor, false, true, &mut out);
-            prompt.pointer_frame(display, cursor, false, true, &mut out);
+            prompt.primary_button(cursor, true);
+            prompt.pointer_frame(display, &mut out);
+            prompt.primary_button(cursor, false);
+            prompt.pointer_frame((1202., 800.), &mut out);
+            prompt.primary_button(cursor, false);
+            prompt.pointer_frame(display, &mut out);
             assert_eq!(prompt.take_answered(), None);
-            prompt.pointer_frame(display, cursor, true, false, &mut out);
-            prompt.pointer_frame(display, cursor, false, true, &mut out);
+            prompt.primary_button(cursor, true);
+            prompt.pointer_frame(display, &mut out);
+            prompt.primary_button(cursor, false);
+            prompt.pointer_frame(display, &mut out);
             assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Confirmed));
         }
+    }
+
+    #[test]
+    fn desktop_click_uses_both_event_positions_even_in_one_frame() {
+        let mut prompt = ConfirmPrompt::new();
+        prompt.start_confirm_pick(ConfirmPickParams {
+            style: ConfirmPickStyle::Desktop,
+            ..params()
+        });
+        let mut out = ChromeEvents::default();
+        let display = (1200., 800.);
+        let button = prompt.layout(display).accept;
+        let inside = (button.x + 5., button.y + 5.);
+        let outside = (4., 4.);
+        prompt.pointer_frame(display, &mut out);
+        for (press, release) in [(outside, inside), (inside, outside)] {
+            prompt.primary_button(press, true);
+            prompt.primary_button(release, false);
+            prompt.pointer_frame(display, &mut out);
+            assert_eq!(prompt.take_answered(), None);
+        }
+        prompt.primary_button(inside, true);
+        prompt.primary_button(inside, false);
+        prompt.pointer_frame(display, &mut out);
+        assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Confirmed));
     }
 
     #[test]
@@ -636,11 +733,92 @@ mod tests {
     }
 
     #[test]
-    fn enter_confirms() {
+    fn enter_never_grants_on_open_or_after_changing_duration() {
+        let mut prompt = ConfirmPrompt::new();
+        let mut out = ChromeEvents::default();
+        for params in [params(), grant_params()] {
+            prompt.start(params);
+            prompt.presented = Some((1280., 800.));
+            prompt.key_char(&enter(), &mut out);
+            assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Cancelled));
+        }
+        prompt.start(grant_params());
+        prompt.presented = Some((1280., 800.));
+        prompt.key_char(&tab(), &mut out);
+        prompt.key_char(
+            &KeyChar {
+                keysym: tessera_primitives::input::XKB_KEY_Down,
+                ..enter()
+            },
+            &mut out,
+        );
+        assert_eq!(prompt.duration, 1);
+        prompt.key_char(&enter(), &mut out);
+        assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Cancelled));
+    }
+
+    #[test]
+    fn stale_input_shortcuts_and_reverse_tab_never_grant() {
+        use tessera_primitives::input::{Mods, XKB_KEY_ISO_Left_Tab};
+        let mut prompt = ConfirmPrompt::new();
+        let mut out = ChromeEvents::default();
+        let display = (1280., 800.);
+        prompt.start(params());
+        prompt.key_char(&tab(), &mut out);
+        prompt.key_char(&enter(), &mut out);
+        let accept = prompt.layout(display).accept;
+        prompt.primary_button((accept.x + 1., accept.y + 1.), true);
+        prompt.pointer_frame(display, &mut out);
+        assert_eq!(prompt.take_answered(), None);
+        for mods in [Mods::CTRL, Mods::ALT, Mods::SUPER] {
+            prompt.key_char(&KeyChar { mods, ..tab() }, &mut out);
+            assert!(!prompt.accept_focused);
+        }
+        prompt.key_char(&tab(), &mut out);
+        assert!(prompt.accept_focused);
+        prompt.key_char(
+            &KeyChar {
+                keysym: XKB_KEY_ISO_Left_Tab,
+                mods: Mods::SHIFT,
+                ..tab()
+            },
+            &mut out,
+        );
+        prompt.key_char(&enter(), &mut out);
+        assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Cancelled));
+    }
+
+    #[test]
+    fn insufficient_space_for_grant_controls_cancels() {
+        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut prompt = ConfirmPrompt::new();
+        let mut out = ChromeEvents::default();
+        prompt.start(ConfirmPickParams {
+            body: "Action\n\nOnly once\nThis session\nAlways\nDeny".into(),
+            ..grant_params()
+        });
+        let input = Input::new((600., 256.), 1.0 / 60.);
+        ui.frame(&input, |f| {
+            prompt.render(
+                f,
+                &input,
+                &[],
+                &WorkspaceSnapshot { outputs: vec![] },
+                &Localizer::new("en-US"),
+                &mut out,
+            )
+        });
+        assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Cancelled));
+    }
+
+    #[test]
+    fn tab_then_enter_confirms() {
         let mut prompt = ConfirmPrompt::new();
         prompt.start_confirm_pick(params());
         assert_eq!(prompt.accept_label, "Share");
         let mut out = ChromeEvents::default();
+        prompt.presented = Some((1280., 800.));
+        prompt.key_char(&tab(), &mut out);
         prompt.key_char(&enter(), &mut out);
         assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Confirmed));
         assert!(!prompt.is_active());
@@ -670,26 +848,71 @@ mod tests {
     }
 
     #[test]
-    fn grant_enter_allows_once() {
+    fn grant_tab_then_enter_allows_once() {
         let mut prompt = ConfirmPrompt::new();
         prompt.start_confirm_pick(grant_params());
         let mut out = ChromeEvents::default();
+        prompt.presented = Some((1280., 800.));
+        prompt.key_char(&tab(), &mut out);
         prompt.key_char(&enter(), &mut out);
         assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::AllowOnce));
         assert!(!prompt.is_active());
     }
 
     #[test]
-    fn grant_buttons_cover_all_four_persistences() {
+    fn grant_duration_changes_do_not_authorize() {
         let display = (1280.0, 800.0);
         for (index, expected) in GRANT_ANSWERS.iter().enumerate() {
             let mut prompt = ConfirmPrompt::new();
             prompt.start_confirm_pick(grant_params());
-            let rect = prompt.layout(display).grant[index];
+            let layout = prompt.layout(display);
+            let rect = layout.grant[index];
             let mut out = ChromeEvents::default();
             prompt.press_at(rect.x + 4.0, rect.y + 4.0, display, &mut out);
+            assert_eq!(prompt.take_answered(), None);
+            prompt.press_at(
+                layout.accept.x + 4.,
+                layout.accept.y + 4.,
+                display,
+                &mut out,
+            );
             assert_eq!(prompt.take_answered(), Some(*expected), "button {index}");
             assert!(!prompt.is_active());
+        }
+    }
+
+    #[test]
+    fn grant_radio_rows_precede_a_separate_pair_of_actions() {
+        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut prompt = ConfirmPrompt::new();
+        let mut out = ChromeEvents::default();
+        for display in [(340.0, 480.0), (1280.0, 800.0)] {
+            prompt.start(grant_params());
+            let layout = prompt.layout(display);
+            let last = layout.grant[2];
+            prompt.pointer_frame(display, &mut out);
+            assert!(last.y + last.h < layout.cancel.y);
+            assert_eq!(layout.cancel.w, layout.accept.w);
+            let mut input = Input::new(display, 1.0 / 60.0);
+            input.set_cursor(last.x + 14., last.y + last.h / 2.);
+            prompt.primary_button(input.cursor(), true);
+            input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+            ui.frame(&input, |frame| {
+                prompt.render(
+                    frame,
+                    &input,
+                    &[],
+                    &WorkspaceSnapshot { outputs: vec![] },
+                    &Localizer::new("zh-CN"),
+                    &mut out,
+                );
+            });
+            assert!(prompt.is_active());
+            assert_eq!(prompt.duration, 2);
+            assert_eq!(prompt.take_answered(), None);
+            prompt.key_char(&tab(), &mut out);
+            prompt.key_char(&enter(), &mut out);
+            assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::AllowAlways));
         }
     }
 
@@ -789,6 +1012,8 @@ mod tests {
 
         // Confirming without toggling yields Confirmed (not ConfirmedAndRemember).
         let mut out = ChromeEvents::default();
+        prompt.presented = Some((1280., 800.));
+        prompt.key_char(&tab(), &mut out);
         prompt.key_char(&enter(), &mut out);
         assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Confirmed));
 
@@ -837,6 +1062,7 @@ mod tests {
             ..params()
         });
         let mut out = ChromeEvents::default();
+        prompt.presented = Some(display);
         prompt.key_char(
             &KeyChar {
                 keysym: 0x0020,
@@ -845,6 +1071,7 @@ mod tests {
             },
             &mut out,
         );
+        prompt.key_char(&tab(), &mut out);
         prompt.key_char(&enter(), &mut out);
         assert_eq!(
             prompt.take_answered(),

@@ -139,6 +139,20 @@ class SessionBuildTests(unittest.TestCase):
                 build.verify_binaries(binaries, None, require_stripped=True)
             build.verify_binaries(binaries, None)  # Debug and release-fast keep symbols.
 
+    def test_only_auth_agent_may_link_polkit(self):
+        binaries = self.binaries("release")
+        self.assertIn("tessera-auth", build.BINARIES)
+        for target in ("tessera-auth", "tessera", "tessera-shell"):
+            def native_deps(*args, **kwargs):
+                return "(NEEDED) [libpolkit-agent-1.so.0]" if args[-1].name == target else ""
+
+            with self.subTest(target=target), patch.object(optics, "run", side_effect=native_deps):
+                if target == "tessera-auth":
+                    build.verify_binaries(binaries, None)
+                else:
+                    with self.assertRaisesRegex(ValueError, "links Polkit outside tessera-auth"):
+                        build.verify_binaries(binaries, None)
+
     def test_canonical_ignores_sibling_and_shell_overrides(self):
         os.environ.update(OPTICS_BUILD_DIR="stale", OPTICS_DYNAMIC="1", OPTICS_SOURCE_DIR="stale")
         sibling_pc = self.local / "build/meson-uninstalled"
