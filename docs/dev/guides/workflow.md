@@ -44,11 +44,11 @@ user-visible.
 | ADR registry | `cargo run -p xtask -- check-adrs` | Unique ids, frontmatter, `superseded_by` resolution, and `index.md` sync across `docs/adr/` | Yes |
 | Panic discipline | `cargo clippy --workspace --all-targets -- -D warnings` | ADR-0195: `unwrap_used`, `expect_used`, `todo`, and `unimplemented` denied in production via `[workspace.lints.clippy]` | Yes |
 | DESTDIR staging | `make install-data DESTDIR=... PREFIX=/usr/local` | ADR-0311: `data/` staging renders `.in` templates for non-`/usr` prefixes without writing to `/` or `~/.local` | Yes |
-| Shipping artifacts | `cargo build --locked --release` then `python3 -B scripts/dev.py verify-release` | The default session binaries exist, are executable, have no `.symtab` and link Optics statically | Yes |
+| Shipping artifacts | `cargo build --locked --release` then `python3 -B scripts/dev.py verify-release` | The default session binaries exist, are executable, have no `.symtab` and link Optics and Portico statically | Yes |
 | Documentation | `cargo run -p xtask -- check-docs` | Relative links and anchors resolve, no public page links into `docs/dev/` | Yes |
 | Translation catalogs | `cargo run -p xtask -- i18n` | ADR-0283: the generated message table matches the locale catalogs; keys, order, and placeholders stay in sync | Yes |
 | Desktop entries | `desktop-file-validate data/applications/*.desktop` | freedesktop Desktop Entry specification | Yes |
-| Developer scripts | `python3 -B -m unittest discover -s scripts/tests -t scripts` | Session builds, Optics release preparation, staged files, component selection and session exit status | Yes |
+| Developer scripts | `python3 -B -m unittest discover -s scripts/tests -t scripts` | Session builds, Optics and Portico release preparation, staged files, component selection and session exit status | Yes |
 | Shell scripts | `shellcheck -x data/bin/* scripts/*.sh .githooks/pre-commit` | The session entry point and developer run/session scripts | Yes |
 | Supply chain | `cargo deny check` | Advisories, license allowlist, wildcard requirements, and dependency sources (`deny.toml`) | Yes |
 | Lockfile validity | `cargo metadata --locked` | Canonical `Cargo.lock` matches the manifests | Yes |
@@ -81,7 +81,7 @@ SPIRV-Tools.
    `feat(shell): …`, `fix(render): …`, `docs(dev): …`, `chore(release): …`.
    Name the governing ADR in the body when one applies.
 2. **Release Commits**: A commit that bumps `workspace.package.version` in
-   `Cargo.toml` must be created with local Optics mode disabled, staging the
+   `Cargo.toml` must be created with both local graphics patches disabled, staging the
    regenerated canonical `Cargo.lock` together with the version bump, and
    verified with `cargo check --locked`. See
    [Local Worktree](local-worktree.md) for the

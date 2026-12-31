@@ -13,7 +13,7 @@ shape, type and material tokens live in `tessera-design`.
 | Color inputs and resolution | `tessera-theme` | Two variants, status defaults, accent override and contrast targets |
 | Product colors | `tessera-design::colors` | Surface mappings, fixed identity colors and scene paints |
 | Non-color definition | `tessera-design::tokens` | Shape, material, typography, and presentation policy |
-| Composition | `tessera-design::themes` and `materials` | Pure factories that convert roles into `optics-ui` options |
+| Composition | `tessera-design::themes` and `materials` | Pure factories that convert roles into `portico-ui` options |
 | Reuse | `tessera-shell::widgets` and `tessera-settings::kit` | Shared component metrics and composition |
 | Consumption | Chrome and first-party application crates | Resolved design snapshot; no local replacement palette |
 | Verification | Rust unit tests | Exact values, literal placement, scheme invariance, and monotonic scales |

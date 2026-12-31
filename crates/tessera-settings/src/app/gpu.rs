@@ -1,10 +1,10 @@
-//! gfx/optics-ui rendering for the Settings window's single surface.
+//! gfx/portico-ui rendering for the Settings window's single surface.
 
 use std::rc::Rc;
 
 use std::ptr;
 
-use optics_ui::{Input, Ui};
+use portico_ui::{Input, Ui};
 use tessera_design::{CursorShape, Design, themes};
 use tessera_i18n::Localizer;
 use tessera_wl_client::gpu::{Gpu, Swapchain, physical_size};
@@ -17,7 +17,7 @@ use crate::SettingsHost;
 pub enum RenderError {
     Presentation(tessera_wl_client::gpu::Error),
     Gfx(optics_gfx::Error),
-    Ui(optics_ui::Error),
+    Ui(portico_ui::Error),
 }
 
 impl std::fmt::Display for RenderError {
@@ -52,8 +52,8 @@ impl From<optics_gfx::Error> for RenderError {
     }
 }
 
-impl From<optics_ui::Error> for RenderError {
-    fn from(err: optics_ui::Error) -> Self {
+impl From<portico_ui::Error> for RenderError {
+    fn from(err: portico_ui::Error) -> Self {
         Self::Ui(err)
     }
 }
@@ -105,21 +105,21 @@ impl Context {
         device: Option<&optics_gfx::Device>,
         scale: f32,
         clipboard: &Rc<clipboard::Host>,
-    ) -> Result<Self, optics_ui::Error> {
+    ) -> Result<Self, portico_ui::Error> {
         // Use the engine default until the first frame installs the application theme.
-        let desc = optics_ui::sys::optics_ui_desc {
+        let desc = portico_ui::sys::portico_ui_desc {
             device: device.map_or(ptr::null_mut(), |d| d.as_raw().cast()),
             scale,
             clipboard: clipboard.descriptor(),
             ..Default::default()
         };
         let mut raw = ptr::null_mut();
-        // SAFETY: Optics copies the descriptor and retains the device. The
+        // SAFETY: Portico copies the descriptor and retains the device. The
         // context holds the clipboard callback data through release.
-        let result = unsafe { optics_ui::sys::optics_ui_create(&desc, &mut raw) };
-        if result != optics_ui::sys::optics_gfx_result::OPTICS_GFX_OK || raw.is_null() {
-            return Err(optics_ui::Error::Create(
-                optics_ui::GfxDiagnostic::for_test(result),
+        let result = unsafe { portico_ui::sys::portico_ui_create(&desc, &mut raw) };
+        if result != portico_ui::sys::optics_gfx_result::OPTICS_GFX_OK || raw.is_null() {
+            return Err(portico_ui::Error::Create(
+                portico_ui::GfxDiagnostic::for_test(result),
             ));
         }
         let owner = OwnedUi {
@@ -133,15 +133,15 @@ impl Context {
 }
 
 struct OwnedUi {
-    raw: *mut optics_ui::sys::optics_ui,
+    raw: *mut portico_ui::sys::portico_ui,
     _clipboard: Rc<clipboard::Host>,
 }
 
 impl Drop for OwnedUi {
     fn drop(&mut self) {
-        // SAFETY: `optics_ui_create` returned this context and this guard has not
+        // SAFETY: `portico_ui_create` returned this context and this guard has not
         // released it; the borrowed `Ui` is dropped first.
-        unsafe { optics_ui::sys::optics_ui_release(self.raw) };
+        unsafe { portico_ui::sys::portico_ui_release(self.raw) };
     }
 }
 
@@ -151,7 +151,7 @@ pub struct RenderSurface {
 
     logical_size: (u32, u32),
     scale: f32,
-    /// The design the optics-ui base theme was last set from.
+    /// The design the portico-ui base theme was last set from.
     design: Option<Design>,
     preview: super::illustration::Preview,
     pub(super) panels: super::panels::Panels,
@@ -193,7 +193,7 @@ impl RenderSurface {
         Ok(())
     }
 
-    /// Complete the pending paste. Optics checks the original editor on the next frame.
+    /// Complete the pending paste. Portico checks the original editor on the next frame.
     pub fn paste(&mut self, text: &str) {
         self.context.ui.paste(text);
     }
@@ -229,7 +229,7 @@ impl RenderSurface {
         tessera_design::interaction::configure_motion(&mut self.context.ui, host.reduced_motion());
 
         let size = (self.logical_size.0 as f32, self.logical_size.1 as f32);
-        // The device is a separate canvas pass, outside Optics' damage tree.
+        // The device is a separate canvas pass, outside Portico's damage tree.
         let gesture =
             host.illustration.is_some() && !host.overlay_open && self.preview.route_scroll(input);
         let gesture = gesture || self.panels.route_zones(host, input);
@@ -271,7 +271,11 @@ impl RenderSurface {
         let snapshot = self.context.ui.snapshot()?;
         // SAFETY: the canvas session is live until `end` below.
         unsafe {
-            snapshot.submit(session.as_raw().cast::<optics_ui::sys::optics_gfx_canvas>())?;
+            snapshot.submit(
+                session
+                    .as_raw()
+                    .cast::<portico_ui::sys::optics_gfx_canvas>(),
+            )?;
         }
         let animating = self
             .preview

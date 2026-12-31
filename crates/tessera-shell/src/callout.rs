@@ -12,7 +12,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use optics_gfx::{Arena, Brush, CornerRadii, DisplayList, Encoder, FillRule, Path, StrokeStyle};
-use optics_ui::{Color, Frame, Insets, LayoutOpts, Rect, Shadow};
+use portico_ui::{Color, Frame, Insets, LayoutOpts, Rect, Shadow};
 use tessera_design::materials::{
     self, CalloutBeak, CalloutBeakSide, chrome_place, elevation_shadow, report_backdrop_callout,
     surface_layout,
@@ -202,7 +202,7 @@ pub fn place_callout(
         let a = ((color.a() as f32) * opacity).round().clamp(0.0, 255.0) as u8;
         color.with_alpha(a)
     };
-    // `optics_ui_viewport` replays embedded `DisplayList`s without multiplying
+    // `portico_ui_viewport` replays embedded `DisplayList`s without multiplying
     // by `Frame::opacity()`, so scale fill, border, and shadow directly by
     // `opacity` for linear fade-in/out matching the backdrop and label text.
     let fill = scale_alpha(style.body);
@@ -533,7 +533,7 @@ fn hash_callout_key(
     } else {
         0u8.hash(&mut h);
     }
-    // Never return 0 so optics-ui treats a newly constructed viewport as dirty.
+    // Never return 0 so portico-ui treats a newly constructed viewport as dirty.
     h.finish().max(1)
 }
 

@@ -17,7 +17,7 @@
 //! undoable); only `InkAction::Destroy` tears down the canvas and returns
 //! to [`InkMode::Destroyed`].
 
-use optics_ui::{
+use portico_ui::{
     Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect as UiRect, TextSpan,
 };
 use tessera_design::{Design, materials};
@@ -423,7 +423,7 @@ impl Ink {
             return;
         }
         let (x, y) = input.cursor();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         let just_pressed = down && !self.prev_mouse_down;
         let just_released = !down && self.prev_mouse_down;
         self.prev_mouse_down = down;
@@ -608,7 +608,7 @@ impl Ink {
                 .show(|frame| {
                     frame.label_with(
                         text,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: font_size,
                             ..Default::default()
                         },

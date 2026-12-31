@@ -13,5 +13,5 @@ D-Bus wire adapter for Tessera chrome
 
 ## Boundaries
 
-- Must remain completely native-free (zero `optics-ui` or `optics-gfx`
+- Must remain completely native-free (zero `portico-ui` or `optics-gfx`
   dependencies), mechanically enforced by `cargo run -p xtask -- check-boundaries`.

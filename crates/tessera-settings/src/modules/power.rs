@@ -1,5 +1,5 @@
-use optics_ui::TextBuf;
-use optics_ui::{Align, Frame, LayoutOpts};
+use portico_ui::TextBuf;
+use portico_ui::{Align, Frame, LayoutOpts};
 use tessera_desktop::power::{PowerProfile, PowerProfiles};
 use tessera_desktop::settings::IdleSettings;
 use tessera_desktop::settings::SettingsAction;

@@ -21,8 +21,7 @@ card; a single-panel laptop cannot complete it.
 ## Build and identify hardware
 
 ```bash
-meson compile -C ../optics/build
-cargo build --locked --release -p tessera
+./scripts/with-optics.sh cargo build --locked --release -p tessera
 for status in /sys/class/drm/card*-*/status; do
   printf '%s: %s\n' "$status" "$(cat "$status")"
 done

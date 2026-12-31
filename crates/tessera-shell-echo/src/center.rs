@@ -4,7 +4,7 @@ use super::{
     card::Cards,
     layout::{GAP, HEIGHT, Stack, grows_up},
 };
-use optics_ui::{Align, Color, Frame, Icon, IconId, LayoutOpts, Rect};
+use portico_ui::{Align, Color, Frame, Icon, IconId, LayoutOpts, Rect};
 use std::sync::{Arc, Mutex};
 use tessera_design::{Design, SurfaceRole, icons::Glyph, materials, themes};
 use tessera_desktop::{
@@ -120,7 +120,7 @@ impl Echo {
                         width: rect.w,
                         height: header.h,
                         gap: 6.0,
-                        padding: optics_ui::Insets {
+                        padding: portico_ui::Insets {
                             left: 10.0,
                             right: 12.0,
                             top: 0.0,
@@ -198,7 +198,7 @@ impl Echo {
                         if !empty {
                             f.set_theme(base.with_fg(hud.accent));
                             if f.action(i18n.text(Message::ClearAllNotifications))
-                                .variant(optics_ui::ButtonVariant::Subtle)
+                                .variant(portico_ui::ButtonVariant::Subtle)
                                 .style(hud.interaction.subtle_style())
                                 .show()
                                 .clicked
@@ -270,7 +270,7 @@ fn header_button(
             bg,
             disabled: !enabled,
             style: hud.interaction.icon_style(),
-            corner_radii: optics_ui::CornerRadii::uniform(HEADER_BUTTON * 0.5),
+            corner_radii: portico_ui::CornerRadii::uniform(HEADER_BUTTON * 0.5),
             ..Default::default()
         })
         .id_label(id, label)

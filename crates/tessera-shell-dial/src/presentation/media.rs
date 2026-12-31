@@ -59,8 +59,8 @@ impl Dial {
                 width,
                 height: snapshot.height(),
                 gap: MEDIA_GAP,
-                padding: optics_ui::Insets::all(MEDIA_PAD),
-                corner_radii: optics_ui::CornerRadii::uniform(20.0),
+                padding: portico_ui::Insets::all(MEDIA_PAD),
+                corner_radii: portico_ui::CornerRadii::uniform(20.0),
                 bg: hud.surface_recessed,
                 border,
                 border_width,
@@ -168,7 +168,7 @@ impl Dial {
                                     height: size,
                                     bg,
                                     disabled: !enabled,
-                                    corner_radii: optics_ui::CornerRadii::uniform(size * 0.5),
+                                    corner_radii: portico_ui::CornerRadii::uniform(size * 0.5),
                                     ..Default::default()
                                 },
                                 fg,
@@ -340,7 +340,7 @@ impl Controls<'_> {
                 height: ROW,
                 align: Align::Center,
                 cross: Align::Center,
-                corner_radii: optics_ui::CornerRadii::uniform(9.),
+                corner_radii: portico_ui::CornerRadii::uniform(9.),
                 bg: self.hud.control_track,
                 ..Default::default()
             },

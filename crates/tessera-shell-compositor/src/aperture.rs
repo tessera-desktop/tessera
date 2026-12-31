@@ -13,7 +13,7 @@
 //! Escape always cancels a picker session for
 //! [`Aperture::take_pick_cancelled`].
 
-use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect as UiRect, Style};
+use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect as UiRect, Style};
 use tessera_design::{Design, materials};
 
 use crate::types::PickerMode;
@@ -40,7 +40,7 @@ const SELECTION_BORDER_WIDTH: f32 = 1.5;
 const STATUS_PAD: f32 = 8.0;
 const STATUS_MARGIN: f32 = 12.0;
 /// Sub-logical-pixel bands keep the inverse rounded-corner mask smooth on
-/// both 1× and HiDPI outputs without creating extra floating optics-ui layers.
+/// both 1× and HiDPI outputs without creating extra floating portico-ui layers.
 const SCRIM_CORNER_BAND_HEIGHT: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -227,7 +227,7 @@ impl Aperture {
     /// it is an optical instrument. Region, window, and output targets are
     /// markers over pixels the user is about to capture; blurring or
     /// refracting them would obscure exactly what is being framed, so those
-    /// modes render plain optics-ui borders instead.
+    /// modes render plain portico-ui borders instead.
     fn loupe_body_rect(&self, display: (f32, f32)) -> Option<UiRect> {
         match self.mode {
             PickerMode::Region => None,
@@ -318,7 +318,7 @@ impl Aperture {
         );
         let rect = status_rect(anchor, size, display);
         let mut material = materials::selection(design, selected);
-        material.corner_radii = optics_ui::CornerRadii::uniform(rect.h * 0.5);
+        material.corner_radii = portico_ui::CornerRadii::uniform(rect.h * 0.5);
 
         let original_theme = frame.theme();
         frame.set_theme(original_theme.with_fg(design.floating_foreground.primary));
@@ -331,7 +331,7 @@ impl Aperture {
                 .with_opts(&LayoutOpts {
                     width: rect.w,
                     height: rect.h,
-                    padding: optics_ui::Insets::all(STATUS_PAD),
+                    padding: portico_ui::Insets::all(STATUS_PAD),
                     cross: Align::Center,
                     ..Default::default()
                 })
@@ -343,7 +343,7 @@ impl Aperture {
                     );
                     frame.label_with(
                         &text,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.label,
                             ..Default::default()
                         },
@@ -377,7 +377,7 @@ impl Aperture {
             bg: Color::TRANSPARENT,
             border: design.colors.modal_scrim_text.with_alpha(230),
             border_width: SELECTION_BORDER_WIDTH,
-            corner_radii: optics_ui::CornerRadii::uniform(0.0),
+            corner_radii: portico_ui::CornerRadii::uniform(0.0),
             ..materials::surface_layout()
         };
         frame.place(
@@ -419,7 +419,7 @@ impl Aperture {
         };
         let design = &self.design;
         let mut material = materials::surface(design, tessera_design::SurfaceRole::Chip);
-        material.corner_radii = optics_ui::CornerRadii::uniform(self.loupe_radius(rect));
+        material.corner_radii = portico_ui::CornerRadii::uniform(self.loupe_radius(rect));
         materials::place_floating(
             frame,
             "tessera-picker-pixel-lens",
@@ -440,7 +440,7 @@ impl Aperture {
                 },
                 LayoutOpts {
                     bg: design.floating_foreground.primary,
-                    corner_radii: optics_ui::CornerRadii::uniform(2.0),
+                    corner_radii: portico_ui::CornerRadii::uniform(2.0),
                     ..materials::surface_layout()
                 },
             ),
@@ -561,7 +561,7 @@ fn render_rounded_scrim_corners(frame: &mut Frame, hole: UiRect, radius: f32, co
     }
     let layer = LayoutOpts {
         gap: 0.0,
-        padding: optics_ui::Insets::ZERO,
+        padding: portico_ui::Insets::ZERO,
         cross: Align::Stretch,
         ..materials::surface_layout()
     };
@@ -575,7 +575,7 @@ fn render_rounded_scrim_corners(frame: &mut Frame, hole: UiRect, radius: f32, co
                     width: hole.w,
                     height: hole.h,
                     gap: 0.0,
-                    padding: optics_ui::Insets::ZERO,
+                    padding: portico_ui::Insets::ZERO,
                     cross: Align::Stretch,
                     ..Default::default()
                 })
@@ -602,7 +602,7 @@ fn render_scrim_corner_band(frame: &mut Frame, width: f32, band: CornerBand, col
             width,
             height: band.height,
             gap: 0.0,
-            padding: optics_ui::Insets::ZERO,
+            padding: portico_ui::Insets::ZERO,
             cross: Align::Stretch,
             ..Default::default()
         })
@@ -645,7 +645,7 @@ impl Chrome for Aperture {
         let display = input.display_size();
         let (cx, cy) = input.cursor();
         let cursor = Point { x: cx, y: cy };
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
         match self.mode {
             // Region state is prepared before the compositor queries the
             // matching body geometry, so foreground and optics share one rect.
@@ -711,8 +711,8 @@ impl Chrome for Aperture {
         match self.mode {
             PickerMode::Region => self.update_pointer(
                 cursor,
-                input.mouse_pressed(optics_ui::MouseButton::Left),
-                input.mouse_released(optics_ui::MouseButton::Left),
+                input.mouse_pressed(portico_ui::MouseButton::Left),
+                input.mouse_released(portico_ui::MouseButton::Left),
             ),
             PickerMode::Pixel => self.current = cursor,
         }

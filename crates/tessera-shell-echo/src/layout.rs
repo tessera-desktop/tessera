@@ -1,6 +1,6 @@
 //! Whole-card pagination and inset overflow layers.
 
-use optics_ui::Rect;
+use portico_ui::Rect;
 use tessera_desktop::{
     dock::DockPosition,
     hot_zone::{EdgeOffset, SheetAnchor},

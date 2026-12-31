@@ -1,4 +1,4 @@
-//! Pure optics-ui option factories for tessera surface bodies. The material a
+//! Pure portico-ui option factories for tessera surface bodies. The material a
 //! body is drawn in is resolved into [`Design`] before these run (ADR-0252).
 //!
 //! The one stateful piece is the backdrop-body ledger (ADR-0253): while a
@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 
-use optics_ui::{
+use portico_ui::{
     Align, Band, Color, CornerRadii, Insets, LayoutOpts, PlaceMode, PlaceOpts, Rect, Shadow,
 };
 
@@ -139,7 +139,7 @@ pub fn report_backdrop_callout(
 
 /// Base layout for absolutely-placed tessera surfaces.
 ///
-/// Preserves the defaults of the retired optics-ui `OverlayOpts` (4px child gap,
+/// Preserves the defaults of the retired portico-ui `OverlayOpts` (4px child gap,
 /// 6px padding) that the materials below were tuned against; the
 /// [`LayoutOpts`] default of zero gap and padding would silently compact
 /// every migrated surface.
@@ -250,7 +250,7 @@ pub fn elevation_shadow(design: &Design, role: SurfaceRole, bounds: Rect, opacit
 }
 
 /// Optics's outer analytic Gaussian shadow expansion around the offset body
-/// rect (`1.5 * blur + spread + 2.0`, matching `optics-ui` damage tracking).
+/// rect (`1.5 * blur + spread + 2.0`, matching `portico-ui` damage tracking).
 const fn shadow_halo_expand(blur: f32, spread: f32) -> f32 {
     1.5 * blur.max(0.0) + spread.max(0.0) + 2.0
 }
@@ -301,16 +301,16 @@ pub fn elevation_bounds(design: &Design, role: SurfaceRole, bounds: Rect, opacit
 /// restores the parent on every exit path, including an early return.
 #[must_use]
 pub fn fade<'a, 'ui>(
-    frame: &'a mut optics_ui::Frame<'ui>,
+    frame: &'a mut portico_ui::Frame<'ui>,
     factor: f32,
-) -> impl std::ops::DerefMut<Target = optics_ui::Frame<'ui>> + 'a {
+) -> impl std::ops::DerefMut<Target = portico_ui::Frame<'ui>> + 'a {
     struct Scope<'a, 'ui> {
-        frame: &'a mut optics_ui::Frame<'ui>,
+        frame: &'a mut portico_ui::Frame<'ui>,
         parent: f32,
     }
 
     impl<'ui> std::ops::Deref for Scope<'_, 'ui> {
-        type Target = optics_ui::Frame<'ui>;
+        type Target = portico_ui::Frame<'ui>;
         fn deref(&self) -> &Self::Target {
             self.frame
         }
@@ -343,16 +343,16 @@ pub fn fade<'a, 'ui>(
 /// active [`record_backdrop_bodies`] ledger, which is how the compositor
 /// learns where its frost goes.
 pub fn place_floating(
-    frame: &mut optics_ui::Frame,
+    frame: &mut portico_ui::Frame,
     id: &str,
     role: SurfaceRole,
     design: &Design,
     bounds: Rect,
     mut body: LayoutOpts,
-    place: impl FnOnce(&mut optics_ui::Frame),
+    place: impl FnOnce(&mut portico_ui::Frame),
 ) {
     if body.shadow.blur <= 0.0 && body.shadow.color == Color::TRANSPARENT {
-        // Optics applies the node opacity to both fill and shadow on replay.
+        // Portico applies the node opacity to both fill and shadow on replay.
         body.shadow = elevation_shadow(design, role, bounds, 1.0);
     }
     report_backdrop_body(
@@ -374,12 +374,12 @@ pub fn place_floating(
 /// material, glass included. Placing a body with a bare `frame.place` gives it
 /// the material's tint without the frost beneath it.
 pub fn place_body(
-    frame: &mut optics_ui::Frame,
+    frame: &mut portico_ui::Frame,
     id: &str,
     design: &Design,
     bounds: Rect,
     body: LayoutOpts,
-    place: impl FnOnce(&mut optics_ui::Frame),
+    place: impl FnOnce(&mut portico_ui::Frame),
 ) {
     report_backdrop_body(
         design,
@@ -494,7 +494,7 @@ pub fn sized(width: f32, height: f32) -> LayoutOpts {
 }
 
 /// A fixed-size container that paints a rounded `bg` — the reliable
-/// filled-rect primitive (optics-ui paints a container's background at its solved
+/// filled-rect primitive (portico-ui paints a container's background at its solved
 /// size).
 #[must_use]
 pub fn sized_fill(width: f32, height: f32, color: Color, radius: f32) -> LayoutOpts {
@@ -509,7 +509,7 @@ pub fn sized_fill(width: f32, height: f32, color: Color, radius: f32) -> LayoutO
 
 #[cfg(test)]
 mod tests {
-    use optics_ui::Color;
+    use portico_ui::Color;
 
     use super::*;
 
@@ -579,8 +579,8 @@ mod tests {
     #[test]
     fn nested_fades_share_backdrop_opacity_and_restore_the_parent() {
         let design = Design::dark().with_material(tessera_desktop::settings::Material::Frosted);
-        let mut ui = optics_ui::Ui::headless().unwrap();
-        let input = optics_ui::Input::new((800., 600.), 1. / 60.);
+        let mut ui = portico_ui::Ui::headless().unwrap();
+        let input = portico_ui::Input::new((800., 600.), 1. / 60.);
         let (_, bodies) = record_backdrop_bodies(|| {
             ui.frame(&input, |frame| {
                 {

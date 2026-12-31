@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use optics_ui::Rect;
+use portico_ui::Rect;
 use tessera_desktop::dock::DockPosition;
 
 use tessera_design::motion::{AUTOHIDE, FEEDBACK, MAGNIFY};

@@ -1,4 +1,4 @@
-//! Check direct uses of Optics APIs in product code (ADR-0351).
+//! Check direct uses of Portico APIs in product code (ADR-0351).
 //! Syntax only. Macro expansion and type resolution belong to the compiler.
 
 use std::collections::BTreeSet;
@@ -19,7 +19,7 @@ pub(super) fn check(packages: &[Package], errors: &mut BTreeSet<String>) -> Resu
             dep.kind() == "normal"
                 && matches!(
                     dep.name.as_str(),
-                    "optics-ui" | "tessera-design" | "tessera-shell"
+                    "portico-ui" | "tessera-design" | "tessera-shell"
                 )
         });
         if !uses_ui && !name.starts_with("tessera-shell-") {
@@ -117,7 +117,7 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         {
             self.report(
                 id.span(),
-                "consume Optics feedback through interaction::Progress",
+                "consume Portico feedback through interaction::Progress",
             );
         }
         visit::visit_expr_field(self, field);
@@ -134,7 +134,7 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         {
             self.report(
                 value.ident.span(),
-                "let Optics choose the control cursor or use CursorShape::Link for a link",
+                "let Portico choose the control cursor or use CursorShape::Link for a link",
             );
         }
         visit::visit_path(self, path);
@@ -177,11 +177,11 @@ mod tests {
         let file = syn::parse_file(
             r#"
             fn render() {
-                let _ = optics_ui::Color::rgba(255, 255, 255, 4);
+                let _ = portico_ui::Color::rgba(255, 255, 255, 4);
                 let _ = style.with_bg_hover(x).with_bg_pressed(y);
                 let _ = response.hover_t;
                 let _ = Shape::Pointer;
-                let _ = optics_ui::CursorHint::Pointer;
+                let _ = portico_ui::CursorHint::Pointer;
                 let _ = frame.approach("row", 1., 17.);
                 frame.set_control_cursor_policy(CursorPolicy::Auto);
                 let _ = CursorShape::Link;

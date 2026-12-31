@@ -2,11 +2,11 @@
 //!
 //! This module is the shared motion vocabulary every chrome component draws
 //! from (ADR-0139, ADR-0172): closed-form analytic springs, decays, easing curves,
-//! and the reduced-motion rule, powered by Optics' canonical `optics_ui::motion`
+//! and the reduced-motion rule, powered by Portico's canonical `portico_ui::motion`
 //! module (Optics ADR-0077, ADR-0106, ADR-0177).
 //!
 //! It is pure math on caller-owned state — mechanism without a timeline. A component
-//! decides *what* moves and *when* (policy); `optics_ui::motion` says *how a scalar travels
+//! decides *what* moves and *when* (policy); `portico_ui::motion` says *how a scalar travels
 //! between two values* (mechanism). Nothing here schedules frames, owns a clock,
 //! or draws: components keep driving `dt` from the frame input and retain their own
 //! animation state.
@@ -15,13 +15,13 @@
 //!
 //! The ADR-0029 rule is one global switch, not a per-effect one: when reduced motion
 //! is on, every animation resolves to its end state in at most one frame. Each
-//! `optics_ui::motion` advance primitive takes it as a final `reduced_motion: bool`, so
+//! `portico_ui::motion` advance primitive takes it as a final `reduced_motion: bool`, so
 //! callers pass the flag straight through ([`approach`], [`Spring::advance`],
 //! [`Hysteresis::step`]) instead of hand-writing a per-site snap.
 //!
 //! Product responses, followers and settle rules live in tessera_design::motion.
 
-pub use optics_ui::motion::{
+pub use portico_ui::motion::{
     Hysteresis, Spring, SpringParams, approach, ease_in_cubic, ease_out_cubic, smoothstep,
 };
 

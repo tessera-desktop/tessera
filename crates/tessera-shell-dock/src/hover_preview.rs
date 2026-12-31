@@ -122,7 +122,7 @@ pub(super) fn render_tooltip(
                 .show(|frame| {
                     frame.label_with(
                         &label,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.label,
                             ..Default::default()
                         },

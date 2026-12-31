@@ -207,8 +207,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map(|c| c.input.keyboard)
         .unwrap_or_default();
     log::info!(
-        "optics_gfx: native runtime {}; device created for {} backend; dma-buf {}",
+        "optics_gfx: native runtime {}; portico_ui: {}; device created for {} backend; dma-buf {}",
         optics_gfx::version(),
+        portico_ui::version(),
         host.name(),
         if optics_gfx::dmabuf_supported(device) {
             "supported"

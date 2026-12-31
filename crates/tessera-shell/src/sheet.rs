@@ -2,7 +2,7 @@
 
 use crate::component::{Reserved, SCREEN_CORNER_INSET as EDGE_MARGIN};
 
-use optics_ui::Rect;
+use portico_ui::Rect;
 use tessera_desktop::{
     dock::DockPosition,
     hot_zone::{EdgeOffset, SheetAnchor, edge_center_for_offset},
@@ -87,10 +87,10 @@ pub fn sheet_layout(
 
 pub const HEADER_BUTTON: f32 = 36.0;
 
-pub fn display_label(f: &mut optics_ui::Frame, text: &str, size: f32) {
+pub fn display_label(f: &mut portico_ui::Frame, text: &str, size: f32) {
     f.label_with(
         text,
-        &optics_ui::LabelOpts {
+        &portico_ui::LabelOpts {
             size,
             weight: 600.0,
             ..Default::default()

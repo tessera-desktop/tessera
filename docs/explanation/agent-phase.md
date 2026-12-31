@@ -33,7 +33,7 @@ The stack, from the rendering layer up:
 
 | Layer | Owner | What lives here |
 |-------|-------|-----------------|
-| Rendering and UI | gfx, optics-ui (out of tree) | Vulkan presentation; immediate-mode chrome drawing |
+| Rendering and UI | gfx, portico-ui (out of tree) | Vulkan presentation; immediate-mode chrome drawing |
 | The domain | `tessera-primitives`, `tessera-desktop`, `tessera-authority` | Foundational primitives, desktop state, window placements, and authority |
 | The platform | `tessera-wayland`, `tessera-platform`, `tessera-composite`, `tessera-shell`, `tessera-shell-client` | Wayland, presentation, chrome host, and supervised shell process |
 | The seam | `tessera-protocol`, `tessera-ipc` | Versioned messages, transport, clients, and server admission |

@@ -22,7 +22,7 @@ mod display_mirror;
 mod mcp_scopes;
 #[cfg(feature = "native")]
 mod multi_gpu_outputs;
-#[cfg(any(feature = "window-pacing", feature = "optics-window-pacing"))]
+#[cfg(any(feature = "window-pacing", feature = "portico-window-pacing"))]
 mod pace_client;
 #[cfg(feature = "native")]
 mod presentation;
@@ -34,5 +34,5 @@ mod reference_window_pace;
 mod shell_client;
 #[cfg(feature = "native")]
 mod tray_smoke;
-#[cfg(feature = "optics-window-pacing")]
+#[cfg(feature = "portico-window-pacing")]
 mod window_pace;

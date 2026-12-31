@@ -5,7 +5,7 @@
 //!
 //! 1. `paint_background` — full-bleed gfx layer (wallpaper, solid, or a
 //!    composition-owned identity color).
-//! 2. `paint_materials` — gfx shapes that optics-ui cannot express (discs,
+//! 2. `paint_materials` — gfx shapes that portico-ui cannot express (discs,
 //!    gradients, module grids), in physical pixels.
 //! 3. `paint_clock` — the clock shown even in the ambient presentation.
 //! 4. `paint_identity` — the authentication content that fades in ambient.
@@ -15,7 +15,7 @@
 
 use std::time::Instant;
 
-use optics_ui::{Align, Color, LayoutOpts, Theme};
+use portico_ui::{Align, Color, LayoutOpts, Theme};
 use tessera_config::LockScreenStyle;
 
 use crate::LockState;
@@ -52,7 +52,7 @@ pub trait StylePainter {
         dim: f32,
     );
 
-    /// gfx shapes below the optics-ui text layer, in physical pixels.
+    /// gfx shapes below the portico-ui text layer, in physical pixels.
     fn paint_materials(
         &self,
         canvas: &optics_gfx::CanvasCommands<'_>,
@@ -62,14 +62,14 @@ pub trait StylePainter {
     /// Clock rendered in both engaged and ambient presentations (UI layer).
     fn paint_clock(
         &self,
-        ui: &mut optics_ui::Frame,
+        ui: &mut portico_ui::Frame,
         frame: &FramePresentation<'_>,
         clock: &str,
         date: &str,
     );
 
     /// Authentication content, gated by the host on reveal progress.
-    fn paint_identity(&self, ui: &mut optics_ui::Frame, frame: &FramePresentation<'_>);
+    fn paint_identity(&self, ui: &mut portico_ui::Frame, frame: &FramePresentation<'_>);
 
     /// Whether the composition animates continuously while engaged; the
     /// host uses this to keep requesting frames. `false` is safe for static
@@ -152,7 +152,7 @@ pub fn centered_layer() -> LayoutOpts {
 
 pub fn aligned_layer(alignment: Align) -> LayoutOpts {
     LayoutOpts {
-        padding: optics_ui::Insets::ZERO,
+        padding: portico_ui::Insets::ZERO,
         cross: alignment,
         ..tessera_design::materials::surface_layout()
     }

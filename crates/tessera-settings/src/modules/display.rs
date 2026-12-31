@@ -1,4 +1,4 @@
-use optics_ui::{CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
+use portico_ui::{CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
 use tessera_design::icons::Glyph;
 use tessera_desktop::output::ModeSpec;
 use tessera_desktop::output::OutputInfo;
@@ -323,7 +323,7 @@ impl DisplayModule {
                         width: tile_w,
                         style: p.interaction.row_style(selected),
                         padding: Insets::xy(m.space_lg, m.space_md),
-                        cross: optics_ui::Align::Center,
+                        cross: portico_ui::Align::Center,
                         gap: m.space_sm,
                         bg: if selected { p.control } else { p.card },
                         border: if selected && p.high_contrast {
@@ -369,7 +369,7 @@ impl DisplayModule {
                             );
                         });
                         if selected {
-                            kit.glyph(frame, optics_ui::Icon::Check, 16., p.text);
+                            kit.glyph(frame, portico_ui::Icon::Check, 16., p.text);
                         }
                     };
                     if interactive {

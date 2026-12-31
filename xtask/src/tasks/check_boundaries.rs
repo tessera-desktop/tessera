@@ -74,8 +74,8 @@ const DOMAIN_FORBIDDEN_DEPS: &[&str] = &[
     "tessera-shell",
     "optics-gfx",
     "optics-gfx-sys",
-    "optics-ui",
-    "optics-ui-sys",
+    "portico-ui",
+    "portico-ui-sys",
     "wayland-client",
     "libc",
 ];
@@ -96,8 +96,8 @@ const PROTOCOL_FORBIDDEN_DEPS: &[&str] = &[
     "tessera-shell",
     "optics-gfx",
     "optics-gfx-sys",
-    "optics-ui",
-    "optics-ui-sys",
+    "portico-ui",
+    "portico-ui-sys",
     "wayland-client",
     "libc",
 ];
@@ -241,9 +241,9 @@ fn violations(packages: &[Package]) -> BTreeSet<String> {
                         "chrome component sibling crates must stay isolated (ADR-0349): {name} -> {target}"
                     ));
                 }
-                if name == SHELL_A11Y && (target == "optics-ui" || target == "optics-gfx") {
+                if name == SHELL_A11Y && (target == "portico-ui" || target == "optics-gfx") {
                     errors.insert(format!(
-                        "{SHELL_A11Y} must stay native-free without Optics (ADR-0349): forbidden dependency -> {target}"
+                        "{SHELL_A11Y} must stay native-free without Portico or Optics (ADR-0349): forbidden dependency -> {target}"
                     ));
                 }
                 match (name, target) {
@@ -488,7 +488,7 @@ mod tests {
         let bad = [
             package(APPLICATION, &[("tessera-shell-dial", None, false)]),
             package(SHELL_CLIENT, &[(SHELL_COMPOSITOR, None, false)]),
-            package(SHELL_A11Y, &[("optics-ui", None, false)]),
+            package(SHELL_A11Y, &[("portico-ui", None, false)]),
         ];
         assert_eq!(violations(&bad).len(), 3);
     }

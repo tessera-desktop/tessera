@@ -542,9 +542,9 @@ impl Dial {
         f.column()
             .with_opts(&LayoutOpts {
                 width,
-                padding: optics_ui::Insets::xy(0.0, FADER_PAD),
+                padding: portico_ui::Insets::xy(0.0, FADER_PAD),
                 bg: hud.surface_recessed,
-                corner_radii: optics_ui::CornerRadii::uniform(20.0),
+                corner_radii: portico_ui::CornerRadii::uniform(20.0),
                 border,
                 border_width,
                 cross: Align::Stretch,

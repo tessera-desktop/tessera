@@ -1,7 +1,7 @@
 # tessera-design
 
 `tessera-design` defines the product-specific visual language shared by tessera
-chrome components on top of optics-ui.
+chrome components on top of portico-ui.
 
 ## Mosaic release
 
@@ -31,13 +31,13 @@ adjustment remain local to Tessera.
   See the [motion guide](../../docs/dev/design/foundations/motion.md) for
   the offline gallery and integration examples.
 
-- Map opaque roles from `tessera-theme` to Optics in `colors` and expose
+- Map opaque roles from `tessera-theme` to Portico in `colors` and expose
   `ProductColors`, `DialColors`, `SceneColors`, and `DockColors` roles.
 - Define radii, stroke widths, the chrome type scale, and role-based
   presentation policies in `tokens`.
 - Own the scheme palettes for chrome surfaces, the compositor scene (clear
   colors, scrims, glass tint), and the dock palette.
-- Build optics-ui themes for shared product surfaces, including theme-wide alpha
+- Build portico-ui themes for shared product surfaces, including theme-wide alpha
   fades for entry/exit motion.
 - Build data-only material options (`surface`, `panel`, `popover`,
   `canvas_panel`, `card`) plus the shared transparent and fixed-size container
@@ -50,9 +50,9 @@ adjustment remain local to Tessera.
 
 ## Boundaries
 
-The crate uses tessera-theme, tessera-desktop and optics-ui. Its material helpers place Optics nodes and record backdrop geometry.
+The crate uses tessera-theme, tessera-desktop and portico-ui. Its material helpers place Portico nodes and record backdrop geometry.
 It owns no input handling, retained UI state or application intents. Generic widget and
-layout capabilities belong in optics-ui. Component-specific geometry, state, and
+layout capabilities belong in portico-ui. Component-specific geometry, state, and
 behavior stay in the owning chrome crate.
 
 ## Use

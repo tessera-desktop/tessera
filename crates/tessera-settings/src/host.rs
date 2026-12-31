@@ -12,7 +12,7 @@ mod navigation;
 #[cfg(test)]
 mod tests;
 
-use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
+use portico_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
 use tessera_design::Design;
 use tessera_design::icons::Glyph;
 use tessera_desktop::settings::{Contrast, SettingsAction, SettingsSnapshot};
@@ -76,7 +76,7 @@ pub(crate) enum WindowAction {
 pub struct SettingsHost {
     pub(crate) chrome: WindowChrome,
     pub(crate) window_action: Option<WindowAction>,
-    pub(crate) drag_area: Option<optics_ui::Rect>,
+    pub(crate) drag_area: Option<portico_ui::Rect>,
     modules: ModuleRegistry,
     navigation: navigation::Navigation,
     snapshot: Option<SettingsSnapshot>,
@@ -84,7 +84,7 @@ pub struct SettingsHost {
     selected: ModuleId,
     search: TextBuf,
     /// A Ctrl+F request waiting for the next sidebar build, where the search
-    /// field's scoped optics-ui id is known.
+    /// field's scoped portico-ui id is known.
     focus_search: bool,
     /// A menu or popover was open when the last frame finished building.
     pub(crate) redraw: bool,
@@ -102,7 +102,7 @@ pub struct SettingsHost {
     pub(crate) has_portrait_photo: bool,
     pub(crate) wallpaper_picked: Option<crate::kit::WallpaperPick>,
     pub(crate) wallpaper_status: Option<kit::WallpaperPreviewStatus>,
-    pub(crate) font_samples: std::collections::BTreeMap<String, optics_ui::IconId>,
+    pub(crate) font_samples: std::collections::BTreeMap<String, portico_ui::IconId>,
     pub(crate) palettes: crate::app::appearance::Palettes,
     pub(crate) palette_request: Option<(String, tessera_theme::ColorTheme)>,
     pub(crate) palette_error: Option<Message>,
@@ -350,14 +350,14 @@ impl SettingsHost {
     }
 
     /// Focus the search field on the next frame. The request is applied while
-    /// the sidebar builds, because optics-ui widget ids are scoped to their
+    /// the sidebar builds, because portico-ui widget ids are scoped to their
     /// container and cannot be resolved from outside the frame.
     pub fn focus_search(&mut self) {
         self.focus_search = true;
     }
 
     /// Escape, before the frame sees it. An open menu is the innermost
-    /// transient and is dismissed first (by optics-ui, so the key passes
+    /// transient and is dismissed first (by portico-ui, so the key passes
     /// through); otherwise Escape clears the search query. Returns whether
     /// the host consumed the key.
     pub fn escape(&mut self) -> bool {

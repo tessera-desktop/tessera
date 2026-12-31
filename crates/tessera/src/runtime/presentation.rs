@@ -245,7 +245,7 @@ impl CompositorRuntime<'_> {
         // same frame, allowing direct scanout without a one-frame composite
         // lag.
         self.sync_shell_and_ipc_snapshots();
-        // Report the output scale so optics-ui rasterises chrome crisply on a
+        // Report the output scale so portico-ui rasterises chrome crisply on a
         // HiDPI host; layout and input stay in logical pixels.
         self.shell.set_scale(scale);
         self.enforce_backdrop_capability();

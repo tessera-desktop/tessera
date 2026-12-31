@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::kit::ZoneEvent;
-use optics_ui::MouseButton;
+use portico_ui::MouseButton;
 use tessera_desktop::dock::DockPosition;
 use tessera_desktop::hot_zone::{
     Corner, EdgeOffset, HotZoneBinding, HotZonePlace, HotZonePolicy, HotZoneTarget, HotZoneTrigger,

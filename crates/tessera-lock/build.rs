@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Link the native session dependencies and preserve local Optics rpaths.
+//! Link the native session dependencies and preserve local Portico and Optics rpaths.
 
 #[path = "../../scripts/optics_link.rs"]
 mod optics_link;

@@ -1,6 +1,6 @@
 use super::AppearanceModule;
 use crate::kit::{self, Kit, metrics, weight};
-use optics_ui::{Align, Frame, LayoutOpts};
+use portico_ui::{Align, Frame, LayoutOpts};
 use tessera_i18n::Message;
 
 impl AppearanceModule {
@@ -59,7 +59,7 @@ impl AppearanceModule {
                 width: kit.width,
                 height: h,
                 bg: kit.palette().card,
-                corner_radii: optics_ui::CornerRadii::uniform(m.card_radius),
+                corner_radii: portico_ui::CornerRadii::uniform(m.card_radius),
                 ..Default::default()
             })
             .id_label("desktop-preview", i18n.text(Message::WallpaperPreview))

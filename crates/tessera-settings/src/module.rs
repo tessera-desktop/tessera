@@ -11,7 +11,7 @@
 //! in-process `.so`; the metadata and state model here are what such a
 //! protocol would carry.
 
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::settings::{SettingsAction, SettingsSnapshot};
 use tessera_i18n::{Localizer, Message};
 

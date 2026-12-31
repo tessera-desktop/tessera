@@ -1,13 +1,13 @@
-//! optics-ui theme factories for product-level surfaces.
+//! portico-ui theme factories for product-level surfaces.
 
-use optics_ui::{Color, Shadow, Theme};
+use portico_ui::{Color, Shadow, Theme};
 
 use crate::Design;
 use crate::mosaic::CORE;
 
 pub use tessera_theme::PRESETS;
 
-/// Keep geometry and text metrics identical across Optics hosts. A zero border
+/// Keep geometry and text metrics identical across Portico hosts. A zero border
 /// and focus width make the toolkit lift the input fill on keyboard focus.
 fn controls(base: Theme, edge_width: f32) -> Theme {
     base.with_font_size(CORE.typography.body)
@@ -21,7 +21,7 @@ fn controls(base: Theme, edge_width: f32) -> Theme {
         .with_focus_ring_width(2.0 * edge_width)
 }
 
-/// Apply the shared compact menu appearance to an existing optics-ui theme.
+/// Apply the shared compact menu appearance to an existing portico-ui theme.
 #[must_use]
 pub fn menu(base: Theme, design: &Design) -> Theme {
     controls(base, design.surfaces.menu.border_width)
@@ -47,7 +47,7 @@ pub fn menu_disabled(menu: Theme, design: &Design) -> Theme {
 
 /// The application theme used by System Settings and trusted chrome surfaces.
 ///
-/// The optics-ui base must match the design's scheme: it supplies the widget
+/// The portico-ui base must match the design's scheme: it supplies the widget
 /// defaults the tokens below do not override (caret, selection, focus ring),
 /// which would sit on the wrong tonal side otherwise.
 #[must_use]
@@ -77,14 +77,14 @@ pub fn application(design: &Design) -> Theme {
         .with_scrollbar_radius(design.radii.scrollbar)
         // Thumb-only bar: a permanent track strip reads as a stray divider
         // on cards and chrome surfaces. The scheme-correct rest/hover/active
-        // thumb ramp comes from the optics-ui base theme.
+        // thumb ramp comes from the portico-ui base theme.
         .with_scrollbar_track_color(Color::TRANSPARENT)
 }
 
-/// The scheme-correct optics-ui base with the resolved text and accent colors.
+/// The scheme-correct portico-ui base with the resolved text and accent colors.
 ///
-/// Hosts that own the optics-ui context push this onto `Ui::set_theme` when the
-/// desktop scheme changes so bare optics-ui widgets — vector icons and anything
+/// Hosts that own the portico-ui context push this onto `Ui::set_theme` when the
+/// desktop scheme changes so bare portico-ui widgets — vector icons and anything
 /// not explicitly styled — draw on the same tonal side as the design
 /// instead of the creation-time dark token set. It deliberately carries no
 /// background or border colors: components supply their own

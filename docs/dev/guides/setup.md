@@ -7,9 +7,9 @@ How to build and run tessera for development.
 | Requirement | Notes |
 |-------------|-------|
 | Rust toolchain | `rustc` and `cargo`, edition 2024 (1.89+) |
-| Optics `0.0.136` | Session launchers install the locked native release in a private cache. Cross-repository development uses a sibling checkout. |
+| Optics `0.0.139` and Portico `0.0.2` | Session launchers install the locked native release in a private cache. Cross-repository development uses both local checkouts. |
 | Git, Python 3.11+ and `readelf` | Session launchers verify the resolved source and the resulting ELF dependencies |
-| Meson, Ninja, pkg-config and a C23 compiler | To build Optics and `tessera-material` (Clang 19+ recommended, or GCC 15+ for C23 `#embed`) |
+| Meson, Ninja, pkg-config and a C23 compiler | To build Optics, Portico and `tessera-material` (Clang 19+ recommended, or GCC 15+ for C23 `#embed`) |
 | Slang compiler | `slangc` 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) compiles Optics and Tessera's native shaders |
 | SPIR-V validator | `spirv-val` from SPIRV-Tools; the shader toolchain validates every artifact at build time |
 | Vulkan 1.3 runtime and loader | gfx is Vulkan-first |
@@ -29,7 +29,7 @@ everything below this table follows from it.
 | You are… | Workflow | Why |
 |----------|----------|-----|
 | **Contributing to Tessera only** | [Canonical workflow](#canonical-workflow-contributor) | Session launchers prepare the pinned release automatically. Direct Cargo builds use installed native libraries. |
-| **Maintaining Tessera and Optics together** | [Local workflow](#local-workflow-dual-maintainer) | You isolate the live sibling Optics patch, lockfile, and target directory in a linked Tessera worktree. |
+| **Maintaining Tessera, Optics and Portico together** | [Local workflow](#local-workflow-dual-maintainer) | You isolate both patches, lockfile, and target directory in a linked Tessera worktree. |
 
 ### How the two roles differ
 
@@ -39,12 +39,12 @@ checkout without one forcing its setup on the other:
 
 | Concern | Canonical workflow | Local workflow |
 |---------|--------------------|----------------|
-| Rust bindings | Locked Optics `0.0.136` Git source (`features = ["static"]`) | `[patch]` entries for `../optics/crates` |
-| Native linkage | Static `liboptics_*.a` archives by default (override with `OPTICS_DYNAMIC=1`) | Shared `liboptics_*.so` from `../optics/build` via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
+| Rust bindings | Locked Optics and Portico Git sources (`features = ["static"]`) | `[patch]` entries for both crate trees |
+| Native linkage | Static Optics and Portico archives by default (override with `OPTICS_DYNAMIC=1`) | Shared libraries from both build trees via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
 | `.cargo/config.toml` | Absent | A copy of `.cargo/optics-local.toml` |
 | `Cargo.lock` | Canonical and committed | Worktree-local and excluded from commits |
 | `target/` | Primary worktree cache | Linked-worktree cache |
-| Sibling `../optics` required | No | Yes |
+| Local framework checkouts required | No | Yes |
 | Default launcher profile | `release` | `release-fast` |
 
 The root `Cargo.toml` always records the canonical Git dependencies.
@@ -61,17 +61,17 @@ Cargo patch selects the source. The helper checks the resolved bindings
 with `cargo metadata` and rejects a mixed graph. Only the local branch may use the patch.
 
 - **Canonical** — Cargo resolves with `--locked`. A cold build downloads
-  the release, verifies its Git commit, builds it with Meson and installs
-  it under `${XDG_CACHE_HOME:-$HOME/.cache}/tessera/optics`, keyed by version,
-  commit and architecture. The wrapper selects the verified prefix with
-  `OPTICS_PREBUILT_DIR` and uses its static archives even when a sibling checkout exists. Before reuse it
+  both releases, verifies the Git commits, builds with Meson and installs
+  under `${XDG_CACHE_HOME:-$HOME/.cache}/tessera/graphics`, keyed by both
+  commits and architecture. The wrapper selects the verified prefix with
+  `OPTICS_PREBUILT_DIR` and `PORTICO_PREBUILT_DIR` for static linkage. Before reuse it
   checks the installed files against a SHA-256 manifest. A missing or damaged
   cache requires an online rebuild. A failed download or a commit mismatch stops
   the build. Set `CARGO_NET_OFFLINE=true` to require a
   warm native cache and existing Cargo dependencies.
 - **Local** — Setup refreshes the local lock explicitly. Session builds validate the patch and use `--locked`.
-  It runs Meson in the patched checkout, configuring `build/` on first use, and
-  links the shared libraries. Use direct Cargo commands for manual Optics
+  They run Meson in both patched checkouts, configure `build/` on first use and
+  link the shared libraries. Use direct Cargo commands for manual linkage
   overrides. Launchers select linkage independently of the profile.
 
 [with-optics.sh](../../../scripts/with-optics.sh) prepares the same environment
@@ -92,43 +92,26 @@ The instructions below also cover plain Cargo commands.
 
 ### Local workflow (dual maintainer)
 
-For joint development with Optics, follow the
+For joint development with Optics and Portico, follow the
 [worktree setup](local-worktree.md#workspace-setup) once. Run the commands
 below from the linked `workspace/tessera-local/` checkout. Keep the local
 lockfile unstaged and rerun setup when the patch changes.
 
-The Rust bindings build against the unified optics Meson build tree, so build
-`liboptics_gfx`, `liboptics_text`, and `liboptics_ui` first:
-
-```bash
-meson compile -C ../optics/build
-```
-
-If a build tree does not exist yet, configure it once before compiling:
-
-```bash
-meson setup ../optics/build ../optics -Dtests=false -Dbuildtype=debugoptimized
-```
-
-`debugoptimized` keeps assertions but compiles the C libraries with `-O2`;
-a plain `debug` (`-O0`) build is visibly slow on HiDPI outputs. An existing
-tree can be switched in place with `meson configure ../optics/build
--Dbuildtype=debugoptimized && meson compile -C ../optics/build`.
-
-Set `OPTICS_BUILD_DIR` to the Meson build directory. The local Cargo template
-sets it to `../optics/build`. Leave source overrides unset so the bindings,
-material filters and shaders use the headers selected by
-`meson-uninstalled/optics-gfx-uninstalled.pc`,
-`meson-uninstalled/optics-ui-uninstalled.pc`, and
-`meson-uninstalled/optics-text-uninstalled.pc`.
-
-Verify the patched graph and run the locked checks:
+Use the wrapper to configure missing Meson trees, rebuild the shared
+libraries in dependency order and run the locked checks.
 
 ```bash
 python3 -B scripts/dev.py doctor
-cargo check --locked
-cargo nextest run --locked
+./scripts/with-optics.sh cargo check --locked
+./scripts/with-optics.sh cargo nextest run --locked
 ```
+
+The template sets `OPTICS_BUILD_DIR` and `PORTICO_BUILD_DIR` to each
+checkout's `build/`. Portico needs the Optics `build/meson-uninstalled`
+directory on Meson's `pkg_config_path` and its render and UI layers enabled.
+Leave source overrides unset so bindings and shaders use the same headers
+as the native libraries. For an existing build, inspect `meson configure`
+in each tree if the linked dependencies differ from the selected paths.
 
 The local lockfile and target directory remain inside the linked worktree.
 Follow
@@ -138,15 +121,10 @@ for daily commits, rebases, release promotion, and merging `local` into
 
 ### Canonical workflow (contributor)
 
-For everyone contributing to Tessera only. You do **not** need a sibling
-`optics` checkout. Build the matching Optics `0.0.136` once so its native
-libraries, headers, and `.pc` files land in the system paths, then drive Tessera
-with ordinary `cargo` commands against the locked bindings.
-
-Follow the [native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
-when the pinned Optics commit changes. All three modules must report `0.0.136`.
-
-**Daily development** needs no further Optics work — just Cargo:
+For plain Cargo commands, follow the
+[native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
+when either pinned revision changes. The Optics modules should report
+`0.0.139` and the Portico modules `0.0.2`.
 
 ```bash
 cargo run --locked -p tessera          # build & run (see Build and run below)
@@ -160,7 +138,7 @@ recipes (including zero-C-dependency native-free test execution) and
 [Surface Verification](verification/surface-verification.md) for the lock and Settings previews.
 
 This is the exact boundary the full CI job exercises: it installs the pinned
-Optics C libraries, verifies their `pkg-config` metadata, and builds the
+Optics and Portico C libraries, verifies their `pkg-config` metadata, and builds the
 locked remote Rust bindings without any local Cargo override.
 
 Building distribution packages is a separate concern with its own rules
@@ -264,7 +242,7 @@ workspace and headless rendering.
 See [local test commands](../standards/testing.md#local-test-commands) and the
 [kernel-level sandbox tests](../standards/testing.md#kernel-level-sandbox-tests).
 `tessera-desktop` and `tessera-wayland` unit tests run without the gfx
-dependency; the rest need either the sibling Optics Meson tree in the local
+dependency; the rest need either both Meson trees in the local
 workflow or the installed libraries in the canonical workflow.
 
 ## Troubleshooting
@@ -274,11 +252,11 @@ workflow or the installed libraries in the canonical workflow.
 | `cannot connect to host Wayland display` | `$WAYLAND_DISPLAY` is unset or points at no compositor |
 | `$XDG_RUNTIME_DIR is unset` | Log in through PAM/logind; do not create a shared runtime directory under `/tmp` |
 | DRM runner rejects root | Log in as the normal seat user; do not bypass logind or seatd with `sudo` |
-| Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | In the local workflow, build the sibling tree; in the canonical workflow, install the matching Optics release |
+| Missing an `optics-gfx`, `portico-ui`, or `optics-text` pkg-config file | In the local workflow, build both trees; in the canonical workflow, install the matching Optics and Portico releases |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH`; the shader stack no longer uses `glslangValidator` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.136` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.139` validates every shader artifact |
 | `vkCreateSwapchainKHR: function pointer was NULL` | `VK_KHR_swapchain` not enabled; the backend requests it, so check the gfx device extensions |
-| `error while loading shared libraries: liboptics_gfx*.so` / `liboptics_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
+| `error while loading shared libraries: liboptics_gfx*.so` / `libportico_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
 | `Interaction Domain cgroup isolation is unavailable` | Run Tessera in the packaged systemd user service; a shared terminal scope cannot satisfy controller delegation |
 
 ## See Also

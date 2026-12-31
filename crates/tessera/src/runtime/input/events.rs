@@ -115,9 +115,12 @@ impl CompositorRuntime<'_> {
         let mut input = tessera_shell::component::Input::default();
         input.set_display_size(self.input_acc.display_size.0, self.input_acc.display_size.1);
         input.set_cursor(self.input_acc.cursor.0, self.input_acc.cursor.1);
-        input.set_mouse_down(optics_ui::MouseButton::Left, self.input_acc.mouse_down[0]);
-        input.set_mouse_down(optics_ui::MouseButton::Right, self.input_acc.mouse_down[1]);
-        input.set_mouse_down(optics_ui::MouseButton::Middle, self.input_acc.mouse_down[2]);
+        input.set_mouse_down(portico_ui::MouseButton::Left, self.input_acc.mouse_down[0]);
+        input.set_mouse_down(portico_ui::MouseButton::Right, self.input_acc.mouse_down[1]);
+        input.set_mouse_down(
+            portico_ui::MouseButton::Middle,
+            self.input_acc.mouse_down[2],
+        );
         let mut shell_scroll = (0.0_f32, 0.0_f32);
         let mut shell_scroll_pixels = (0.0_f32, 0.0_f32);
         let pointer_before = self.input_acc.cursor;
@@ -281,12 +284,12 @@ impl CompositorRuntime<'_> {
                         self.double_super.on_other_input();
                     }
                     // Map Linux BTN_* codes (0x110=left, 0x111=right,
-                    // 0x112=middle) to optics-ui's MouseButton. Other buttons
+                    // 0x112=middle) to portico-ui's MouseButton. Other buttons
                     // are dropped; the chrome only consumes these three.
                     let mapped = match button {
-                        0x110 => Some(optics_ui::MouseButton::Left),
-                        0x111 => Some(optics_ui::MouseButton::Right),
-                        0x112 => Some(optics_ui::MouseButton::Middle),
+                        0x110 => Some(portico_ui::MouseButton::Left),
+                        0x111 => Some(portico_ui::MouseButton::Right),
+                        0x112 => Some(portico_ui::MouseButton::Middle),
                         _ => None,
                     };
                     if let Some(b) = mapped {
@@ -418,12 +421,12 @@ impl CompositorRuntime<'_> {
                 PointerAxis(frame) => {
                     use tessera_primitives::input::PointerAxisSource;
                     // Wayland axis values are positive for a downward
-                    // scroll gesture, while optics-ui input follows the
+                    // scroll gesture, while portico-ui input follows the
                     // conventional UI delta contract in which scrolling
                     // down is negative (its scroll containers apply
                     // `offset -= delta`). Invert once at this platform
                     // boundary, the same way window does for standalone
-                    // optics-ui apps.
+                    // portico-ui apps.
                     if matches!(
                         frame.source,
                         Some(PointerAxisSource::Wheel | PointerAxisSource::WheelTilt)

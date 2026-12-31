@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use optics_ui::{Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Frame, Input, LayoutOpts, Rect};
 
 use crate::types::{CapabilityFamily, CapabilityPickParams, CapabilityPickResult};
 use tessera_design::{Design, materials, themes};
@@ -445,8 +445,8 @@ impl Chrome for CapabilityPrompt {
         }
         let display = input.display_size();
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
         if !crate::consent::fits(layout.panel, display, self.modal_reserved) {
@@ -485,7 +485,7 @@ impl Chrome for CapabilityPrompt {
                 frame.row().with_opts(&stretch(layout.title)).show(|frame| {
                     frame.label_with(
                         &title,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -514,7 +514,7 @@ impl Chrome for CapabilityPrompt {
                         .show(|frame| {
                             frame.label_with(
                                 &warning,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.label,
                                     ..Default::default()
                                 },
@@ -574,7 +574,7 @@ impl Chrome for CapabilityPrompt {
                     rect,
                     LayoutOpts {
                         bg,
-                        corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
+                        corner_radii: portico_ui::CornerRadii::uniform(design.radii.control),
                         ..materials::transparent()
                     },
                 ),
@@ -591,7 +591,7 @@ impl Chrome for CapabilityPrompt {
                     &materials::chrome_place(
                         chevron_rect(rect),
                         LayoutOpts {
-                            padding: optics_ui::Insets::ZERO,
+                            padding: portico_ui::Insets::ZERO,
                             ..materials::transparent()
                         },
                     ),
@@ -600,7 +600,7 @@ impl Chrome for CapabilityPrompt {
                         frame.centered(rect.w, rect.h, |frame| {
                             frame.label_with(
                                 chevron,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.footnote,
                                     ..Default::default()
                                 },
@@ -623,8 +623,8 @@ impl Chrome for CapabilityPrompt {
                         },
                         border: design.colors.application_border,
                         border_width: design.strokes.hairline,
-                        corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
-                        padding: optics_ui::Insets::ZERO,
+                        corner_radii: portico_ui::CornerRadii::uniform(design.radii.control),
+                        padding: portico_ui::Insets::ZERO,
                         ..materials::surface_layout()
                     },
                 ),
@@ -633,12 +633,12 @@ impl Chrome for CapabilityPrompt {
                         frame.centered(check_rect.w, check_rect.h, |frame| {
                             if checked {
                                 frame.push_style(
-                                    optics_ui::Style::new().with_fg(design.colors.on_accent),
+                                    portico_ui::Style::new().with_fg(design.colors.on_accent),
                                 );
                             }
                             frame.label_with(
                                 glyph,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.label,
                                     ..Default::default()
                                 },
@@ -675,7 +675,7 @@ impl Chrome for CapabilityPrompt {
                         .show(|frame| {
                             frame.label_with(
                                 &label,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.body,
                                     ..Default::default()
                                 },
@@ -683,7 +683,7 @@ impl Chrome for CapabilityPrompt {
                             if gated {
                                 frame.label_with(
                                     GATED_MARK,
-                                    &optics_ui::LabelOpts {
+                                    &portico_ui::LabelOpts {
                                         size: design.typography.footnote,
                                         ..Default::default()
                                     },
@@ -702,7 +702,7 @@ impl Chrome for CapabilityPrompt {
                     frame.row().with_opts(&stretch(legend)).show(|frame| {
                         frame.label_with(
                             GATED_LEGEND,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.footnote,
                                 ..Default::default()
                             },
@@ -741,7 +741,7 @@ impl Chrome for CapabilityPrompt {
             self.press_at(x, y, display, out);
         }
 
-        // Shell input carries optics-ui-convention scroll deltas: scrolling down
+        // Shell input carries portico-ui-convention scroll deltas: scrolling down
         // is negative. Negate so wheel-down advances the list downward.
         let (_, scroll_y) = input.scroll();
         let (_, scroll_pixels_y) = input.scroll_pixels();

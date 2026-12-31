@@ -12,7 +12,7 @@
 //!    the wrong alpha space, or guess a convention: those decisions exist here
 //!    exactly once.
 //!
-//! The crate deliberately has no gfx/optics-ui edge. It owns bytes and pixels, not
+//! The crate deliberately has no gfx/portico-ui edge. It owns bytes and pixels, not
 //! GPU resources, so the compositor, the shell, and any future surface decode
 //! an asset the same way without sharing a renderer.
 

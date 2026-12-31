@@ -1,8 +1,8 @@
-//! Optics hosts the field as an application-owned editing surface. The same
+//! Portico hosts the field as an application-owned editing surface. The same
 //! measured prefix determines the visible caret and the IME anchor.
 use super::*;
 use crate::widgets::geom::contains;
-use optics_ui::{Align, Color, Frame, Insets, LabelOpts, LayoutOpts, Rect};
+use portico_ui::{Align, Color, Frame, Insets, LabelOpts, LayoutOpts, Rect};
 use tessera_design::{Design, materials::chrome_place};
 
 fn hit(text: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {

@@ -7,7 +7,7 @@
 //! against the mount, the shared resting privacy capsule geometry (ADR-0327),
 //! and the marks they draw.
 
-use optics_ui::{Align, Color, CornerRadii, Frame, LabelOpts, LayoutOpts, Rect};
+use portico_ui::{Align, Color, CornerRadii, Frame, LabelOpts, LayoutOpts, Rect};
 use tessera_design::icons::Glyph;
 use tessera_design::{Design, materials};
 #[cfg(test)]
@@ -322,7 +322,7 @@ pub(super) fn text_at(
                 .with_opts(&LayoutOpts {
                     width: rect.w,
                     height: rect.h,
-                    padding: optics_ui::Insets::ZERO,
+                    padding: portico_ui::Insets::ZERO,
                     align,
                     cross: Align::Center,
                     ..Default::default()
@@ -334,7 +334,7 @@ pub(super) fn text_at(
                             size,
                             weight,
                             max_width: rect.w,
-                            overflow: optics_ui::TextOverflow::Ellipsis,
+                            overflow: portico_ui::TextOverflow::Ellipsis,
                             ..Default::default()
                         },
                     );
@@ -401,7 +401,7 @@ pub(super) fn gauge_at(frame: &mut Frame, rect: Rect, battery: &BatteryReading, 
                 border: ink.with_alpha(150),
                 border_width: 1.25,
                 corner_radii: CornerRadii::uniform(3.5),
-                padding: optics_ui::Insets::ZERO,
+                padding: portico_ui::Insets::ZERO,
                 ..materials::surface_layout()
             },
         ),

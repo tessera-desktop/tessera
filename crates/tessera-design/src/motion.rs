@@ -1,7 +1,7 @@
-//! Product motion profiles. Optics integrates every step. The caller owns
+//! Product motion profiles. Portico integrates every step. The caller owns
 //! position, velocity, targets, clocks and frame scheduling (ADR-0342).
 
-use optics_ui::motion::{Spring, SpringParams, approach};
+use portico_ui::motion::{Spring, SpringParams, approach};
 
 /// A response and its stop rule, measured in the units of the animated value.
 #[derive(Clone, Copy, Debug)]
@@ -76,7 +76,7 @@ pub struct Follow(f32);
 impl Follow {
     #[must_use]
     pub fn advance(self, mut value: f32, target: f32, dt: f32, reduced: bool) -> f32 {
-        // Match Optics' spring catch-up budget. Its scalar approach clamps
+        // Match Portico's spring catch-up budget. Its scalar approach clamps
         // each individual step to 1/30 s, so a late frame needs at most three.
         let elapsed = dt.clamp(0.0, 0.1);
         let steps = ((elapsed * 30.0).ceil() as u32).clamp(1, 3);

@@ -17,7 +17,7 @@ mod auth;
 use auth::Auth;
 pub use auth::{AuthEvent, AuthPromptParams, AuthUpdate};
 
-use optics_ui::{Align, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Align, Frame, Input, LayoutOpts, Rect};
 
 use crate::types::SecretPromptParams;
 use tessera_design::{Design, materials, themes};
@@ -297,7 +297,7 @@ fn masked_field(frame: &mut Frame, buffer: &str, field: Rect, design: Design) {
                     frame.spacer(12.0);
                     frame.label_with(
                         &masked,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.body,
                             ..Default::default()
                         },
@@ -316,7 +316,7 @@ fn masked_field(frame: &mut Frame, buffer: &str, field: Rect, design: Design) {
             },
             LayoutOpts {
                 bg: design.colors.application_text,
-                padding: optics_ui::Insets::ZERO,
+                padding: portico_ui::Insets::ZERO,
                 ..materials::surface_layout()
             },
         ),
@@ -354,8 +354,8 @@ impl Chrome for SecretPrompt {
         }
         let display = input.display_size();
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let design = self.design;
         let layout = PromptLayout::for_display(display, self.modal_reserved, self.reason.is_some());
 
@@ -381,7 +381,7 @@ impl Chrome for SecretPrompt {
                 frame.row().with_opts(&stretch(layout.title)).show(|frame| {
                     frame.label_with(
                         &title,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -404,7 +404,7 @@ impl Chrome for SecretPrompt {
                     frame.row().with_opts(&stretch(reason_rect)).show(|frame| {
                         frame.label_with(
                             &reason,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.label,
                                 ..Default::default()
                             },

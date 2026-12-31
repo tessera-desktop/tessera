@@ -5,7 +5,7 @@
 
 pub(crate) use super::*;
 
-pub(crate) use optics_ui::{Icon, IconId};
+pub(crate) use portico_ui::{Icon, IconId};
 pub(crate) use tessera_design::materials::{chrome_place, sized, transparent};
 
 mod audio;
@@ -195,7 +195,7 @@ impl Dial {
         let original = f.theme();
         f.set_theme(themes::hud(&hud));
         let mut tip_body = materials::surface(&self.design, SurfaceRole::Tooltip);
-        tip_body.corner_radii = optics_ui::CornerRadii::uniform(8.0);
+        tip_body.corner_radii = portico_ui::CornerRadii::uniform(8.0);
         materials::place_floating(
             f,
             "dial-tooltip",

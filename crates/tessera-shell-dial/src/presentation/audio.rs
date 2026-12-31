@@ -369,11 +369,11 @@ fn render_capture_banner(
         .with_opts(&LayoutOpts {
             width,
             height: CAPTURE_BANNER_H,
-            corner_radii: optics_ui::CornerRadii::uniform(10.0),
+            corner_radii: portico_ui::CornerRadii::uniform(10.0),
             bg: hud.surface_recessed,
             border,
             border_width,
-            padding: optics_ui::Insets::all(8.0),
+            padding: portico_ui::Insets::all(8.0),
             cross: Align::Center,
             gap: 6.0,
             ..Default::default()
@@ -396,7 +396,7 @@ fn render_audio_device_rows<T>(
     key_of: impl Fn(&T) -> &str,
     description_of: impl Fn(&T) -> &str,
     is_default_of: impl Fn(&T) -> bool,
-    icon_of: impl Fn(&T) -> optics_ui::IconId,
+    icon_of: impl Fn(&T) -> portico_ui::IconId,
     intent_of: impl Fn(&T) -> Option<SystemAction>,
     out: &mut ChromeEvents,
 ) {
@@ -428,7 +428,7 @@ fn render_audio_device_rows<T>(
                             width,
                             height: DETAIL_ROW_H,
                             padding: DETAIL_ROW_PADDING,
-                            corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                            corner_radii: portico_ui::CornerRadii::uniform(12.0),
                             style: hud.interaction.row_style(is_default),
                             bg: if is_default {
                                 hud.selection_surface
@@ -524,7 +524,7 @@ fn render_audio_profile_sections(
                                         width,
                                         height: DETAIL_ROW_H,
                                         padding: DETAIL_ROW_PADDING,
-                                        corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                                        corner_radii: portico_ui::CornerRadii::uniform(12.0),
                                         style: hud.interaction.row_style(is_active),
                                         bg: if is_active {
                                             hud.selection_surface

@@ -29,10 +29,10 @@ compositor tutorial does not clone, build, or install that package.
 ```
 
 The launcher builds Tessera and its companion programs together. On a
-standard checkout, the first build downloads the pinned Optics release,
-verifies its commit and installs it in your user cache. Subsequent runs
+standard checkout, the first build downloads Optics and Portico,
+verifies both pinned commits and installs the libraries in your user cache. Subsequent runs
 reuse that installation. The default Cargo profile is `release`. A worktree
-with the local Optics patch uses the sibling shared libraries and
+with the local Cargo patches uses both projects’ shared libraries and
 `release-fast`.
 
 The nested window has its own configuration, data, state and IPC socket.

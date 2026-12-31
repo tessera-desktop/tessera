@@ -3,7 +3,7 @@
 Foundations define the values from which every Tessera-owned surface is built.
 They are semantic product policy, not a bag of visual constants. Generic
 drawing capabilities remain in Optics; adopted Tessera values live in
-`tessera-theme` and `tessera-design`. Shared motion math lives in `optics_ui::motion`.
+`tessera-theme` and `tessera-design`. Shared motion math lives in `portico_ui::motion`.
 
 ## Inventory
 
@@ -14,7 +14,7 @@ drawing capabilities remain in Optics; adopted Tessera values live in
 | 1.3 | [Shape and Border](shape-and-border.md) | Adopted | `Radii`, `Strokes`, and surface-role geometry |
 | 1.4 | [Elevation and Materials](elevation-and-materials.md) | Adopted | Material factories and surface roles |
 | 1.5 | [Typography](typography.md) | Partial | `TypeScale`; typeface and text-scale propagation remain incomplete |
-| 1.6 | [Motion](motion.md) | Partial | Window transition policy and `optics_ui::motion` |
+| 1.6 | [Motion](motion.md) | Partial | Window transition policy and `portico_ui::motion` |
 | 1.7 | [Assets](assets.md) | Partial | XDG icon resolution, [cursor families](cursors.md), and owner-local media |
 | 1.8 | [Multimodal Feedback](multimodal-feedback.md) | Partial | Session feedback policy, sound cues and native playback. Haptics remain unimplemented |
 

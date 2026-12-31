@@ -9,7 +9,7 @@ surface role based on its function.
 Every chrome body uses the active theme, accent override, scheme, effective
 material and contrast in the `tessera-design` snapshot (ADR-0252,
 ADR-0253). `Opaque` (solid) is the default material: one rounded-rect fill plus
-an analytic GPU elevation shadow (`optics_ui::Shadow`) with no backdrop capture
+an analytic GPU elevation shadow (`portico_ui::Shadow`) with no backdrop capture
 and no wireframe border. Backdrop-sampling materials (`Frosted`, `LiquidGlass`)
 opt into the compositor's backdrop pipeline when selected and permitted by
 power and contrast ceilings.
@@ -59,7 +59,7 @@ A floating panel uses three quarters of that reach.
 
 ## Ownership boundary
 
-`tessera-design` owns semantic surface parameters and pure `optics-ui` option
+`tessera-design` owns semantic surface parameters and pure `portico-ui` option
 factories. The compositor connects those parameters to rendering. This boundary
 follows [ADR-0139](../../../adr/0139-animation-effect-placement.md).
 

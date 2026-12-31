@@ -9,7 +9,7 @@
 //! classic page shows its support code.
 
 use optics_gfx::CanvasCommands;
-use optics_ui::{Align, Rect};
+use portico_ui::{Align, Rect};
 
 use crate::profile::clock_strings;
 use crate::render::{LockBackground, LockVisual};
@@ -60,7 +60,7 @@ impl StylePainter for BsodPainter {
 
     fn paint_clock(
         &self,
-        _ui: &mut optics_ui::Frame,
+        _ui: &mut portico_ui::Frame,
         _frame: &FramePresentation<'_>,
         _clock: &str,
         _date: &str,
@@ -69,7 +69,7 @@ impl StylePainter for BsodPainter {
         // the QR code, eliminating isolated corner clutter.
     }
 
-    fn paint_identity(&self, ui: &mut optics_ui::Frame, frame: &FramePresentation<'_>) {
+    fn paint_identity(&self, ui: &mut portico_ui::Frame, frame: &FramePresentation<'_>) {
         let layout = bsod_layout(frame.logical.0 as f32, frame.logical.1 as f32);
         let alpha = (255.0 * frame.progress) as u8;
         let white = lock_theme(
@@ -97,7 +97,7 @@ impl StylePainter for BsodPainter {
             |ui| {
                 ui.label_with(
                     copy.face,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: layout.face_size,
                         ..Default::default()
                     },
@@ -123,7 +123,7 @@ impl StylePainter for BsodPainter {
                 |ui| {
                     ui.label_with(
                         line,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: layout.headline_size,
                             ..Default::default()
                         },
@@ -154,7 +154,7 @@ impl StylePainter for BsodPainter {
             |ui| {
                 ui.label_with(
                     &counter_line(counter, frame.state),
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: layout.counter_size,
                         ..Default::default()
                     },
@@ -187,7 +187,7 @@ impl StylePainter for BsodPainter {
                 |ui| {
                     ui.label_with(
                         line,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: layout.support_size,
                             ..Default::default()
                         },

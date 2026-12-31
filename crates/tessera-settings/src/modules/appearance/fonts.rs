@@ -1,7 +1,7 @@
 //! Font descriptions can contain a style, a point size and fallback families.
 //! Keep the original description until the user explicitly changes a component.
 use crate::kit::{self, Group, metrics};
-use optics_ui::patterns::{ComboBox, ComboBoxItem};
+use portico_ui::patterns::{ComboBox, ComboBoxItem};
 use tessera_design::icons::Glyph;
 use tessera_i18n::Message;
 
@@ -55,7 +55,7 @@ pub(super) fn row(
             width - size_w - gap
         };
         f.row()
-            .with_opts(&optics_ui::LayoutOpts {
+            .with_opts(&portico_ui::LayoutOpts {
                 width,
                 wrap: true,
                 gap,

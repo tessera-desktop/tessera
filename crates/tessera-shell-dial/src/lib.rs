@@ -20,7 +20,7 @@
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
 use tessera_avatar::persona::{Portrait, PortraitConfig, PortraitWatcher, Profile};
 use tessera_design::motion::{EXPAND, FEEDBACK, SLIDE, SWITCH};
 use tessera_design::tokens::TypeScale;
@@ -168,8 +168,8 @@ struct TrayCellVisual {
     title: String,
     has_menu: bool,
     item_is_menu: bool,
-    texture: Option<*mut optics_ui::sys::optics_gfx_image>,
-    fallback: Option<*mut optics_ui::sys::optics_gfx_image>,
+    texture: Option<*mut portico_ui::sys::optics_gfx_image>,
+    fallback: Option<*mut portico_ui::sys::optics_gfx_image>,
 }
 
 /// Render-side cache of the shared dbusmenu tree, tagged with the worker's
@@ -1170,7 +1170,7 @@ impl Chrome for Dial {
         self.frame_prepared = false;
         let display = input.display_size();
         let cursor = input.cursor();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         let pressed = down && !self.prev_down;
         self.prev_down = down;
         if !self.presented() {
@@ -1193,7 +1193,7 @@ impl Chrome for Dial {
         let reveal = self.reveal().clamp(0.0, 1.0);
         let shifted = sheet.shifted(reveal);
 
-        // optics-ui stamps every built node with the context opacity, so one switch
+        // portico-ui stamps every built node with the context opacity, so one switch
         // fades a card's text, icons, images, and controls together.
         self.tip_seen = false;
         let f = &mut *tessera_design::materials::fade(f, reveal);
@@ -1217,7 +1217,7 @@ impl Chrome for Dial {
                     f,
                     shifted.card,
                     cursor,
-                    input.mouse_down(optics_ui::MouseButton::Left),
+                    input.mouse_down(portico_ui::MouseButton::Left),
                     i18n,
                     out,
                 );

@@ -9,7 +9,7 @@ ordinary chrome crates) ([ADR-0021](../../docs/adr/0021-chrome-component-trait.m
 
 ## Responsibilities
 
-- Own the `optics-ui` context bound to the hosting process's `optics-gfx` device
+- Own the `portico-ui` context bound to the hosting process's `optics-gfx` device
   and drive quiescent scene capture, damage assessment, and backdrop body
   collection.
 - Define the component-agnostic [`Chrome`](src/component/mod.rs) trait (`Chrome: Any`),

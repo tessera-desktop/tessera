@@ -86,7 +86,7 @@ impl SettingsHost {
                 self.window_action = Some(action);
             }
             remaining -= 32.;
-            self.drag_area = Some(optics_ui::Rect {
+            self.drag_area = Some(portico_ui::Rect {
                 x: response.rect.x + response.rect.w,
                 w: remaining.max(0.),
                 ..response.rect
@@ -342,7 +342,7 @@ fn nav_row(
             corner_radii: CornerRadii::uniform(m.control_radius),
             cross: Align::Center,
             // The current page has no click action. Keep its fill stable
-            // while Optics independently draws the keyboard focus ring.
+            // while Portico independently draws the keyboard focus ring.
             style: p.interaction.row_style(selected),
             bg: if selected {
                 p.interaction.current

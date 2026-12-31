@@ -1,38 +1,35 @@
 # Local worktree
 
-Use one repository with a primary checkout on `main` and a linked checkout on `local`. Both consume the same tracked dependency declarations. The local worktree alone overrides the Optics source. Keep a separate Cargo target directory in each checkout.
+Use one repository with a primary checkout on `main` and a linked checkout on `local`. Both consume the same tracked dependency declarations. The local worktree alone overrides both graphics sources. Keep a separate Cargo target directory in each checkout.
 
 | Component | main | local |
 | --- | --- | --- |
-| Rust bindings | Git commit pinned in Cargo.toml and Cargo.lock | Sibling Optics crates |
-| Native libraries | Verified static installation in the user cache | Shared libraries in the sibling Meson build |
-| Cargo config | No Optics overrides | Ignored copy of [the template](../../../.cargo/optics-local.toml) |
+| Rust bindings | Git commits pinned in Cargo.toml and Cargo.lock | Optics and Portico crates |
+| Native libraries | Verified static installation in the user cache | Shared libraries in both Meson builds |
+| Cargo config | No source overrides | Ignored copy of [the template](../../../.cargo/optics-local.toml) |
 | Cargo.lock | Reviewed release graph | Patched working copy, never staged |
 
 ## Workspace setup
 
 Use the prerequisites in [Setup](setup.md).
 
-The examples use this layout under `tessera-desktop/`. Check
-`git worktree list` in either checkout for the actual paths on your machine.
-Only the local checkout needs access to Optics at `../optics`.
+The template assumes this layout. Use `git worktree list` to locate your
+checkouts. Both paths in the ignored Cargo configuration are relative to
+the Tessera root. Adjust all crate and build paths together if needed.
 
 ```text
-tessera-desktop/
-├── main/
-│   └── tessera/
-└── workspace/
-    ├── tessera-local/
-    └── optics -> ../../optics
+projects/
+├── forma/workspace/
+│   ├── optics/
+│   └── portico-local/
+└── tessera-desktop/
+    ├── main/tessera/
+    └── workspace/tessera-local/
 ```
 
 For an existing linked checkout, skip creation. If the branch exists
 without a checkout, run `git worktree add ../../workspace/tessera-local local`
 from `main/tessera/` instead of using `-b local`.
-
-If Optics lives beside `tessera-desktop/`, create the shared link once
-from `tessera-desktop/` with `ln -s ../../optics workspace/optics` when the
-path is free. You can also keep a checkout directly at `workspace/optics/`.
 
 For a fresh pair, start with a clean checkout in `main/tessera/` and run
 
@@ -58,11 +55,11 @@ Use [the session launchers](setup.md#session-builds) or run:
 ./scripts/with-optics.sh cargo nextest run --locked
 ```
 
-Launchers, doctor and the commit hook check that only the local branch uses the Optics patch. A local static build still uses patched sources. CI checks the release graph independently.
+Launchers, doctor and the commit hook check that only the local branch uses both patches. A local static build still uses patched sources. CI checks the release graph independently.
 
 ## Promote to main
 
-Review `git log main..local` and `git diff main...local`. Make sure every feature being promoted can use a published Optics release. In a clean main checkout, use `git merge --squash local` only for a fully reviewed batch, or select individual commits. Inspect the staged diff. If an approved upgrade is needed, update the Optics `rev` pins in `Cargo.toml` and refresh the canonical lock with `cargo metadata --format-version 1`. Check the graph with `python3 -B scripts/dev.py verify-graph`. Run the locked checks above and the relevant session tests before committing.
+Review `git log main..local` and `git diff main...local`. Make sure every feature being promoted can use published Optics and Portico releases. In a clean main checkout, use `git merge --squash local` only for a fully reviewed batch, or select individual commits. Inspect the staged diff. If an approved upgrade is needed, update the applicable `rev` pins in `Cargo.toml` and refresh the canonical lock with `cargo metadata --format-version 1`. Check the graph with `python3 -B scripts/dev.py verify-graph`. Run the locked checks above and the relevant session tests before committing.
 
 ## Synchronize local
 

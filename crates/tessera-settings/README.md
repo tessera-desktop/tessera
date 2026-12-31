@@ -61,7 +61,7 @@ window opening.
   - `app/frame.rs` schedules presentation and advances the caret clock. All
     pages coalesce motion and scrolling while waiting for the Wayland frame
     callback. Button and key events can trigger an immediate frame.
-  - `app/gpu.rs` — builds the Optics UI before acquiring a swapchain image.
+  - `app/gpu.rs` — builds the Portico UI before acquiring a swapchain image.
     Unchanged pointer and caret updates skip presentation. The device canvas
     requests its own repaints for gestures and animation.
   - `app/accounts.rs` resolves the current user and optional account tools on
@@ -76,9 +76,9 @@ window opening.
     the next build.
   - `app/selection.rs` and `app/clipboard.rs` handle the Wayland clipboard for text
     fields (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`). Only the newest request can
-    deliver text. Failed reads cancel the pending Optics paste.
+    deliver text. Failed reads cancel the pending Portico paste.
   - `app/appearance/samples.rs` uses Skrifa on a worker to turn a pair of
-    glyphs into an Optics icon for each font family.
+    glyphs into a Portico icon for each font family.
   - `app/link.rs` — the compositor link (below).
   - `app/instance.rs` — the per-session single-instance socket.
 

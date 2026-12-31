@@ -30,8 +30,8 @@ tessera-wallpaper = { workspace = true, features = ["renderer"] }
 tessera-env.workspace = true
 optics-gfx.workspace = true
 optics-gfx-sys.workspace = true
-optics-ui.workspace = true
-optics-ui-sys.workspace = true
+portico-ui.workspace = true
+portico-ui-sys.workspace = true
 libc.workspace = true
 log.workspace = true
 tessera-wl-client = { workspace = true, features = ["gpu"] }
@@ -46,7 +46,7 @@ optics-build.workspace = true
 pkg-config.workspace = true
 
 [package.metadata.cargo-machete]
-ignored = ["optics-gfx-sys", "optics-ui-sys", "pkg-config"]
+ignored = ["optics-gfx-sys", "portico-ui-sys", "pkg-config"]
 
 [lints]
 workspace = true

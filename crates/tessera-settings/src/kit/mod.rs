@@ -4,13 +4,13 @@
 //! group of rows, a switch, a choice, a slider — and the kit lays it out from
 //! the Settings design tokens in `tessera-design` ([`SettingsColors`],
 //! [`SettingsMetrics`], and the product type scale), so every page reads as
-//! part of the same application. The shape follows the Optics showcase
+//! part of the same application. The shape follows the Portico showcase
 //! design system: an 8 px spacing scale, a single type ramp, a tonal plane
 //! hierarchy, tonal groups, and a page column capped at a comfortable measure.
 //!
 //! # Text scale
 //!
-//! optics-ui grows every font with the accessibility text scale but leaves
+//! portico-ui grows every font with the accessibility text scale but leaves
 //! explicit geometry alone. Everything here that holds text — control
 //! heights, menu and field widths, gutters — goes through [`Kit::scaled`],
 //! and a row whose control would crowd its title stacks the control beneath
@@ -29,8 +29,8 @@ pub(crate) use controls::{
 };
 pub(crate) use tessera_design::SettingsColors as Palette;
 
-use optics_ui::IconId;
-use optics_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
+use portico_ui::IconId;
+use portico_ui::{Align, Color, CornerRadii, Frame, Insets, LayoutOpts, TextBuf};
 use tessera_design::{Design, SettingsMetrics};
 use tessera_i18n::{Localizer, Message};
 
@@ -146,7 +146,7 @@ pub(crate) struct Illustration {
 /// Everything a page needs to draw itself: resolved colors, the design
 /// tokens, the localizer, the width of the page column, and the text scale.
 pub struct Kit<'a> {
-    pub(crate) font_samples: Option<&'a std::collections::BTreeMap<String, optics_ui::IconId>>,
+    pub(crate) font_samples: Option<&'a std::collections::BTreeMap<String, portico_ui::IconId>>,
     pub(crate) palettes: Option<&'a crate::app::appearance::Palettes>,
     pub(crate) palette_request: std::cell::Cell<Option<(String, tessera_theme::ColorTheme)>>,
     pub(crate) palette_error: Option<Message>,
@@ -169,7 +169,7 @@ pub struct Kit<'a> {
     pub(crate) i18n: &'a Localizer,
     /// Outer width of the page column; cards span it.
     pub(crate) width: f32,
-    /// The accessibility text scale optics-ui applies to every font.
+    /// The accessibility text scale portico-ui applies to every font.
     pub(crate) text_scale: f32,
 }
 
@@ -340,7 +340,7 @@ impl<'a> Kit<'a> {
         self.scaled(metrics().control_height)
     }
 
-    /// The rendered width of `text` at the logical `size`. optics-ui's
+    /// The rendered width of `text` at the logical `size`. portico-ui's
     /// measurement does not apply the text scale; rendering does.
     pub(crate) fn measure(&self, f: &Frame, text: &str, size: f32) -> f32 {
         f.measure_text(text, size * self.text_scale).width

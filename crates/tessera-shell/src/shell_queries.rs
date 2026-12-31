@@ -1,7 +1,7 @@
 use super::*;
 
 /// Round outwards so a fractional clip change covers both edge pixels.
-pub(super) fn push_damage(regions: &mut Vec<tessera_primitives::Rect>, rect: optics_ui::Rect) {
+pub(super) fn push_damage(regions: &mut Vec<tessera_primitives::Rect>, rect: portico_ui::Rect) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
@@ -59,7 +59,7 @@ impl Shell {
     /// The output-logical rectangles where participating components take the
     /// pointer this frame: the shell panel's input region (ADR-0297).
     #[must_use]
-    pub fn input_region(&self, display: (f32, f32)) -> Vec<optics_ui::Rect> {
+    pub fn input_region(&self, display: (f32, f32)) -> Vec<portico_ui::Rect> {
         let exclusivity = max_exclusivity(&self.components);
         self.components
             .iter()
@@ -245,7 +245,7 @@ impl Shell {
     fn component_regions(
         &self,
         include: impl Fn(&dyn Chrome) -> bool,
-        footprint: impl Fn(&dyn Chrome) -> Option<Vec<optics_ui::Rect>>,
+        footprint: impl Fn(&dyn Chrome) -> Option<Vec<portico_ui::Rect>>,
     ) -> Option<Vec<tessera_primitives::Rect>> {
         let exclusivity = max_exclusivity(&self.components);
         let mut regions: Vec<tessera_primitives::Rect> = Vec::new();
@@ -262,7 +262,7 @@ impl Shell {
             }
         }
         if self.pending_scene.is_some() {
-            let mut buffer = [optics_ui::Rect::default(); UI_DAMAGE_CAPACITY];
+            let mut buffer = [portico_ui::Rect::default(); UI_DAMAGE_CAPACITY];
             let count = self.ui.damage_rects(&mut buffer);
             for damage in buffer.iter().take(count) {
                 push_damage(&mut regions, *damage);
@@ -277,7 +277,7 @@ impl Shell {
         self.caret.flip_pending
     }
 
-    /// Whether optics-ui has a caret blink clock running (Optics ADR-0151).
+    /// Whether portico-ui has a caret blink clock running (Optics ADR-0151).
     #[must_use]
     pub fn caret_clock_live(&self) -> bool {
         self.caret.clock_live

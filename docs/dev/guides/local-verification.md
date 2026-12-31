@@ -31,9 +31,9 @@ The wrappers isolate the session and build all companion binaries together.
 [Session builds](setup.md#session-builds) use the locked remote release by
 default and switch to the dynamic Meson build with the local Cargo patch.
 `--profile` and `TESSERA_DEV_PROFILE` override only the Cargo profile.
-`--no-build` checks the build record, source and binary hashes, and Optics
+`--no-build` checks the build record, source and binary hashes, and graphics
 linkage without running Cargo, Meson or Git. After changing source files,
-the dependency graph, a shared Optics library or a companion binary, rerun `--build-only`. A raw
+the dependency graph, a shared graphics library or a companion binary, rerun `--build-only`. A raw
 Cargo build alone does not create the session record.
 
 ```bash
@@ -221,7 +221,7 @@ automated checks. `--timings` writes
 `target/cargo-timings/cargo-timing.html`; read it before changing linker flags,
 features, or crate boundaries.
 
-In a linked worktree that carries the local Optics `[patch]` (a copied
+In a linked worktree that carries the local Optics and Portico patches (a copied
 `.cargo/optics-local.toml`), resolve the graph once **without** `--locked` and
 keep the lockfile unstaged; see
 [Local Worktree](local-worktree.md).
@@ -352,7 +352,7 @@ RUST_LOG=warn TESSERA_LOG_FORMAT=json cargo run --locked -p tessera
 A healthy nested start logs both roles:
 
 ```text
-optics_gfx: device created for nested backend; ...
+optics_gfx: native runtime 0.0.139; portico_ui: 0.0.2; device created for nested backend; ...
 server: listening on WAYLAND_DISPLAY=wayland-N
 dmabuf: v4 main device is Vulkan render node 226:128
 ```
@@ -469,7 +469,7 @@ embed the resulting `.spv` files via C23 `#embed` against Optics' published
 
 ## 8. See Also
 
-- [Setup](setup.md) — toolchain, Optics installation, worktree choice
+- [Setup](setup.md) — toolchain, native library installation, worktree choice
 - [Nested Backend Development](nested-backend.md) — runtime model and validation targets
 - [Development Environment Variables](../internals/environment-variables.md) — every override on this page
 - [Previews](verification/previews/index.md) — the lock and Settings previews in full

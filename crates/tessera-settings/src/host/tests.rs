@@ -1,4 +1,4 @@
-use optics_ui::{A11yNode, A11yRole, a11y_flags};
+use portico_ui::{A11yNode, A11yRole, a11y_flags};
 use tessera_desktop::settings::DockSettings;
 
 use super::*;
@@ -6,9 +6,9 @@ use crate::kit::Panel;
 
 /// Build one frame, present it, and return its accessibility tree.
 fn present(
-    ui: &mut optics_ui::Ui,
+    ui: &mut portico_ui::Ui,
     host: &mut SettingsHost,
-    input: &optics_ui::Input,
+    input: &portico_ui::Input,
     size: (f32, f32),
     i18n: &Localizer,
 ) -> Vec<A11yNode> {
@@ -31,16 +31,16 @@ fn connected() -> SettingsHost {
     host
 }
 
-fn click(at: (f32, f32), size: (f32, f32), phase: u8) -> optics_ui::Input {
-    let mut input = optics_ui::Input::new(size, 0.016);
+fn click(at: (f32, f32), size: (f32, f32), phase: u8) -> portico_ui::Input {
+    let mut input = portico_ui::Input::new(size, 0.016);
     input.set_cursor(at.0, at.1);
     match phase {
         1 => {
-            input.set_mouse_down(optics_ui::MouseButton::Left, true);
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+            input.set_mouse_down(portico_ui::MouseButton::Left, true);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
         }
         2 => {
-            input.set_mouse_released(optics_ui::MouseButton::Left, true);
+            input.set_mouse_released(portico_ui::MouseButton::Left, true);
         }
         _ => {}
     }
@@ -49,7 +49,7 @@ fn click(at: (f32, f32), size: (f32, f32), phase: u8) -> optics_ui::Input {
 
 /// Hover, press, and release at `at`, returning the tree after release.
 fn click_at(
-    ui: &mut optics_ui::Ui,
+    ui: &mut portico_ui::Ui,
     host: &mut SettingsHost,
     at: (f32, f32),
     size: (f32, f32),
@@ -58,7 +58,7 @@ fn click_at(
     for phase in 0..3 {
         present(ui, host, &click(at, size, phase), size, i18n);
     }
-    present(ui, host, &optics_ui::Input::new(size, 0.016), size, i18n)
+    present(ui, host, &portico_ui::Input::new(size, 0.016), size, i18n)
 }
 
 fn center(node: &A11yNode) -> (f32, f32) {
@@ -76,8 +76,8 @@ fn hot_zones_can_clear_the_shared_action_and_apply_once() {
     let i18n = Localizer::new("en-US");
     let mut host = connected();
     assert!(host.navigate("hot-zones"));
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let action = nodes
@@ -133,8 +133,8 @@ fn every_control_has_an_accessible_name_on_every_page() {
     for size in [(1080.0, 760.0), (560.0, 720.0)] {
         let mut host = connected();
         let pages: Vec<_> = host.visible_modules(&i18n).iter().map(|m| m.id).collect();
-        let mut ui = optics_ui::Ui::headless().unwrap();
-        let idle = optics_ui::Input::new(size, 0.016);
+        let mut ui = portico_ui::Ui::headless().unwrap();
+        let idle = portico_ui::Input::new(size, 0.016);
         for page in pages {
             host.navigate(page.as_str());
             present(&mut ui, &mut host, &idle, size, &i18n);
@@ -167,8 +167,8 @@ fn controls_carry_their_row_title_and_subtitle() {
     let size = (1080.0, 760.0);
     let mut host = connected();
     host.navigate("appearance");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let motion = nodes
@@ -193,7 +193,7 @@ fn controls_carry_their_row_title_and_subtitle() {
         &mut ui,
         &mut host,
         &{
-            let mut input = optics_ui::Input::new(size, 0.016);
+            let mut input = portico_ui::Input::new(size, 0.016);
             input.set_scroll_pixels(0.0, -4000.0);
             input.set_cursor(700.0, 400.0);
             input
@@ -217,8 +217,8 @@ fn about_replays_offline_and_the_compact_menu_stays_interactive() {
     let i18n = Localizer::new("zh-CN");
     let size = (540., 720.);
     let mut host = SettingsHost::new(Some("about"));
-    let idle = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let replay = nodes
         .iter()
@@ -251,8 +251,8 @@ fn a_menu_opens_below_its_trigger_and_works_from_the_keyboard() {
     let size = (1080.0, 760.0);
     let mut host = connected();
     host.navigate("appearance");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let trigger = nodes
@@ -287,11 +287,11 @@ fn a_menu_opens_below_its_trigger_and_works_from_the_keyboard() {
     );
 
     // Down, then Return, picks the next material from the keyboard.
-    let mut down = optics_ui::Input::new(size, 0.016);
-    down.push_key(optics_ui::key::DOWN, true, false);
+    let mut down = portico_ui::Input::new(size, 0.016);
+    down.push_key(portico_ui::key::DOWN, true, false);
     present(&mut ui, &mut host, &down, size, &i18n);
-    let mut enter = optics_ui::Input::new(size, 0.016);
-    enter.push_key(optics_ui::key::RETURN, true, false);
+    let mut enter = portico_ui::Input::new(size, 0.016);
+    enter.push_key(portico_ui::key::RETURN, true, false);
     present(&mut ui, &mut host, &enter, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     assert!(
@@ -314,9 +314,9 @@ fn a_single_output_has_settings_without_a_redundant_picker() {
     settings.display.configurable = true;
     settings.display.outputs = vec![output("DP-1", 0, 0, 2560, 1440)];
     host.apply_snapshot(settings);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     for size in [(1080., 760.), (420., 720.)] {
-        let input = optics_ui::Input::new(size, 0.016);
+        let input = portico_ui::Input::new(size, 0.016);
         present(&mut ui, &mut host, &input, size, &locale);
         let nodes = present(&mut ui, &mut host, &input, size, &locale);
         assert!(
@@ -347,8 +347,8 @@ fn the_display_picker_locks_while_a_display_has_pending_edits() {
         pending_revert_seconds: None,
     };
     host.apply_snapshot(first);
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let tiles = |nodes: &[A11yNode]| {
         nodes
@@ -389,8 +389,8 @@ fn escape_closes_an_open_menu_before_clearing_the_search() {
     let mut host = connected();
     host.navigate("appearance");
     host.set_search("a");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let trigger = nodes
@@ -402,8 +402,8 @@ fn escape_closes_an_open_menu_before_clearing_the_search() {
     present(&mut ui, &mut host, &idle, size, &i18n);
     assert!(!host.escape(), "the open menu takes Escape");
     assert_eq!(host.search_query(), "a");
-    let mut escape = optics_ui::Input::new(size, 0.016);
-    escape.push_key(optics_ui::key::ESCAPE, true, false);
+    let mut escape = portico_ui::Input::new(size, 0.016);
+    escape.push_key(portico_ui::key::ESCAPE, true, false);
     present(&mut ui, &mut host, &escape, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     assert!(!nodes.iter().any(|node| node.role == A11yRole::Menu));
@@ -420,9 +420,9 @@ fn controls_grow_with_the_text_scale() {
         let mut first = snapshot(1);
         first.preferences.text_scale = scale;
         host.apply_snapshot(first);
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         ui.set_text_scale(host.text_scale());
-        let idle = optics_ui::Input::new(size, 0.016);
+        let idle = portico_ui::Input::new(size, 0.016);
         present(&mut ui, &mut host, &idle, size, &i18n);
         present(&mut ui, &mut host, &idle, size, &i18n)
             .into_iter()
@@ -551,15 +551,15 @@ fn a_read_only_link_survives_snapshots_and_still_drains_drafts() {
 fn focus_search_targets_the_scoped_text_field() {
     let i18n = Localizer::new("en-US");
     let mut host = connected();
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let size = (960.0, 680.0);
     host.focus_search();
-    let mut typed = optics_ui::Input::new(size, 0.016);
+    let mut typed = portico_ui::Input::new(size, 0.016);
     typed.set_text("dock");
     present(&mut ui, &mut host, &typed, size, &i18n);
     assert_eq!(host.search_query(), "dock");
-    let mut enter = optics_ui::Input::new(size, 0.016);
-    enter.push_key(optics_ui::key::RETURN, true, false);
+    let mut enter = portico_ui::Input::new(size, 0.016);
+    enter.push_key(portico_ui::key::RETURN, true, false);
     let nodes = present(&mut ui, &mut host, &enter, size, &i18n);
     assert_eq!(host.selected().as_str(), "dock");
     let cancel = nodes
@@ -591,11 +591,11 @@ fn every_page_builds_with_unique_ids_in_both_schemes_and_widths() {
                 .iter()
                 .map(|module| module.id)
                 .collect();
-            let mut ui = optics_ui::Ui::headless().unwrap();
+            let mut ui = portico_ui::Ui::headless().unwrap();
             for page in pages {
                 assert!(host.navigate(page.as_str()));
                 for _ in 0..2 {
-                    let input = optics_ui::Input::new(size, 0.016);
+                    let input = portico_ui::Input::new(size, 0.016);
                     ui.frame(&input, |f| host.render(f, size, &i18n));
                 }
                 assert!(
@@ -668,8 +668,8 @@ fn the_apply_bar_applies_and_reverts_the_selected_draft() {
 
     let i18n = Localizer::new("en-US");
     let size = (1080.0, 760.0);
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let button = |nodes: &[A11yNode], label: Message| {
@@ -718,7 +718,7 @@ fn the_apply_bar_applies_and_reverts_the_selected_draft() {
     // The minimum window still fits an ordinary draft in one row.
     state.set(DraftState::Dirty);
     let size = (420.0, 360.0);
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let status = nodes
@@ -831,8 +831,8 @@ fn sound_page_toggles_only_the_selected_category_in_both_locales() {
         let size = (1080., 900.);
         let mut host = connected();
         assert!(host.navigate("sound"));
-        let mut ui = optics_ui::Ui::headless().unwrap();
-        let idle = optics_ui::Input::new(size, 0.016);
+        let mut ui = portico_ui::Ui::headless().unwrap();
+        let idle = portico_ui::Input::new(size, 0.016);
         present(&mut ui, &mut host, &idle, size, &i18n);
         let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
         let target = nodes
@@ -896,8 +896,8 @@ fn appearance_preview_follows_the_visible_page_without_publishing_a_draft() {
     let size = (1080.0, 760.0);
     let mut host = connected();
     host.navigate("appearance");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let light = nodes
@@ -922,8 +922,8 @@ fn palette_names_are_localized_and_retired_presets_are_absent() {
     let size = (1080., 760.);
     let mut host = connected();
     host.navigate("appearance");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let visible = |name| nodes.iter().any(|n| n.name.as_deref() == Some(name));
@@ -939,8 +939,8 @@ fn preset_changes_preview_without_publishing_and_apply_only_the_name() {
     let size = (1080., 760.);
     let mut host = connected();
     host.navigate("appearance");
-    let mut ui = optics_ui::Ui::headless().unwrap();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &i18n);
     let nodes = present(&mut ui, &mut host, &idle, size, &i18n);
     let iris = nodes
@@ -972,12 +972,12 @@ fn full_sidebar_and_open_menu_submit_in_one_gpu_pass() {
     let surface = optics_gfx::Surface::offscreen(&device, 1080, 760).unwrap();
     let mut canvas = optics_gfx::Canvas::new(&surface).unwrap();
     // SAFETY: the device outlives the UI and all its snapshots.
-    let mut ui = unsafe { optics_ui::Ui::with_device(device.as_raw().cast()) }.unwrap();
+    let mut ui = unsafe { portico_ui::Ui::with_device(device.as_raw().cast()) }.unwrap();
     tessera_design::icons::install(&mut ui).unwrap();
     let mut host = connected();
     let locale = Localizer::new("en-US");
     let size = (1080., 760.);
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
     let trigger = nodes
@@ -1009,10 +1009,10 @@ fn full_sidebar_and_open_menu_submit_in_one_gpu_pass() {
 fn sidebar_symbols_share_the_label_target_and_search_removes_group_gaps() {
     let locale = Localizer::new("en-US");
     let size = (1080., 760.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     tessera_design::icons::install(&mut ui).unwrap();
     let mut host = connected();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     let row = |nodes: &[A11yNode], name: &str| {
         nodes
             .iter()
@@ -1049,9 +1049,9 @@ fn sidebar_symbols_share_the_label_target_and_search_removes_group_gaps() {
 fn font_family_selection_is_local_and_preserves_size() {
     let locale = Localizer::new("en-US");
     let size = (1080., 1200.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
     let choose = nodes
@@ -1078,14 +1078,14 @@ fn font_family_selection_is_local_and_preserves_size() {
 fn switching_presets_clears_only_the_previous_theme_accent() {
     let locale = Localizer::new("en-US");
     let size = (1080., 760.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
     let mut initial = snapshot(2);
     initial.preferences.accent_color =
         Some(tessera_desktop::settings::AccentColor::parse_hex("#3366FF").unwrap());
     initial.preferences.icon_theme = "External".into();
     host.apply_snapshot(initial);
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
     let iris = nodes
@@ -1111,14 +1111,14 @@ fn switching_presets_clears_only_the_previous_theme_accent() {
 fn desktop_preview_shares_apply_and_revert_but_simulated_power_stays_local() {
     let locale = Localizer::new("en-US");
     let size = (1080., 1080.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
     let mut laptop = snapshot(1);
     laptop.power.has_battery = true;
     host.apply_snapshot(laptop);
     assert!(host.navigate("wallpaper"));
     assert_eq!(host.selected().as_str(), "appearance");
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let mut choose = |host: &mut SettingsHost, name: &str| {
         let nodes = present(&mut ui, host, &idle, size, &locale);
@@ -1176,8 +1176,8 @@ fn battery_controls_follow_live_capabilities_without_a_revision_change() {
     let mut host = connected();
     let locale = Localizer::new("en-US");
     let size = (1080., 1400.);
-    let input = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let input = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     for (has_battery, on_battery) in [(false, false), (true, false), (true, true), (false, false)] {
         let mut data = snapshot(1);
         data.power.has_battery = has_battery;
@@ -1213,10 +1213,10 @@ fn named_palette_is_local_until_applied_and_survives_the_preview_reply() {
     let mut host = connected();
     let locale = Localizer::new("en-US");
     let size = (1080., 1400.);
-    let idle = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     present(&mut ui, &mut host, &idle, size, &locale);
-    let press = |ui: &mut optics_ui::Ui, host: &mut SettingsHost, title: Message| {
+    let press = |ui: &mut portico_ui::Ui, host: &mut SettingsHost, title: Message| {
         let nodes = present(ui, host, &idle, size, &locale);
         let node = nodes
             .iter()
@@ -1229,7 +1229,7 @@ fn named_palette_is_local_until_applied_and_survives_the_preview_reply() {
     };
     press(&mut ui, &mut host, Message::PaletteNew);
     press(&mut ui, &mut host, Message::PaletteName);
-    let mut text = optics_ui::Input::new(size, 0.016);
+    let mut text = portico_ui::Input::new(size, 0.016);
     text.set_text("Aurora");
     present(&mut ui, &mut host, &text, size, &locale);
     let sample = present(&mut ui, &mut host, &idle, size, &locale)
@@ -1269,10 +1269,10 @@ fn palette_editor_allows_switching_back_to_the_source_and_other_themes() {
     let mut host = connected();
     let locale = Localizer::new("en-US");
     let size = (1080., 900.);
-    let idle = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     present(&mut ui, &mut host, &idle, size, &locale);
-    let press = |ui: &mut optics_ui::Ui, host: &mut SettingsHost, label: &str| {
+    let press = |ui: &mut portico_ui::Ui, host: &mut SettingsHost, label: &str| {
         let nodes = present(ui, host, &idle, size, &locale);
         let node = nodes
             .iter()
@@ -1295,7 +1295,7 @@ fn palette_editor_allows_switching_back_to_the_source_and_other_themes() {
     assert_eq!(host.modules.draft_state(host.selected()), DraftState::Dirty);
     press(&mut ui, &mut host, "New palette");
     press(&mut ui, &mut host, locale.text(Message::PaletteName));
-    let mut text = optics_ui::Input::new(size, 0.016);
+    let mut text = portico_ui::Input::new(size, 0.016);
     text.set_text("Aurora");
     present(&mut ui, &mut host, &text, size, &locale);
     press(&mut ui, &mut host, "Accent · Iris");
@@ -1316,8 +1316,8 @@ fn palette_editor_allows_switching_back_to_the_source_and_other_themes() {
 fn wallpaper_selection_has_no_path_editor_and_can_return_to_builtin() {
     let locale = Localizer::new("en-US");
     let size = (1080., 1400.);
-    let idle = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
     present(&mut ui, &mut host, &idle, size, &locale);
     let initial = present(&mut ui, &mut host, &idle, size, &locale);
@@ -1358,8 +1358,8 @@ fn wallpaper_selection_has_no_path_editor_and_can_return_to_builtin() {
 fn size_menus_update_only_the_selected_property() {
     let locale = Localizer::new("en-US");
     let size = (1080., 1600.);
-    let idle = optics_ui::Input::new(size, 0.016);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
     present(&mut ui, &mut host, &idle, size, &locale);
     for (label, choice) in [("10 pt", "12 pt"), ("100%", "125%"), ("24 px", "32 px")] {
@@ -1386,9 +1386,9 @@ fn size_menus_update_only_the_selected_property() {
 fn font_popup_is_anchored_searchable_and_keyboard_driven() {
     let locale = Localizer::new("en-US");
     let size = (1080., 1200.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = connected();
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
     let rect = |nodes: &[A11yNode], title: &str| {
@@ -1409,7 +1409,7 @@ fn font_popup_is_anchored_searchable_and_keyboard_driven() {
         popup.bounds.y + popup.bounds.h <= trigger.y + 1.
             || popup.bounds.y >= trigger.y + trigger.h - 1.
     );
-    let mut input = optics_ui::Input::new(size, 0.016);
+    let mut input = portico_ui::Input::new(size, 0.016);
     input.set_text("eri");
     let filtered = present(&mut ui, &mut host, &input, size, &locale);
     assert!(filtered.iter().any(|n| n.name.as_deref() == Some("Serif")));
@@ -1418,8 +1418,8 @@ fn font_popup_is_anchored_searchable_and_keyboard_driven() {
             .iter()
             .any(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Monospace"))
     );
-    let mut enter = optics_ui::Input::new(size, 0.016);
-    enter.push_key(optics_ui::key::RETURN, true, false);
+    let mut enter = portico_ui::Input::new(size, 0.016);
+    enter.push_key(portico_ui::key::RETURN, true, false);
     present(&mut ui, &mut host, &enter, size, &locale);
     present(&mut ui, &mut host, &idle, size, &locale);
     assert!(!host.overlay_open);
@@ -1427,8 +1427,8 @@ fn font_popup_is_anchored_searchable_and_keyboard_driven() {
         matches!(&host.panel,Some((_,Panel::Desktop{preferences,..})) if preferences.font_name=="Serif 10")
     );
     click_at(&mut ui, &mut host, at, size, &locale);
-    let mut escape = optics_ui::Input::new(size, 0.016);
-    escape.push_key(optics_ui::key::ESCAPE, true, false);
+    let mut escape = portico_ui::Input::new(size, 0.016);
+    escape.push_key(portico_ui::key::ESCAPE, true, false);
     present(&mut ui, &mut host, &escape, size, &locale);
     assert!(!host.overlay_open);
     assert!(!host.has_outbox());
@@ -1438,7 +1438,7 @@ fn font_popup_is_anchored_searchable_and_keyboard_driven() {
 fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
     let locale = Localizer::new("en-US");
     let size = (1080., 980.);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let resources = crate::app::appearance::Resources {
         fonts: (0..1000).map(|i| format!("Font {i}")).collect(),
         ..Default::default()
@@ -1454,7 +1454,7 @@ fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
     let mut state = snapshot(1);
     state.preferences.font_name = "Font 850 12".into();
     host.apply_snapshot(state);
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     present(&mut ui, &mut host, &idle, size, &locale);
     let nodes = present(&mut ui, &mut host, &idle, size, &locale);
     let button = nodes
@@ -1478,7 +1478,7 @@ fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
             && selected.bounds.y + selected.bounds.h <= popup.bounds.y + popup.bounds.h
     );
     let (x, y) = center(selected);
-    let mut wheel = optics_ui::Input::new(size, 0.016);
+    let mut wheel = portico_ui::Input::new(size, 0.016);
     wheel.set_cursor(x, y).set_scroll(0., -1.);
     let moved = present(&mut ui, &mut host, &wheel, size, &locale);
     let next = moved
@@ -1486,7 +1486,7 @@ fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
         .find(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Font 851"))
         .unwrap();
     assert!((next.bounds.y - selected.bounds.y).abs() < 0.5);
-    let mut touch = optics_ui::Input::new(size, 0.016);
+    let mut touch = portico_ui::Input::new(size, 0.016);
     touch.set_cursor(x, y).set_scroll_pixels(0., -7.);
     let moved = present(&mut ui, &mut host, &touch, size, &locale);
     let next = moved
@@ -1494,13 +1494,13 @@ fn font_popup_virtualizes_and_reveals_the_current_family_above_the_trigger() {
         .find(|n| n.role == A11yRole::MenuItem && n.name.as_deref() == Some("Font 851"))
         .unwrap();
     assert!((next.bounds.y - selected.bounds.y + 7.).abs() < 0.5);
-    let mut down = optics_ui::Input::new(size, 0.016);
-    down.push_key(optics_ui::key::DOWN, true, false);
+    let mut down = portico_ui::Input::new(size, 0.016);
+    down.push_key(portico_ui::key::DOWN, true, false);
     for _ in 0..10 {
         present(&mut ui, &mut host, &down, size, &locale);
     }
-    let mut enter = optics_ui::Input::new(size, 0.016);
-    enter.push_key(optics_ui::key::RETURN, true, false);
+    let mut enter = portico_ui::Input::new(size, 0.016);
+    enter.push_key(portico_ui::key::RETURN, true, false);
     present(&mut ui, &mut host, &enter, size, &locale);
     assert!(
         matches!(&host.panel, Some((_,Panel::Desktop{preferences,..})) if preferences.font_name=="Font 860 12")
@@ -1512,9 +1512,9 @@ fn window_controls_are_present_by_default_and_follow_compositor_state() {
     let locale = Localizer::new("en-US");
     for size in [(1080., 760.), (420., 360.)] {
         let mut host = connected();
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         tessera_design::icons::install(&mut ui).unwrap();
-        let input = optics_ui::Input::new(size, 0.016);
+        let input = portico_ui::Input::new(size, 0.016);
         let find = |nodes: &[A11yNode], msg| {
             nodes
                 .iter()
@@ -1557,9 +1557,9 @@ fn sound_slider_keeps_its_track_stable_and_stacks_only_when_needed() {
     for lang in ["en-US", "zh-CN"] {
         let locale = Localizer::new(lang);
         for (width, scale) in [(1080., 1.), (420., 1.), (420., 2.)] {
-            let mut ui = optics_ui::Ui::headless().unwrap();
+            let mut ui = portico_ui::Ui::headless().unwrap();
             let size = (width, 1200.);
-            let idle = optics_ui::Input::new(size, 0.016);
+            let idle = portico_ui::Input::new(size, 0.016);
             let mut host = SettingsHost::new(Some("sound"));
             let mut previous = None;
             for volume in [9, 10, 100] {
@@ -1602,9 +1602,9 @@ fn account_rows_are_responsive_and_password_confirmation_has_no_secret_input() {
     for (width, lang) in [(1080., "en-US"), (420., "zh-CN")] {
         let mut host = SettingsHost::new(Some("users"));
         let locale = Localizer::new(lang);
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let size = (width, 1100.);
-        let idle = optics_ui::Input::new(size, 0.016);
+        let idle = portico_ui::Input::new(size, 0.016);
         let find = |nodes: &[A11yNode], label: Message| {
             nodes
                 .iter()
@@ -1640,9 +1640,9 @@ fn account_actions_follow_capabilities_and_reset_needs_confirmation() {
     account.password = false;
     host.portrait_custom = true;
     let locale = Localizer::new("en-US");
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let size = (1080., 900.);
-    let idle = optics_ui::Input::new(size, 0.016);
+    let idle = portico_ui::Input::new(size, 0.016);
     let find = |nodes: &[A11yNode], label: Message| {
         nodes
             .iter()
@@ -1673,7 +1673,7 @@ fn account_actions_follow_capabilities_and_reset_needs_confirmation() {
 #[test]
 fn privacy_expands_and_confirms_before_revoking() {
     use Message::*;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut host = SettingsHost::with_modules(
         crate::catalog::with_local_data(
             Default::default(),
@@ -1688,7 +1688,7 @@ fn privacy_expands_and_confirms_before_revoking() {
     let mut nodes = present(
         &mut ui,
         &mut host,
-        &optics_ui::Input::new(size, 0.016),
+        &portico_ui::Input::new(size, 0.016),
         size,
         &locale,
     );

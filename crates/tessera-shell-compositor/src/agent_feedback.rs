@@ -27,7 +27,7 @@ mod cursor;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
 use tessera_assets::cursors;
 use tessera_authority::interaction_domain::InteractionDomainSnapshot;
 use tessera_authority::interaction_domain::InteractionDomainState;
@@ -557,7 +557,7 @@ fn render_pointer_feedback(
                     .application_border
                     .with_alpha(scaled_alpha(alpha, 3, 4)),
                 border_width: 1.0,
-                corner_radii: optics_ui::CornerRadii::uniform(LABEL_HEIGHT * 0.5),
+                corner_radii: portico_ui::CornerRadii::uniform(LABEL_HEIGHT * 0.5),
                 ..surface_layout()
             },
         ),
@@ -565,7 +565,7 @@ fn render_pointer_feedback(
             f.centered(label_rect.w, label_rect.h, |f| {
                 f.label_with(
                     &label,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: design.typography.footnote,
                         ..Default::default()
                     },
@@ -651,7 +651,7 @@ fn render_keycast_hud(
                         .application_border
                         .with_alpha(scaled_alpha(key_alpha, 4, 5)),
                     border_width: 1.0,
-                    corner_radii: optics_ui::CornerRadii::uniform(6.0),
+                    corner_radii: portico_ui::CornerRadii::uniform(6.0),
                     ..surface_layout()
                 },
             ),
@@ -659,7 +659,7 @@ fn render_keycast_hud(
                 f.centered(badge_rect.w, badge_rect.h, |f| {
                     f.label_with(
                         &key.label,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.footnote,
                             ..Default::default()
                         },
@@ -746,7 +746,7 @@ fn render_background_activity(
                     .with_alpha(scaled_alpha(alpha, 9, 10)),
                 border,
                 border_width: 1.0,
-                corner_radii: optics_ui::CornerRadii::uniform(BACKGROUND_HEIGHT * 0.5),
+                corner_radii: portico_ui::CornerRadii::uniform(BACKGROUND_HEIGHT * 0.5),
                 ..surface_layout()
             },
         ),
@@ -756,7 +756,7 @@ fn render_background_activity(
                     width: rect.w,
                     height: rect.h,
                     gap: 8.0,
-                    padding: optics_ui::Insets::all(8.0),
+                    padding: portico_ui::Insets::all(8.0),
                     cross: Align::Center,
                     ..Default::default()
                 })
@@ -766,13 +766,13 @@ fn render_background_activity(
                             width: 7.0,
                             height: 7.0,
                             bg: design.colors.menu_text_heading.with_alpha(alpha),
-                            corner_radii: optics_ui::CornerRadii::uniform(3.5),
+                            corner_radii: portico_ui::CornerRadii::uniform(3.5),
                             ..Default::default()
                         })
                         .show(|_| {});
                     f.label_with(
                         &label,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.footnote,
                             ..Default::default()
                         },
@@ -882,7 +882,7 @@ fn render_shape(
                 bg: background,
                 border,
                 border_width,
-                corner_radii: optics_ui::CornerRadii::uniform(radius),
+                corner_radii: portico_ui::CornerRadii::uniform(radius),
                 ..surface_layout()
             },
         ),

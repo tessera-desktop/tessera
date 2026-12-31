@@ -1,7 +1,7 @@
 //! Render the actual Appearance page to PNG on a CPU canvas, without a session.
 //! cargo run -p tessera-settings --example theme-gallery -- /tmp/themes zh-CN
 use optics_gfx::{Canvas, CanvasPassOptions};
-use optics_ui::{Input, Ui};
+use portico_ui::{Input, Ui};
 use tessera_desktop::settings::{ColorScheme, Contrast, SettingsSnapshot};
 use tessera_i18n::Localizer;
 use tessera_image::RgbaImage;

@@ -3,7 +3,7 @@
 Status: **Partial**.
 
 Primitive components are the smallest interactive or presentational units in
-the product system. Generic mechanics belong in Optics `optics-ui`; Tessera adds
+the product system. Generic mechanics belong in `portico-ui`; Tessera adds
 semantic themes, product roles, and composition only when multiple product
 surfaces need the same contract.
 
@@ -11,14 +11,14 @@ surfaces need the same contract.
 
 | Primitive | Current state | Shared owner |
 |-----------|---------------|--------------|
-| Button | Generic widget exists; dialog action-button composition is shared | `optics-ui`, then `tessera-shell::widgets` |
-| Text input | Generic widget and bounded product buffers exist; product variants are not cataloged | `optics-ui`, then the owning flow |
-| Checkbox and switch | Generic widgets are used in settings; state matrix is not yet documented centrally | `optics-ui` |
-| Slider | Shared theme roles exist; labeling and validation remain flow-owned | `optics-ui` and `tessera-design` |
+| Button | Generic widget exists; dialog action-button composition is shared | `portico-ui`, then `tessera-shell::widgets` |
+| Text input | Generic widget and bounded product buffers exist; product variants are not cataloged | `portico-ui`, then the owning flow |
+| Checkbox and switch | Generic widgets are used in settings; state matrix is not yet documented centrally | `portico-ui` |
+| Slider | Shared theme roles exist; labeling and validation remain flow-owned | `portico-ui` and `tessera-design` |
 | Tooltip | Glass material role exists; trigger, delay, and dismissal are not centralized | Owning chrome component |
-| Icon view | Application icon loading and vector drawing exist; no single product wrapper exists | Asset resolver and `optics-ui` |
+| Icon view | Application icon loading and vector drawing exist; no single product wrapper exists | Asset resolver and `portico-ui` |
 
-This inventory does not require Tessera wrappers around every `optics-ui` widget.
+This inventory does not require Tessera wrappers around every `portico-ui` widget.
 A wrapper is justified only by repeated product anatomy or behavior.
 
 ## Required state contract

@@ -5,7 +5,7 @@
 //! field.
 
 use optics_gfx::{CanvasCommands, GradientStop};
-use optics_ui::{Align, LayoutOpts, Rect};
+use portico_ui::{Align, LayoutOpts, Rect};
 use tessera_config::LockScreenStyle;
 use tessera_design::AvatarRole;
 use tessera_design::materials::chrome_place;
@@ -114,7 +114,7 @@ impl StylePainter for CenteredPainter {
 
     fn paint_clock(
         &self,
-        ui: &mut optics_ui::Frame,
+        ui: &mut portico_ui::Frame,
         frame: &FramePresentation<'_>,
         clock: &str,
         date: &str,
@@ -139,7 +139,7 @@ impl StylePainter for CenteredPainter {
             |ui| {
                 ui.label_with(
                     clock,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: layout.clock_size,
                         ..Default::default()
                     },
@@ -165,7 +165,7 @@ impl StylePainter for CenteredPainter {
             |ui| {
                 ui.label_with(
                     date,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: if layout.height < 650.0 { 15.0 } else { 18.0 },
                         ..Default::default()
                     },
@@ -174,7 +174,7 @@ impl StylePainter for CenteredPainter {
         );
     }
 
-    fn paint_identity(&self, ui: &mut optics_ui::Frame, frame: &FramePresentation<'_>) {
+    fn paint_identity(&self, ui: &mut portico_ui::Frame, frame: &FramePresentation<'_>) {
         let layout = lock_layout_for(
             LockScreenStyle::Centered,
             frame.logical.0 as f32,
@@ -231,7 +231,7 @@ impl StylePainter for CenteredPainter {
             |ui| {
                 ui.label_with(
                     &profile.display_name,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: 19.0,
                         ..Default::default()
                     },
@@ -277,7 +277,7 @@ impl StylePainter for CenteredPainter {
                     h: layout.field_height,
                 },
                 LayoutOpts {
-                    padding: optics_ui::Insets::ZERO,
+                    padding: portico_ui::Insets::ZERO,
                     cross: Align::Stretch,
                     ..tessera_design::materials::surface_layout()
                 },
@@ -287,7 +287,7 @@ impl StylePainter for CenteredPainter {
                     .with_opts(&LayoutOpts {
                         width: layout.field_width,
                         height: layout.field_height,
-                        padding: optics_ui::Insets::all(15.0),
+                        padding: portico_ui::Insets::all(15.0),
                         cross: Align::Center,
                         ..Default::default()
                     })
@@ -327,7 +327,7 @@ impl StylePainter for CenteredPainter {
                 |ui| {
                     ui.label_with(
                         &message,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: 12.0,
                             ..Default::default()
                         },

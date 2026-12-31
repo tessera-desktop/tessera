@@ -1,7 +1,7 @@
 //! Repeatable CPU workloads. Use the window trace for GPU and event-loop timings.
 use std::time::Instant;
 
-use optics_ui::{Input, Ui};
+use portico_ui::{Input, Ui};
 use tessera_i18n::Localizer;
 use tessera_settings::SettingsHost;
 

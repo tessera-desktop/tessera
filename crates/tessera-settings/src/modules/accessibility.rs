@@ -1,4 +1,4 @@
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::settings::{DesktopPreferences, SettingsAction, SettingsSnapshot};
 use tessera_i18n::Message;
 

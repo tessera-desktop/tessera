@@ -1,7 +1,7 @@
 //! Pure desktop chrome host, component contract, widgets, and shared layout
 //! primitives (ADR-0021, ADR-0349).
 //!
-//! [`Shell`] owns the `optics-ui` context, scene lifecycle, damage/caret
+//! [`Shell`] owns the `portico-ui` context, scene lifecycle, damage/caret
 //! tracking, z-order layering, and snapshot fan-out. Concrete chrome surfaces
 //! live in separate component crates and plug in through [`Chrome`].
 
@@ -14,8 +14,8 @@ pub use crate::component::{
     SystemStatus, WindowAction,
 };
 #[cfg(test)]
-use optics_ui::Frame;
-use optics_ui::Ui;
+use portico_ui::Frame;
+use portico_ui::Ui;
 pub use tessera_i18n::Localizer;
 
 pub mod callout;
@@ -29,9 +29,9 @@ mod shell_commands;
 mod shell_queries;
 
 /// Upper bound on the rectangles [`Shell::chrome_damage_regions`] collects from a
-/// single optics-ui frame. Matches `OPTICS_UI_DAMAGE_RECTS_CAPACITY`; fixing it at
+/// single portico-ui frame. Matches `PORTICO_UI_DAMAGE_RECTS_CAPACITY`; fixing it at
 /// compile time keeps the damage path allocation-free.
-pub const UI_DAMAGE_CAPACITY: usize = optics_ui::sys::OPTICS_UI_DAMAGE_RECTS_CAPACITY as usize;
+pub const UI_DAMAGE_CAPACITY: usize = portico_ui::sys::PORTICO_UI_DAMAGE_RECTS_CAPACITY as usize;
 
 /// How long a failed chrome-scene build waits before the next attempt (ADR-0223).
 pub const BUILD_RETRY_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
@@ -77,8 +77,8 @@ fn max_exclusivity(components: &[Box<dyn Chrome>]) -> ChromeExclusivity {
 /// Errors from the shell.
 #[derive(Debug)]
 pub enum ShellError {
-    Create(optics_ui::Error),
-    Render(optics_ui::Error),
+    Create(portico_ui::Error),
+    Render(portico_ui::Error),
     Scene(String),
     Graphics(optics_gfx::Error),
 }
@@ -106,7 +106,7 @@ impl std::error::Error for ShellError {
 
 /// The core chrome host.
 ///
-/// Owns an `optics-ui` context bound to the host's gfx device, per-frame
+/// Owns a `portico-ui` context bound to the host's gfx device, per-frame
 /// desktop snapshots, the shared interaction sink, and a z-ordered registry of
 /// [`Chrome`] components. It has no built-in chrome of its own; each host
 /// binary composes it from component crates.
@@ -157,7 +157,7 @@ impl Shell {
     /// and outlive the `Shell`.
     pub unsafe fn new(device: *mut c_void) -> Result<Shell, ShellError> {
         unsafe {
-            let mut ui = Ui::with_device(device as *mut optics_ui::sys::optics_gfx_device)
+            let mut ui = Ui::with_device(device as *mut portico_ui::sys::optics_gfx_device)
                 .map_err(ShellError::Create)?;
             ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
             if let Err(error) = tessera_design::icons::install(&mut ui) {
@@ -494,9 +494,9 @@ impl Shell {
                     display,
                 ));
         let buttons = [
-            optics_ui::MouseButton::Left,
-            optics_ui::MouseButton::Right,
-            optics_ui::MouseButton::Middle,
+            portico_ui::MouseButton::Left,
+            portico_ui::MouseButton::Right,
+            portico_ui::MouseButton::Middle,
         ];
         let (scroll_x, scroll_y) = input.scroll();
         let (scroll_pixels_x, scroll_pixels_y) = input.scroll_pixels();
@@ -703,9 +703,9 @@ impl Shell {
             let (cx, cy) = input.cursor();
             follow_up.set_cursor(cx, cy);
             for button in [
-                optics_ui::MouseButton::Left,
-                optics_ui::MouseButton::Right,
-                optics_ui::MouseButton::Middle,
+                portico_ui::MouseButton::Left,
+                portico_ui::MouseButton::Right,
+                portico_ui::MouseButton::Middle,
             ] {
                 follow_up.set_mouse_down(button, input.mouse_down(button));
             }

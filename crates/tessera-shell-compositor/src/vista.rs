@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use optics_ui::{Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect};
+use portico_ui::{Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect};
 use tessera_design::Design;
 use tessera_design::materials::{chrome_place, surface_layout};
 
@@ -579,12 +579,12 @@ impl Chrome for Vista {
         let (display_w, display_h) = input.display_size();
         let display = tessera_primitives::Rect::new(0, 0, display_w as i32, display_h as i32);
         let cursor = input.cursor();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         // A complete click can arrive between two paints.
         let pressed = self.open
-            && (input.mouse_pressed(optics_ui::MouseButton::Left) || (down && !self.prev_down));
+            && (input.mouse_pressed(portico_ui::MouseButton::Left) || (down && !self.prev_down));
         let released =
-            input.mouse_released(optics_ui::MouseButton::Left) || (!down && self.prev_down);
+            input.mouse_released(portico_ui::MouseButton::Left) || (!down && self.prev_down);
 
         let dt = input.dt().max(0.0);
         self.advance(dt);
@@ -836,10 +836,10 @@ impl Chrome for Vista {
                 move |frame| {
                     if let Some((label, size)) = overlay_label {
                         frame.centered(content.w, content.h, move |frame| {
-                            frame.push_style(optics_ui::Style::new().with_fg(text_color));
+                            frame.push_style(portico_ui::Style::new().with_fg(text_color));
                             frame.label_with(
                                 &label,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size,
                                     weight: 600.0,
                                     ..Default::default()
@@ -895,7 +895,7 @@ impl Chrome for Vista {
                                 colors.application_border.with_alpha(150)
                             },
                             border_width: if hovered { 2.0 } else { 1.0 },
-                            corner_radii: optics_ui::CornerRadii::uniform(radii.control),
+                            corner_radii: portico_ui::CornerRadii::uniform(radii.control),
                             ..surface_layout()
                         },
                     ),
@@ -906,27 +906,27 @@ impl Chrome for Vista {
                                 width: tile.size.w as f32,
                                 height: tile.size.h as f32,
                                 gap: 3.0,
-                                padding: optics_ui::Insets::all(10.0),
+                                padding: portico_ui::Insets::all(10.0),
                                 cross: Align::Start,
                                 ..Default::default()
                             })
                             .show(move |frame| {
                                 if hovered {
                                     frame.push_style(
-                                        optics_ui::Style::new().with_fg(colors.on_accent),
+                                        portico_ui::Style::new().with_fg(colors.on_accent),
                                     );
                                 }
                                 frame.heading(&label, 3);
                                 frame.label_with(
                                     status,
-                                    &optics_ui::LabelOpts {
+                                    &portico_ui::LabelOpts {
                                         size: typography.caption,
                                         ..Default::default()
                                     },
                                 );
                                 frame.label_with(
                                     hint,
-                                    &optics_ui::LabelOpts {
+                                    &portico_ui::LabelOpts {
                                         size: typography.caption,
                                         ..Default::default()
                                     },
@@ -955,7 +955,7 @@ impl Chrome for Vista {
                     frame.centered(rect.w, rect.h, move |frame| {
                         frame.label_with(
                             &hint,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: typography.body,
                                 ..Default::default()
                             },
@@ -1056,7 +1056,7 @@ impl Chrome for Vista {
                             // SAFETY: the catalog retains the texture for the entire frame.
                             unsafe {
                                 frame.image(
-                                    icon as *mut optics_ui::sys::optics_gfx_image,
+                                    icon as *mut portico_ui::sys::optics_gfx_image,
                                     LABEL_ICON_SIZE,
                                     LABEL_ICON_SIZE,
                                 );
@@ -1064,7 +1064,7 @@ impl Chrome for Vista {
                         }
                         frame.label_with(
                             &label,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: typography.body,
                                 ..Default::default()
                             },
@@ -1089,16 +1089,16 @@ impl Chrome for Vista {
                         bg: colors.application_accent.with_alpha(230),
                         border: colors.application_accent.with_alpha(255),
                         border_width: 1.0,
-                        corner_radii: optics_ui::CornerRadii::uniform(radii.control),
+                        corner_radii: portico_ui::CornerRadii::uniform(radii.control),
                         ..surface_layout()
                     },
                 ),
                 |frame| {
                     frame.centered(ghost.w, ghost.h, |frame| {
-                        frame.push_style(optics_ui::Style::new().with_fg(colors.on_accent));
+                        frame.push_style(portico_ui::Style::new().with_fg(colors.on_accent));
                         frame.label_with(
                             i18n.text(Message::MoveToInteractionDomain),
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: typography.footnote,
                                 ..Default::default()
                             },
@@ -1149,7 +1149,7 @@ impl Chrome for Vista {
                             .show(|frame| {
                                 frame.label_with(
                                     &title,
-                                    &optics_ui::LabelOpts {
+                                    &portico_ui::LabelOpts {
                                         size: typography.body,
                                         ..Default::default()
                                     },
@@ -1160,7 +1160,7 @@ impl Chrome for Vista {
                                     ));
                                     frame.label_with(
                                         &subtitle,
-                                        &optics_ui::LabelOpts {
+                                        &portico_ui::LabelOpts {
                                             size: typography.caption,
                                             ..Default::default()
                                         },
@@ -1198,7 +1198,7 @@ impl Chrome for Vista {
                         .show(|frame| {
                             frame.label_with(
                                 &pill.label,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: typography.label,
                                     ..Default::default()
                                 },

@@ -29,8 +29,8 @@ screen, press a key, or judge a result.
 
 Run the Python tool tests with `python3 -B -m unittest discover -s scripts/tests -t scripts`
 (Python 3.11+). Use `./scripts/with-optics.sh cargo nextest run --locked`
-when working without a system Optics install. The session launcher suite uses temporary worktrees and
-simulated build tools to test source selection, tag verification, caching
+when working without system installations of Optics and Portico. The session launcher suite uses temporary worktrees and
+simulated build tools to test source selection, revision verification, caching
 and launch failures without a display or network.
 
 The workspace standardizes on [`cargo-nextest`](https://nexte.st/) in local
@@ -58,13 +58,13 @@ never external desktop applications such as Qt6 or Chrome.
 | `cargo nextest run --locked -p tessera-tests --test e2e -E 'test(desktop_automation::)'` | Full-stack real `tessera` compositor E2E (event-driven IPC subscriptions, interactive Rust Wayland app, multi-output virtual hotplug/resize/input routing, first-party `tessera-settings` single-instance route hand-off + pixel-verified UI transition, and real `tessera` CLI) | Defaults to `headless`; set `TESSERA_AUTOMATION_BACKEND=nested` and optional `TESSERA_AUTOMATION_PACE_MS=300` to watch visually |
 | `cargo nextest run --locked -p tessera-tests --no-default-features --test integration` | Native-free integration suites (IPC, MCP bridge, config, launch services) | Linux build host, no display or Optics installation |
 | `cargo nextest run --locked -p tessera-tests --no-default-features --features window-pacing --test e2e -E 'test(reference_window_pace::)'` | Private Wayland reference client pixel/callback/feedback protocol check | Linux build host, no display or Optics installation |
-| `cargo nextest run --locked -p tessera-tests --no-default-features --features optics-window-pacing --test e2e -E 'test(/^window_pace::/)'` | Numbered Optics application buffers on a private Wayland server | Meson, Ninja, Clang or C23 CC, Mesa lavapipe |
+| `cargo nextest run --locked -p tessera-tests --no-default-features --features portico-window-pacing --test e2e -E 'test(/^window_pace::/)'` | Numbered Portico application buffers on a private Wayland server | Meson, Ninja, Clang or C23 CC, Mesa lavapipe |
 | `cargo nextest run --locked -p tessera-composite --run-ignored only --no-capture -E 'test(perf_suite::measure_standard_composition_matrix)'` | Standard 6-scenario offscreen composition benchmark matrix + CPU scaling microbenchmark | Native graphics build and Vulkan (see [Performance Standards](performance.md)) |
 
-When working without a system Optics install, prefix native Cargo commands with
+When working without system installations of Optics and Portico, prefix native Cargo commands with
 `./scripts/with-optics.sh`. See the
-[window probe](../../../tests/README.md#optics-application-integration) for
-details on the Optics pacing suite.
+[window probe](../../../tests/README.md#portico-application-integration) for
+details on the Portico pacing suite.
 
 For a machine-readable performance run, set `TESSERA_PERF_REPORT_JSON` (and
 optionally `TESSERA_OFFSCREEN_CSV` / `TESSERA_PERF_BASELINE`) directly on the

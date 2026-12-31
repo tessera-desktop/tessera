@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use optics_ui::{Color, Frame, LayoutOpts, Rect};
+use portico_ui::{Color, Frame, LayoutOpts, Rect};
 use tessera_assets::cursors::EmbeddedDir;
 use tessera_design::{
     Design,
@@ -266,17 +266,17 @@ pub(super) fn render_tag(
                 bg: colors.agent_tag_surface.with_alpha(alpha),
                 border: colors.agent_tag_border.with_alpha(alpha),
                 border_width: 1.0,
-                corner_radii: optics_ui::CornerRadii::uniform(5.0),
-                padding: optics_ui::Insets::ZERO,
+                corner_radii: portico_ui::CornerRadii::uniform(5.0),
+                padding: portico_ui::Insets::ZERO,
                 ..surface_layout()
             },
         ),
         |f| {
-            f.push_style(optics_ui::Style::new().with_fg(colors.agent_tag_text.with_alpha(alpha)));
+            f.push_style(portico_ui::Style::new().with_fg(colors.agent_tag_text.with_alpha(alpha)));
             f.centered(rect.w, rect.h, |f| {
                 f.label_with(
                     &label,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size,
                         weight: 600.0,
                         ..Default::default()

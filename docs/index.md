@@ -1,8 +1,8 @@
 # tessera Documentation
 
 tessera is a Wayland compositor for Linux, written in Rust on
-[gfx](https://github.com/ming2k/optics/tree/main/libs/gfx) and
-[optics-ui](https://github.com/ming2k/optics/tree/main/libs/ui). Start with the
+[gfx](https://github.com/formastack/optics/tree/main/libs/gfx) and
+[portico-ui](https://github.com/formastack/portico/tree/main/libs/ui). Start with the
 [README](../README.md) for the project pitch and the shortest run path.
 
 ## Sections

@@ -1,6 +1,6 @@
 //! Modal dialog scaffolding, standard action buttons, and keyboard traps.
 
-use optics_ui::{Frame, LayoutOpts, Rect};
+use portico_ui::{Frame, LayoutOpts, Rect};
 use tessera_design::{Design, SurfaceRole, materials};
 
 /// Standard modal dialog width for Tessera prompts.
@@ -121,19 +121,19 @@ pub fn render_action_button(
                     0.0
                 },
                 border: design.colors.high_contrast_border,
-                corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
-                padding: optics_ui::Insets::ZERO,
+                corner_radii: portico_ui::CornerRadii::uniform(design.radii.control),
+                padding: portico_ui::Insets::ZERO,
                 ..materials::surface_layout()
             },
         ),
         |frame| {
             frame.centered(rect.w, rect.h, |frame| {
                 if filled {
-                    frame.push_style(optics_ui::Style::new().with_fg(design.colors.on_accent));
+                    frame.push_style(portico_ui::Style::new().with_fg(design.colors.on_accent));
                 }
                 frame.label_with(
                     label,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: design.typography.body,
                         weight: if focused { 700.0 } else { 500.0 },
                         ..Default::default()

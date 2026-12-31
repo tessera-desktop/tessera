@@ -2,7 +2,7 @@
 //! a lower-right typographic credential rail.
 
 use optics_gfx::{CanvasCommands, GradientStop};
-use optics_ui::{Align, Color, Rect};
+use portico_ui::{Align, Color, Rect};
 use tessera_config::LockScreenStyle;
 use tessera_design::materials::chrome_place;
 
@@ -99,7 +99,7 @@ impl StylePainter for CinematicPainter {
 
     fn paint_clock(
         &self,
-        ui: &mut optics_ui::Frame,
+        ui: &mut portico_ui::Frame,
         frame: &FramePresentation<'_>,
         clock: &str,
         date: &str,
@@ -124,7 +124,7 @@ impl StylePainter for CinematicPainter {
             |ui| {
                 ui.label_with(
                     clock,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: layout.clock_size,
                         ..Default::default()
                     },
@@ -150,7 +150,7 @@ impl StylePainter for CinematicPainter {
             |ui| {
                 ui.label_with(
                     date,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: 13.0,
                         ..Default::default()
                     },
@@ -159,7 +159,7 @@ impl StylePainter for CinematicPainter {
         );
     }
 
-    fn paint_identity(&self, ui: &mut optics_ui::Frame, frame: &FramePresentation<'_>) {
+    fn paint_identity(&self, ui: &mut portico_ui::Frame, frame: &FramePresentation<'_>) {
         let layout = lock_layout_for(
             LockScreenStyle::Cinematic,
             frame.logical.0 as f32,
@@ -190,12 +190,12 @@ impl StylePainter for CinematicPainter {
                 aligned_layer(Align::Start),
             ),
             |ui| {
-                // Keep the cinematic profile quiet and precise. optics-ui titles
+                // Keep the cinematic profile quiet and precise. portico-ui titles
                 // are deliberately bold; the regular compact run gives this
                 // line the lighter stroke requested by the composition.
                 ui.label_with(
                     &display_name,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size: 24.0,
                         ..Default::default()
                     },
@@ -226,7 +226,7 @@ impl StylePainter for CinematicPainter {
                 |ui| {
                     ui.label_with(
                         &keyboard,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: 11.0,
                             ..Default::default()
                         },
@@ -259,18 +259,18 @@ impl StylePainter for CinematicPainter {
                     w: layout.field_width,
                     h: layout.field_height,
                 },
-                optics_ui::LayoutOpts {
-                    padding: optics_ui::Insets::ZERO,
+                portico_ui::LayoutOpts {
+                    padding: portico_ui::Insets::ZERO,
                     cross: Align::Stretch,
                     ..tessera_design::materials::surface_layout()
                 },
             ),
             |ui| {
                 ui.row()
-                    .with_opts(&optics_ui::LayoutOpts {
+                    .with_opts(&portico_ui::LayoutOpts {
                         width: layout.field_width,
                         height: layout.field_height,
-                        padding: optics_ui::Insets::ZERO,
+                        padding: portico_ui::Insets::ZERO,
                         cross: Align::Center,
                         ..Default::default()
                     })
@@ -308,7 +308,7 @@ impl StylePainter for CinematicPainter {
                 |ui| {
                     ui.label_with(
                         &message,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: 12.0,
                             ..Default::default()
                         },

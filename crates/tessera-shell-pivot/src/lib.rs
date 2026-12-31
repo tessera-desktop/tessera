@@ -5,8 +5,8 @@
 //!
 //! Follows the Model-Motion-View (MMV) architecture:
 //! - [`state`]: Headless, deterministic search, catalog, and action execution state machine.
-//! - [`motion`]: Critically-damped spring dynamics via `optics_ui::motion`.
-//! - [`rendering`]: Stateless zero-line Zen row projection using optics-ui Frame.
+//! - [`motion`]: Critically-damped spring dynamics via `portico_ui::motion`.
+//! - [`rendering`]: Stateless zero-line Zen row projection using portico-ui Frame.
 
 pub mod motion;
 pub mod rendering;
@@ -17,7 +17,7 @@ pub use state::{PivotAction, PivotState};
 #[cfg(test)]
 use tessera_launch_services::SystemCmd;
 
-use optics_ui::{Frame, Input, Rect};
+use portico_ui::{Frame, Input, Rect};
 use tessera_design::Design;
 use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
@@ -488,9 +488,9 @@ impl Chrome for Pivot {
         out: &mut ChromeEvents,
     ) {
         let display = input.display_size();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         let pressed =
-            input.mouse_pressed(optics_ui::MouseButton::Left) || (down && !self.prev_down);
+            input.mouse_pressed(portico_ui::MouseButton::Left) || (down && !self.prev_down);
         self.state.set_locale(*i18n);
 
         if !self.frame_prepared {
@@ -1003,7 +1003,7 @@ mod tests {
         pivot.key_char(&key(b'p' as u32, None, Mods::CTRL), &mut out);
         assert_eq!(pivot.state.search_selection, 7);
 
-        // Mouse wheel scrolls down (optics-ui negative delta) smoothly.
+        // Mouse wheel scrolls down (portico-ui negative delta) smoothly.
         let before_scroll = pivot.state.scroll_target;
         assert!(pivot.state.scroll_by(-2.0, 0.0));
         assert!(pivot.state.scroll_target > before_scroll);
@@ -1054,11 +1054,11 @@ mod tests {
         assert_eq!(committed.cursor, 6);
         assert!(committed.cursor_rect.unwrap().0 > x);
         input.set_cursor(x as f32, y as f32 + 2.0);
-        input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+        input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
         let click = frame(&mut shell, &input);
         assert_eq!(click.cursor, 0);
         assert_eq!(click.cursor_rect.unwrap().0, x);
-        input.set_mouse_pressed(optics_ui::MouseButton::Left, false);
+        input.set_mouse_pressed(portico_ui::MouseButton::Left, false);
         shell.key_char(key(65, Some('A'), Mods::NONE));
         assert_eq!(
             frame(&mut shell, &input).surrounding_text.as_deref(),

@@ -40,15 +40,15 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::os::raw::c_void;
 
-use optics_ui::{Frame, Rect};
+use portico_ui::{Frame, Rect};
 use tessera_authority::interaction_domain::InteractionDomainSnapshot;
 use tessera_desktop::app::{ApplicationTarget, BuiltInApplication, Entry};
 use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
 
 /// Re-export so callers can construct input snapshots without depending on
-/// `optics-ui` directly.
-pub use optics_ui::Input;
+/// `portico-ui` directly.
+pub use portico_ui::Input;
 
 /// Safe-area inset from the output's top and right edges for transient chrome
 /// that hugs a corner — the notification toast stack and anchored sheets.
@@ -654,7 +654,7 @@ mod tests {
                 "a full-output veil has no corners"
             );
             assert_eq!(material.border_width, 0.0);
-            assert_eq!(material.padding, optics_ui::Insets::ZERO);
+            assert_eq!(material.padding, portico_ui::Insets::ZERO);
             let veil = material.bg.components().3;
             assert!(veil > 0, "the veil carries a visible wash");
             assert!(

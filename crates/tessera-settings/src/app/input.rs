@@ -1,6 +1,6 @@
-//! Wayland seat events folded into one optics-ui input snapshot per frame.
+//! Wayland seat events folded into one portico-ui input snapshot per frame.
 
-use optics_ui::{Input, MouseButton};
+use portico_ui::{Input, MouseButton};
 use tessera_wl_client::{
     BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyEvent, Keysym, Modifiers, Scroll, ScrollFrame,
 };
@@ -80,22 +80,22 @@ impl InputState {
     pub fn modifiers(&mut self, modifiers: Modifiers) {
         let mut mask = 0;
         if modifiers.shift {
-            mask |= optics_ui::mods::SHIFT;
+            mask |= portico_ui::mods::SHIFT;
         }
         if modifiers.ctrl {
-            mask |= optics_ui::mods::CTRL;
+            mask |= portico_ui::mods::CTRL;
         }
         if modifiers.alt {
-            mask |= optics_ui::mods::ALT;
+            mask |= portico_ui::mods::ALT;
         }
         if modifiers.logo {
-            mask |= optics_ui::mods::SUPER;
+            mask |= portico_ui::mods::SUPER;
         }
         self.mods = mask;
     }
 
     pub fn ctrl(&self) -> bool {
-        self.mods & optics_ui::mods::CTRL != 0
+        self.mods & portico_ui::mods::CTRL != 0
     }
 
     pub fn key(&mut self, event: &KeyEvent, pressed: bool, repeat: bool) {
@@ -104,7 +104,8 @@ impl InputState {
         }
         // Text enters through the layout commit path, never as shortcuts.
         if pressed
-            && self.mods & (optics_ui::mods::CTRL | optics_ui::mods::ALT | optics_ui::mods::SUPER)
+            && self.mods
+                & (portico_ui::mods::CTRL | portico_ui::mods::ALT | portico_ui::mods::SUPER)
                 == 0
             && let Some(text) = &event.utf8
             && text.chars().all(|c| !c.is_control())
@@ -123,7 +124,7 @@ impl InputState {
             || !self.keys.is_empty()
     }
 
-    /// Build this frame's optics-ui input and reset the edges.
+    /// Build this frame's portico-ui input and reset the edges.
     pub fn take_frame(&mut self, size: (f32, f32), dt: f32) -> Input {
         let mut input = Input::new(size, dt);
         let (x, y) = self.cursor.unwrap_or((-10_000.0, -10_000.0));
@@ -152,11 +153,11 @@ impl InputState {
     }
 }
 
-/// Map a keysym onto optics-ui's key vocabulary: portable sentinels for editing
+/// Map a keysym onto portico-ui's key vocabulary: portable sentinels for editing
 /// and navigation keys, unshifted ASCII for printable keys (so `ctrl+a`
 /// arrives as `'a'`), nothing for the rest.
 pub fn ui_key(keysym: Keysym) -> Option<i32> {
-    use optics_ui::key;
+    use portico_ui::key;
     let special = match keysym {
         Keysym::Escape => key::ESCAPE,
         Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::KP_Tab => key::TAB,
@@ -215,10 +216,10 @@ mod tests {
 
     #[test]
     fn editing_keys_map_to_portable_sentinels() {
-        assert_eq!(ui_key(Keysym::Escape), Some(optics_ui::key::ESCAPE));
-        assert_eq!(ui_key(Keysym::KP_Enter), Some(optics_ui::key::RETURN));
-        assert_eq!(ui_key(Keysym::ISO_Left_Tab), Some(optics_ui::key::TAB));
-        assert_eq!(ui_key(Keysym::KP_Tab), Some(optics_ui::key::TAB));
+        assert_eq!(ui_key(Keysym::Escape), Some(portico_ui::key::ESCAPE));
+        assert_eq!(ui_key(Keysym::KP_Enter), Some(portico_ui::key::RETURN));
+        assert_eq!(ui_key(Keysym::ISO_Left_Tab), Some(portico_ui::key::TAB));
+        assert_eq!(ui_key(Keysym::KP_Tab), Some(portico_ui::key::TAB));
         assert_eq!(ui_key(Keysym::KP_0), Some(i32::from(b'0')));
         assert_eq!(ui_key(Keysym::KP_9), Some(i32::from(b'9')));
         assert_eq!(ui_key(Keysym::KP_Add), Some(i32::from(b'+')));

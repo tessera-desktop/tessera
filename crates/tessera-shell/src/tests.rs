@@ -3,13 +3,13 @@ use super::*;
 /// A chrome component that draws one text field, so the shell's caret
 /// contract (Optics ADR-0151) can be exercised without a GPU.
 struct CaretField {
-    buf: optics_ui::TextBuf,
+    buf: portico_ui::TextBuf,
 }
 
 impl CaretField {
     fn new() -> Self {
         Self {
-            buf: optics_ui::TextBuf::new(64, ""),
+            buf: portico_ui::TextBuf::new(64, ""),
         }
     }
 }
@@ -51,7 +51,7 @@ fn a_focused_caret_ticks_without_owing_a_paint_every_frame() {
 
     // Build once so the field is laid out, then focus it. Focus is set
     // through the binding's escape hatch because the shell has no focus
-    // model of its own: optics-ui owns which widget holds the caret.
+    // model of its own: portico-ui owns which widget holds the caret.
     shell.prepare_frame(&Input::default());
     assert!(
         !shell.caret_clock_live(),
@@ -76,7 +76,7 @@ fn a_focused_caret_ticks_without_owing_a_paint_every_frame() {
     );
 
     // Advance the blink over simulated time. Each iteration forces a build
-    // the way the loop's own tick would; optics-ui integrates the frame delta
+    // the way the loop's own tick would; portico-ui integrates the frame delta
     // inside a build, which is the only place the phase can move. A frame
     // that owes a paint is presented, which is what consumes the flip.
     //
@@ -92,7 +92,7 @@ fn a_focused_caret_ticks_without_owing_a_paint_every_frame() {
         if shell.caret_flip_pending() {
             painted += 1;
             present(&mut shell);
-            // Presenting is what consumes a flip: optics-ui records the phase the
+            // Presenting is what consumes a flip: portico-ui records the phase the
             // snapshot carried when it is activated, so the next build
             // compares against what the user actually saw. A build with no
             // time on it must therefore report nothing owed — this is the
@@ -114,9 +114,9 @@ fn a_focused_caret_ticks_without_owing_a_paint_every_frame() {
 /// Present the scene `prepare_frame` built, without drawing it.
 ///
 /// This is the second half of [`Shell::submit`] — the activation that tells
-/// optics-ui which snapshot reached the display — performed here because a
+/// portico-ui which snapshot reached the display — performed here because a
 /// headless shell has no canvas to submit through. It matters for the caret
-/// contract: optics-ui compares the current blink phase against the *presented*
+/// contract: portico-ui compares the current blink phase against the *presented*
 /// one, so a flip is only consumed by an activation, never by a build.
 fn present(shell: &mut Shell) {
     shell
@@ -146,7 +146,7 @@ fn reduced_motion_makes_the_caret_solid() {
         "a solid caret must not schedule any wakeup"
     );
 
-    // Turning the preference back on restores the blink. optics-ui has no
+    // Turning the preference back on restores the blink. portico-ui has no
     // "restore the default" call — `period <= 0` *is* "off" — so the shell
     // has to name a period, and this asserts it does.
     shell.set_reduced_motion(false);
@@ -157,9 +157,9 @@ fn reduced_motion_makes_the_caret_solid() {
     );
 }
 
-/// Give `label` keyboard focus, so an optics-ui text widget claims the caret.
+/// Give `label` keyboard focus, so a portico-ui text widget claims the caret.
 ///
-/// The shell has no focus model of its own: optics-ui owns which widget holds
+/// The shell has no focus model of its own: portico-ui owns which widget holds
 /// the caret. Marking the scene dirty stands in for the click that would do
 /// this in a live session — a focus change always arrives as input there,
 /// and input is what makes `prepare_frame` build.
@@ -420,7 +420,7 @@ fn reserved_inset_clamps_to_non_negative() {
 
 #[test]
 fn cursor_hints_match_the_wayland_shape_table() {
-    use optics_ui::CursorHint;
+    use portico_ui::CursorHint;
     for (hint, name) in [
         (CursorHint::Default, "default"),
         (CursorHint::Pointer, "pointer"),
@@ -451,7 +451,7 @@ fn cursor_hints_match_the_wayland_shape_table() {
 
 #[test]
 fn shell_controls_use_the_arrow_but_links_keep_the_hand() {
-    struct CapturingComponent(optics_ui::ButtonVariant);
+    struct CapturingComponent(portico_ui::ButtonVariant);
     impl Chrome for CapturingComponent {
         fn requires_composition(&self) -> bool {
             true
@@ -485,8 +485,8 @@ fn shell_controls_use_the_arrow_but_links_keep_the_hand() {
     }
 
     for (variant, expected) in [
-        (optics_ui::ButtonVariant::Default, CursorShape::Default),
-        (optics_ui::ButtonVariant::Link, CursorShape::Link),
+        (portico_ui::ButtonVariant::Default, CursorShape::Default),
+        (portico_ui::ButtonVariant::Link, CursorShape::Link),
     ] {
         let mut shell = Shell::headless().unwrap();
         shell.add(Box::new(CapturingComponent(variant)));
@@ -505,7 +505,7 @@ fn shell_controls_use_the_arrow_but_links_keep_the_hand() {
 
 #[test]
 fn cursor_shape_at_falls_back_to_ui_cursor_hint() {
-    struct CapturingComponent(optics_ui::CursorHint);
+    struct CapturingComponent(portico_ui::CursorHint);
     impl Chrome for CapturingComponent {
         fn requires_composition(&self) -> bool {
             true
@@ -537,11 +537,11 @@ fn cursor_shape_at_falls_back_to_ui_cursor_hint() {
     let mut shell = Shell::headless().unwrap();
     let display = (1920., 1080.);
     assert_eq!(shell.cursor_shape_at(10., 10., display), None);
-    shell.add(Box::new(CapturingComponent(optics_ui::CursorHint::Hidden)));
+    shell.add(Box::new(CapturingComponent(portico_ui::CursorHint::Hidden)));
     for hint in [
-        optics_ui::CursorHint::Hidden,
-        optics_ui::CursorHint::Text,
-        optics_ui::CursorHint::Default,
+        portico_ui::CursorHint::Hidden,
+        portico_ui::CursorHint::Text,
+        portico_ui::CursorHint::Default,
     ] {
         shell.with_component_mut::<CapturingComponent, _>(|component| component.0 = hint);
         shell.frame_headless(&Input::default());
@@ -597,7 +597,7 @@ fn a_fully_opaque_cover_elides_the_desktop_pass() {
     assert!(shell.opaque_cover_active());
 }
 
-use optics_ui::Rect;
+use portico_ui::Rect;
 
 /// A component whose animation footprint is a small band.
 struct LocalizedAnim {
@@ -751,7 +751,7 @@ fn fractional_ui_damage_covers_every_touched_pixel() {
     for w in [0., 1.5] {
         shell_queries::push_damage(
             &mut regions,
-            optics_ui::Rect {
+            portico_ui::Rect {
                 x: -0.25,
                 y: 4.5,
                 w,
@@ -763,7 +763,7 @@ fn fractional_ui_damage_covers_every_touched_pixel() {
 }
 
 /// `[INV-ARCH-92]`-adjacent: the scene must be **built** by the time damage
-/// is assessed, because optics-ui's damage query only describes a frame that
+/// is assessed, because portico-ui's damage query only describes a frame that
 /// exists. Confirm `prepare_frame` is what builds it, so a host that
 /// assesses damage between `prepare_frame` and `submit` reads this frame.
 #[test]
@@ -861,7 +861,7 @@ fn quiescent_shell_does_not_rebuild_after_submit_consumes_pending_scene() {
     shell.pending_scene = None;
 
     // A subsequent quiescent frame must reuse `last_good_scene` instead of
-    // rebuilding the entire optics-ui tree.
+    // rebuilding the entire portico-ui tree.
     shell.prepare_frame(&Input::default());
     assert!(
         !shell.has_pending_scene(),

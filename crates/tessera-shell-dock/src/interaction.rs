@@ -513,8 +513,8 @@ impl Dock {
                     if let Some(ptr) = icon {
                         f.place(&icon_id, &chrome_place(rect, tile_opts()), |f| {
                             // The pointer crosses from the binary's gfx binding type to
-                            // optics-ui's ABI-identical optics_gfx_image.
-                            unsafe { f.image(ptr as *mut optics_ui::sys::optics_gfx_image, s, s) }
+                            // portico-ui's ABI-identical optics_gfx_image.
+                            unsafe { f.image(ptr as *mut portico_ui::sys::optics_gfx_image, s, s) }
                         });
                     } else {
                         // Vector squircle fallback when no GPU icon texture is bound
@@ -532,8 +532,8 @@ impl Dock {
                         };
                         let opts = LayoutOpts {
                             bg,
-                            corner_radii: optics_ui::CornerRadii::uniform(s * 0.24),
-                            padding: optics_ui::Insets::ZERO,
+                            corner_radii: portico_ui::CornerRadii::uniform(s * 0.24),
+                            padding: portico_ui::Insets::ZERO,
                             ..tessera_design::materials::surface_layout()
                         };
                         f.place(&icon_id, &chrome_place(rect, opts), |f| {
@@ -545,7 +545,7 @@ impl Dock {
                                 } else if let Some(ch) = t.label.chars().next() {
                                     f.label_with(
                                         &ch.to_uppercase().to_string(),
-                                        &optics_ui::LabelOpts {
+                                        &portico_ui::LabelOpts {
                                             size: (s * 0.44).max(12.0),
                                             weight: 600.0,
                                             ..Default::default()
@@ -663,7 +663,7 @@ impl Dock {
                             dock_colors.section_divider,
                             // Deliberately sharp: the divider is a hairline,
                             // and any radius at or below 0.5 falls back to the
-                            // same sharp rect path in optics-ui anyway.
+                            // same sharp rect path in portico-ui anyway.
                             0.0,
                         ))
                         .show(|_| {});

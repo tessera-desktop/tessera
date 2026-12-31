@@ -1,5 +1,5 @@
 use super::*;
-use optics_ui::{Icon, IconId};
+use portico_ui::{Icon, IconId};
 use tessera_design::icons::Glyph;
 
 /// A deferred row click captured during the menu frame's column closure.
@@ -37,7 +37,7 @@ pub(super) fn microphone_icon(status: &SystemStatus) -> IconId {
     }
 }
 
-/// Keep the full hit box and Optics keyboard ring without painting a hover
+/// Keep the full hit box and Portico keyboard ring without painting a hover
 /// plate behind inline icon controls. Read the pressable's response before any
 /// child (even a spacer) replaces the last response.
 pub(super) fn inline_action(
@@ -48,7 +48,7 @@ pub(super) fn inline_action(
     rest: Color,
     hover: Color,
     draw: impl FnOnce(&mut Frame),
-) -> optics_ui::Response {
+) -> portico_ui::Response {
     layout.style = inline_style();
     let base = f.theme();
     let (response, ()) = f.row().with_opts(&layout).id_label(id, label).show(|f| {
@@ -65,7 +65,7 @@ fn level_button(width: f32) -> LayoutOpts {
     LayoutOpts {
         width,
         height: LEVEL_ICON,
-        corner_radii: optics_ui::CornerRadii::uniform(width.min(LEVEL_ICON) * 0.5),
+        corner_radii: portico_ui::CornerRadii::uniform(width.min(LEVEL_ICON) * 0.5),
         ..Default::default()
     }
 }
@@ -80,7 +80,7 @@ pub(super) fn render_compact_quick_toggle_tile(
     active: bool,
     size: (f32, f32),
     hud: DialColors,
-) -> optics_ui::Response {
+) -> portico_ui::Response {
     let original = f.theme();
     let (border, border_width) = hud.tile_border(active);
     let rest_fg = if active {
@@ -98,7 +98,7 @@ pub(super) fn render_compact_quick_toggle_tile(
         .with_opts(&LayoutOpts {
             width: size.0,
             height: size.1,
-            corner_radii: optics_ui::CornerRadii::uniform(20.0),
+            corner_radii: portico_ui::CornerRadii::uniform(20.0),
             bg: hud.quick_tile_surface(active),
             border,
             border_width,
@@ -141,7 +141,7 @@ pub(super) fn render_expandable_quick_toggle_tile(
     };
     f.set_theme(themes::hud(&hud).with_fg(icon_fg));
     let chevron_id = format!("{id}-chevron");
-    let contour = optics_ui::CornerRadii::uniform(20.);
+    let contour = portico_ui::CornerRadii::uniform(20.);
     let draw_content = |f: &mut Frame, body: Progress| {
         let hover_icon = if active {
             hud.hover_ink(hud.accent_text, hud.surface)
@@ -206,7 +206,7 @@ pub(super) fn render_expandable_quick_toggle_tile(
                             .with_opts(&LayoutOpts {
                                 width: DISCLOSURE_SIZE,
                                 height: 36.,
-                                corner_radii: optics_ui::CornerRadii::uniform(
+                                corner_radii: portico_ui::CornerRadii::uniform(
                                     DISCLOSURE_SIZE * 0.5,
                                 ),
                                 style: inline_style(),
@@ -272,7 +272,7 @@ pub(super) fn backlight_width(width: f32, disclosure: bool) -> f32 {
 /// The chevron has space inside its hit target. A percentage at the end
 /// of a row needs the full inset to sit clear of the rounded corner.
 fn level_row(width: f32, disclosure: bool) -> (LayoutOpts, f32) {
-    let padding = optics_ui::Insets {
+    let padding = portico_ui::Insets {
         left: LEVEL_PAD,
         right: if disclosure {
             LEVEL_PAD
@@ -411,7 +411,7 @@ pub(super) fn render_horizontal_fader(
             f.centered(LEVEL_ICON, LEVEL_ICON, |f| f.icon(icon, 19.0));
         }
 
-        // Optics uses the prefix as the slider's accessible name. Its skin
+        // Portico uses the prefix as the slider's accessible name. Its skin
         // paints just the track and thumb.
         f.size_next(track_width, LEVEL_ICON);
         if f.slider(
@@ -561,7 +561,7 @@ pub(super) fn menu_bounds(owner: Rect, visible: &[MenuNode], display: (f32, f32)
 pub(super) fn secondary_label(f: &mut Frame, text: &str, size: f32) {
     f.label_with(
         text,
-        &optics_ui::LabelOpts {
+        &portico_ui::LabelOpts {
             size,
             ..Default::default()
         },

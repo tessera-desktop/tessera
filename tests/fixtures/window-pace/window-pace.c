@@ -1,13 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 /* The test reads this counter from the compositor's SHM pixels. Both normal
- * and deliberately stale frames travel through the full Optics app pipeline. */
-#include <optics/app.h>
+ * and deliberately stale frames travel through the full Portico app pipeline. */
+#include <portico/app.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 typedef struct {
-    optics_window_decoration decoration;
+    portico_window_decoration decoration;
     unsigned frame;
     unsigned remaining;
     bool repeat_fourth;
@@ -16,22 +16,22 @@ typedef struct {
     bool delay_frame_120;
 } motion;
 
-static optics_window_event_disposition on_event(optics_window_event *event, void *user) {
+static portico_window_event_disposition on_event(portico_window_event *event, void *user) {
     motion *m = user;
-    if (event->type == OPTICS_WINDOW_EVENT_POINTER_MOVE && event->pointer.x == 47 &&
+    if (event->type == PORTICO_WINDOW_EVENT_POINTER_MOVE && event->pointer.x == 47 &&
         event->pointer.y == 29 && !m->saw_motion_endpoint) {
         m->saw_motion_endpoint = true;
         fputs("pointer burst received\n", stderr);
     }
-    if (event->type == OPTICS_WINDOW_EVENT_KEY && event->keyboard.pressed &&
+    if (event->type == PORTICO_WINDOW_EVENT_KEY && event->keyboard.pressed &&
         (event->keyboard.key == 'a' || event->keyboard.key == 'b' || event->keyboard.key == 'c')) {
         m->frame = 0;
         m->repeat_fourth = event->keyboard.key == 'b';
         m->report_decision = event->keyboard.key == 'c';
         m->remaining = m->repeat_fourth ? 8 : 240;
-        optics_app_request_frame();
+        portico_app_request_frame();
     }
-    return OPTICS_WINDOW_EVENT_PASS;
+    return PORTICO_WINDOW_EVENT_PASS;
 }
 
 static void after_decision(void *user) {
@@ -39,29 +39,29 @@ static void after_decision(void *user) {
     fprintf(stderr, "motion decision: recorded=%u\n", m->frame);
 }
 
-static void build(optics_ui *ui, const optics_ui_input *input, void *user) {
+static void build(portico_ui *ui, const portico_ui_input *input, void *user) {
     (void)ui;
     (void)input;
     motion *m = user;
-    const optics_window_state state = optics_window_get_state();
+    const portico_window_state state = portico_window_get_state();
     const bool owner_changed = m->decoration != state.decoration;
     if (owner_changed) {
         m->decoration = state.decoration;
-        const char *owner = state.decoration == OPTICS_WINDOW_DECORATION_CLIENT   ? "client"
-                            : state.decoration == OPTICS_WINDOW_DECORATION_NATIVE ? "native"
+        const char *owner = state.decoration == PORTICO_WINDOW_DECORATION_CLIENT   ? "client"
+                            : state.decoration == PORTICO_WINDOW_DECORATION_NATIVE ? "native"
                                                                                   : "none";
         fprintf(stderr, "frame owner: %s\n", owner);
     }
     if (m->report_decision) {
         m->report_decision = false;
         /* A main-loop post runs after this build's paint/skip decision. */
-        if (optics_app_post(after_decision, m) != 0)
+        if (portico_app_post(after_decision, m) != 0)
             fputs("motion decision: post failed\n", stderr);
     }
     if (m->remaining)
-        optics_app_request_frame();
+        portico_app_request_frame();
     else if (!owner_changed)
-        optics_window_request_frame_skip_render();
+        portico_window_request_frame_skip_render();
 }
 
 static void record(optics_gfx_encoder *encoder, float scale, void *user) {
@@ -88,9 +88,9 @@ static void record(optics_gfx_encoder *encoder, float scale, void *user) {
 
 int main(int argc, char **argv) {
     motion m = {.delay_frame_120 = argc == 2 && strcmp(argv[1], "--delay-frame-120") == 0};
-    fprintf(stderr, "pacing libraries: optics-window=%s optics-gfx=%s\n",
-            optics_window_version_string(), optics_gfx_version_string());
-    return optics_app_run(&(optics_app_opts){
+    fprintf(stderr, "pacing libraries: portico-window=%s optics-gfx=%s\n",
+            portico_window_version_string(), optics_gfx_version_string());
+    return portico_app_run(&(portico_app_opts){
         .title = "Window pacing probe",
         .app_id = "org.tessera.test.window-pace",
         .width = 96,

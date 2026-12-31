@@ -8,7 +8,7 @@
 //! [`ConfirmPrompt::take_answered`]. Ordinary modal chrome over the
 //! live scene: no freeze, no screen-content capture.
 
-use optics_ui::{Frame, Input, Rect};
+use portico_ui::{Frame, Input, Rect};
 
 use crate::types::{ConfirmAnswer, ConfirmPickParams, ConfirmPickStyle};
 use tessera_design::{Design, materials, themes};
@@ -245,7 +245,7 @@ impl ConfirmPrompt {
         self.active = true;
     }
 
-    /// The body renders one label per line: optics-ui labels do not break on
+    /// The body renders one label per line: portico-ui labels do not break on
     /// `\n`, so the panel height derives from the line count here.
     fn body_lines(&self) -> Vec<&str> {
         self.body.split('\n').collect()
@@ -351,8 +351,8 @@ impl Chrome for ConfirmPrompt {
         }
         let display = input.display_size();
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let design = self.design;
         let layout = self.layout(display);
         if !crate::consent::fits(layout.panel, display, self.modal_reserved) {
@@ -386,7 +386,7 @@ impl Chrome for ConfirmPrompt {
                 frame.row().with_opts(&stretch(layout.title)).show(|frame| {
                     frame.label_with(
                         &title,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -419,7 +419,7 @@ impl Chrome for ConfirmPrompt {
                         .show(|frame| {
                             frame.label_with(
                                 &line,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.label,
                                     ..Default::default()
                                 },
@@ -440,7 +440,7 @@ impl Chrome for ConfirmPrompt {
             );
             frame.place(
                 "tessera-confirm-prompt-remember",
-                &optics_ui::PlaceOpts {
+                &portico_ui::PlaceOpts {
                     interactive: ready,
                     ..materials::chrome_place(remember_rect, materials::transparent())
                 },
@@ -471,7 +471,7 @@ impl Chrome for ConfirmPrompt {
             for (index, (rect, label)) in layout.grant.iter().zip(labels).enumerate() {
                 frame.place(
                     &format!("tessera-grant-duration-{index}"),
-                    &optics_ui::PlaceOpts {
+                    &portico_ui::PlaceOpts {
                         interactive: ready,
                         ..materials::chrome_place(*rect, materials::transparent())
                     },
@@ -790,7 +790,7 @@ mod tests {
 
     #[test]
     fn insufficient_space_for_grant_controls_cancels() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let mut prompt = ConfirmPrompt::new();
         let mut out = ChromeEvents::default();
         prompt.start(ConfirmPickParams {
@@ -883,7 +883,7 @@ mod tests {
 
     #[test]
     fn grant_radio_rows_precede_a_separate_pair_of_actions() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let mut prompt = ConfirmPrompt::new();
         let mut out = ChromeEvents::default();
         for display in [(340.0, 480.0), (1280.0, 800.0)] {
@@ -896,7 +896,7 @@ mod tests {
             let mut input = Input::new(display, 1.0 / 60.0);
             input.set_cursor(last.x + 14., last.y + last.h / 2.);
             prompt.primary_button(input.cursor(), true);
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
             ui.frame(&input, |frame| {
                 prompt.render(
                     frame,
@@ -995,7 +995,7 @@ mod tests {
 
     #[test]
     fn remember_checkbox_defaults_unchecked_and_toggles_explicitly() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let mut prompt = ConfirmPrompt::new();
         let display = (1280.0, 800.0);
         let workspaces = tessera_desktop::workspace::WorkspaceSnapshot {
@@ -1017,7 +1017,7 @@ mod tests {
         prompt.key_char(&enter(), &mut out);
         assert_eq!(prompt.take_answered(), Some(ConfirmAnswer::Confirmed));
 
-        // Reopen: clicking the native optics-ui checkbox toggles opt-in, then
+        // Reopen: clicking the native portico-ui checkbox toggles opt-in, then
         // clicking Accept returns ConfirmedAndRemember.
         prompt.start_confirm_pick(ConfirmPickParams {
             remember_label: Some("Remember this choice".to_string()),
@@ -1031,9 +1031,9 @@ mod tests {
         ] {
             let mut input = Input::new(display, 1.0 / 60.0);
             input.set_cursor(click_pos.0, click_pos.1);
-            input.set_mouse_down(optics_ui::MouseButton::Left, down);
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, pressed);
-            input.set_mouse_released(optics_ui::MouseButton::Left, released);
+            input.set_mouse_down(portico_ui::MouseButton::Left, down);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, pressed);
+            input.set_mouse_released(portico_ui::MouseButton::Left, released);
             let mut out = ChromeEvents::default();
             ui.frame(&input, |frame| {
                 prompt.render(frame, &input, &[], &workspaces, &i18n, &mut out);

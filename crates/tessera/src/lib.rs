@@ -12,8 +12,8 @@ pub use runtime::run;
 /// Persistent (level) input state carried across frames. Per-frame edges
 /// (mouse pressed/released, scroll, text, key events) are *not* held here;
 /// they are built fresh each frame from backend events and live only for the
-/// iteration. This matches optics-ui's contract that the host owns edge derivation
-/// (see the `optics_ui::Input` docstring) and mirrors window's wayland host
+/// iteration. This matches portico-ui's contract that the host owns edge derivation
+/// (see the `portico_ui::Input` docstring) and mirrors window's wayland host
 /// `drain_input` pattern. Keeping level state separate from per-frame edges
 /// guarantees a press/release edge can never leak into the next frame and
 /// trigger phantom clicks in immediate-mode widgets.
@@ -33,14 +33,14 @@ impl InputAccumulator {
         }
     }
 
-    /// Mirror of `optics_ui::Input::set_mouse_down` so callers can update the
+    /// Mirror of `portico_ui::Input::set_mouse_down` so callers can update the
     /// level state alongside the per-frame snapshot through the same
-    /// `optics_ui::MouseButton` key.
-    fn set_mouse_down(&mut self, b: optics_ui::MouseButton, down: bool) {
+    /// `portico_ui::MouseButton` key.
+    fn set_mouse_down(&mut self, b: portico_ui::MouseButton, down: bool) {
         let idx = match b {
-            optics_ui::MouseButton::Left => 0,
-            optics_ui::MouseButton::Right => 1,
-            optics_ui::MouseButton::Middle => 2,
+            portico_ui::MouseButton::Left => 0,
+            portico_ui::MouseButton::Right => 1,
+            portico_ui::MouseButton::Middle => 2,
         };
         self.mouse_down[idx] = down;
     }

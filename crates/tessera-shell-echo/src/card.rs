@@ -1,6 +1,6 @@
 //! Shared content, materials and overflow treatment for both presenters.
 use super::layout::{PEEK, Stack};
-use optics_ui::{Align, CornerRadii, Frame, Insets, LabelOpts, LayoutOpts, Rect};
+use portico_ui::{Align, CornerRadii, Frame, Insets, LabelOpts, LayoutOpts, Rect};
 use tessera_design::{Design, SurfaceRole, icons::Glyph, materials, themes};
 use tessera_desktop::notify::Notification;
 use tessera_shell::component::{IconSet, ellipsize};

@@ -13,7 +13,7 @@ Run every command below from the Tessera repository root.
 |-------------|------------------|
 | Linux with a Vulkan 1.3 runtime and loader | The compositor renders through Optics `optics-gfx` |
 | Rust 1.89 or newer | The workspace uses edition 2024; `rust-toolchain.toml` pins the exact compiler, so `rustup` selects it for you |
-| Meson, Ninja, `pkg-config`, a C23 compiler (Clang 19+ recommended, or GCC 15+), libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
+| Meson, Ninja, `pkg-config`, a C23 compiler (Clang 19+ recommended, or GCC 15+), libclang, `slangc` (Slang 2026.17+), and `spirv-val` (SPIRV-Tools) | Meson builds Optics and Portico when no package is available; the shader tools are also required by Tessera's native shader crates (`build.rs` compiles them) |
 | PipeWire 0.3.50+ development headers (libpipewire-0.3-dev) | Native system sound playback |
 | `polkit-agent-1`, `gio-unix-2.0`, and `libsystemd` development files (`libpolkit-agent-1-dev`, `libglib2.0-dev`, `libsystemd-dev` on Debian and Ubuntu) | Build the session authentication agent |
 | Wayland client and cursor libraries, xkbcommon, libinput, libseat | Nested-host and input integration |
@@ -34,13 +34,12 @@ or prebuild for a spare Linux VT.
 ./scripts/run-drm-session.sh --no-build
 ```
 
-On a standard checkout the launchers fetch the Optics commit pinned in
-`Cargo.toml`, check the commit against `Cargo.lock`, and build the native
-libraries with Meson in release mode. They reuse a private installation in
-`${XDG_CACHE_HOME:-$HOME/.cache}/tessera/optics`. No system installation
-is required for these launchers. The session binaries link Optics statically
-and use Cargo's `release` profile. A worktree with a local Cargo patch uses
-its patched Optics sources, dynamic linking and `release-fast`.
+On a standard checkout the launchers verify the Optics and Portico revisions
+against `Cargo.lock`, build Optics first and then build Portico against it.
+They cache the native installation under
+`${XDG_CACHE_HOME:-$HOME/.cache}/tessera/graphics`. The session binaries link
+both SDKs statically in Cargo's `release` profile. A linked worktree with
+local patches uses the two Meson trees and shared libraries in `release-fast`.
 
 After changing code, dependencies or any companion executable, rebuild
 before using `--no-build`. To run independent nested sessions in one
@@ -53,25 +52,24 @@ The following installation steps apply to plain Cargo commands and packaging.
 
 ## Install the Optics native libraries
 
-Tessera links three native libraries from the
-[Optics](https://github.com/ming2k/optics) graphics stack: `optics-gfx`,
-`optics-ui`, and `optics-text`. Install a distribution package that provides the
-release this workspace pins, or build that release once from source:
+Tessera uses [Optics](https://github.com/formastack/optics) for graphics and
+text and [Portico](https://github.com/formastack/portico) for UI. Install
+matching distribution packages or build the pinned releases together.
 
 ```bash
 build_dir=$(mktemp -d)
-python3 -B scripts/dev.py ci-optics "$build_dir/optics"
-sudo meson install --no-rebuild -C "$build_dir/optics/build"
+python3 -B scripts/dev.py ci-optics "$build_dir/graphics"
+sudo meson install --no-rebuild -C "$build_dir/graphics/optics/build"
+sudo meson install --no-rebuild -C "$build_dir/graphics/portico/build"
 sudo ldconfig
-pkg-config --modversion optics-gfx optics-ui optics-text
+pkg-config --modversion optics-gfx optics-text portico-ui portico-app
 ```
 
-Each module must report `0.0.136`. Rebuild native libraries and Rust
-bindings together after an upgrade. Native headers and layouts can
-change across pre-1.0 releases. Run `python3 -B scripts/dev.py verify-graph` in the
-canonical checkout to verify that the five Rust bindings resolve to the
-commit pinned in `Cargo.toml`. The window pacing probe also needs
-`optics-window` and `optics-app` from that release.
+The Optics modules should report `0.0.139` and Portico modules `0.0.2`.
+The pacing probe uses Portico's app, render and window libraries. Rebuild
+native libraries and Rust bindings together after an upgrade. Run
+`python3 -B scripts/dev.py verify-graph` in the canonical checkout to verify
+that all five bindings resolve to the commits pinned in `Cargo.toml`.
 
 ## Build the source tree
 
@@ -190,9 +188,9 @@ and topology configuration, and the first-run smoke checklist.
 
 Install Tessera through a distribution package (or stage into `DESTDIR` for a
 package recipe) rather than running an ad-hoc root script against `/usr`.
-Release builds (`cargo build --locked --release`) link the Optics
+Release builds (`cargo build --locked --release`) link the Optics and Portico
 archives statically by default (pass `OPTICS_DYNAMIC=1` when packaging against
-shared system Optics libraries) and ship stripped binaries.
+shared system Optics and Portico libraries) and ship stripped binaries.
 
 Upgrade or roll back the compositor, shell, `tessera-auth` and Settings together while the
 desktop session is stopped. [IPC version 52](../reference/ipc.md) retires wireless display
@@ -294,7 +292,7 @@ Notes for packagers and system installs:
   subcommands (`tessera display`, `tessera window`, …) drop it immediately.
   Because file capabilities activate kernel `AT_SECURE=1`, glibc ignores
   `LD_LIBRARY_PATH`/`LD_PRELOAD` and the Vulkan loader ignores
-  `VK_ICD_FILENAMES`/`VK_LAYER_PATH`: install shared Optics libraries into a
+  `VK_ICD_FILENAMES`/`VK_LAYER_PATH`: install shared Optics and Portico libraries into a
   standard `ldconfig` path when using `OPTICS_DYNAMIC=1`, and keep development
   binaries under `target/` un-capped so debugging layers work normally.
 - **Keep `Delegate=cpu memory pids`** in `tessera.service` for Interaction
@@ -383,10 +381,10 @@ and exits with an error if `systemctl` is missing.
 |---------|-------------|
 | `cannot connect to host Wayland display` | `$WAYLAND_DISPLAY` is unset or points at no compositor; start from a terminal inside a Wayland session, or use the DRM backend from a TTY |
 | `$XDG_RUNTIME_DIR is unset` | Log in through PAM/logind; never create a shared runtime directory under `/tmp` |
-| Missing an `optics-gfx`, `optics-ui`, or `optics-text` pkg-config file | Install the matching Optics release, or point `PKG_CONFIG_PATH` at its `.pc` files |
-| `error while loading shared libraries: liboptics_gfx*.so` | Run `sudo ldconfig` after installing Optics, or configure the loader cache for your prefix |
+| Missing an `optics-gfx`, `portico-ui`, or `optics-text` pkg-config file | Install the matching Optics and Portico releases, or point `PKG_CONFIG_PATH` at their `.pc` files |
+| `error while loading shared libraries: liboptics_gfx*.so` or `libportico_ui*.so` | Run `sudo ldconfig` after installing Optics and Portico, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.136` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.139` validates every shader artifact |
 | A system operation requiring authentication fails without a prompt | Check that `tessera-auth` is installed beside `tessera` and that a physical logind session has registered an agent. Review the Tessera journal for registration errors. Operations permitted outright by system policy require no prompt. |
 | Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |

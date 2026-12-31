@@ -37,7 +37,7 @@ Use the [shared interaction policy](../../docs/dev/design/surfaces.md#interactio
 List rows inherit `hud.interaction.row_style(false)`. Quick toggles, detail
 switches, action pills and session buttons keep their surface still on
 hover. Inline actions keep the full hit area and keyboard ring and change
-only the foreground. Read `interaction::Progress` from the Optics response
+only the foreground. Read `interaction::Progress` from the Portico response
 before building children. Preserve meaningful colours such as a live
 microphone indicator and vary only the opacity of tray textures. Keep
 static readings outside adjacent hit targets.

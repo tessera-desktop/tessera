@@ -1,4 +1,4 @@
-//! Read numbered Optics frames back from a listener-free Tessera display.
+//! Read numbered Portico frames back from a listener-free Tessera display.
 //! The regression grants callbacks one at a time. The timing run samples the
 //! same client at independent deadlines, including slots with no new buffer.
 
@@ -24,22 +24,32 @@ fn build_probe(work: &Path) -> PathBuf {
     if std::env::var_os("CC").is_none() {
         setup.env("CC", "clang");
     }
-    if let Some(dir) = std::env::var_os("OPTICS_BUILD_DIR") {
-        let uninstalled = PathBuf::from(dir).join("meson-uninstalled");
-        assert!(
-            uninstalled.join("optics-app-uninstalled.pc").is_file(),
-            "missing optics-app in {}",
-            uninstalled.display()
-        );
-        let pkg_path = std::env::var_os("PKG_CONFIG_PATH").unwrap_or_default();
-        let dirs = std::iter::once(uninstalled).chain(std::env::split_paths(&pkg_path));
-        setup.env("PKG_CONFIG_PATH", std::env::join_paths(dirs).unwrap());
+    let mut paths = Vec::new();
+    for (variable, module) in [
+        ("PORTICO_BUILD_DIR", "portico-app"),
+        ("OPTICS_BUILD_DIR", "optics-gfx"),
+    ] {
+        if let Some(dir) = std::env::var_os(variable) {
+            let pc = PathBuf::from(dir).join("meson-uninstalled");
+            assert!(
+                pc.join(format!("{module}-uninstalled.pc")).is_file(),
+                "missing {module} in {}",
+                pc.display()
+            );
+            paths.push(pc);
+        }
+    }
+    if !paths.is_empty() {
+        if let Some(inherited) = std::env::var_os("PKG_CONFIG_PATH") {
+            paths.extend(std::env::split_paths(&inherited));
+        }
+        setup.env("PKG_CONFIG_PATH", std::env::join_paths(paths).unwrap());
     }
     for cmd in [
         &mut setup,
         Command::new("meson").arg("compile").arg("-C").arg(&build),
     ] {
-        let result = cmd.output().expect("run Meson for the Optics test client");
+        let result = cmd.output().expect("run Meson for the Portico test client");
         assert!(
             result.status.success(),
             "{}\n{}",
@@ -135,20 +145,20 @@ impl Replay {
             .stdin(Stdio::from(endpoint))
             .env_remove("DISPLAY")
             .env("VK_DRIVER_FILES", lavapipe)
-            .env_remove("OPTICS_TRACE_PACE")
-            .env_remove("OPTICS_TRACE_PACE_FD")
-            .env_remove("OPTICS_TRACE_PACE_FILE")
+            .env_remove("PORTICO_TRACE_PACE")
+            .env_remove("PORTICO_TRACE_PACE_FD")
+            .env_remove("PORTICO_TRACE_PACE_FILE")
             .stdout(Stdio::null())
             .stderr(fs::File::create(&log).unwrap());
         if let Some(path) = trace {
             assert!(
                 !path.exists(),
-                "Optics needs a new trace file: {}",
+                "Portico needs a new trace file: {}",
                 path.display()
             );
             command
-                .env("OPTICS_TRACE_PACE", "1")
-                .env("OPTICS_TRACE_PACE_FILE", path);
+                .env("PORTICO_TRACE_PACE", "1")
+                .env("PORTICO_TRACE_PACE_FILE", path);
         }
         let probe = Probe(command.spawn().unwrap());
         let start_ms = server.monotonic_ms();
@@ -254,7 +264,7 @@ impl Replay {
                 status = self.probe.0.try_wait().unwrap();
                 status.is_some()
             }),
-            "Optics client did not close"
+            "Portico client did not close"
         );
         assert!(
             status.unwrap().success(),
@@ -265,7 +275,7 @@ impl Replay {
 }
 
 #[test]
-fn optics_receives_frame_ownership_changes_on_the_same_window() {
+fn portico_receives_frame_ownership_changes_on_the_same_window() {
     let work = tempfile::tempdir().unwrap();
     let binary = build_probe(work.path());
     let mut replay = Replay::start(&binary, work.path(), None, false);
@@ -286,10 +296,11 @@ fn optics_receives_frame_ownership_changes_on_the_same_window() {
 }
 
 #[test]
-fn optics_motion_onset_delivers_each_numbered_buffer() {
+fn portico_motion_onset_delivers_each_numbered_buffer() {
     let work = tempfile::tempdir().unwrap();
     let binary = build_probe(work.path());
-    let mut replay = Replay::start(&binary, work.path(), None, false);
+    let trace = work.path().join("portico.trace");
+    let mut replay = Replay::start(&binary, work.path(), Some(&trace), false);
     let mut last = replay.pending(|_| true);
     assert_eq!(last.number, 0);
     replay.assert_idle(last);
@@ -300,7 +311,7 @@ fn optics_motion_onset_delivers_each_numbered_buffer() {
             .unwrap()
             .lines()
             .any(|line| line == "pointer burst received"),
-        "Optics did not receive the pointer motion"
+        "Portico did not receive the pointer motion"
     );
 
     for (key, frames, expected_misses) in [(30, 240, vec![]), (48, 8, vec![(4, 3)])] {
@@ -348,6 +359,30 @@ fn optics_motion_onset_delivers_each_numbered_buffer() {
     let first = replay.pending(|frame| frame.generation != last.generation);
     assert_eq!((first.number, first.generation), (1, last.generation + 1));
     replay.close(first.window);
+    check_trace(&trace);
+}
+
+fn check_trace(path: &Path) {
+    let capture = fs::read_to_string(path).expect("missing requested Portico trace");
+    assert!(
+        capture.starts_with("# portico Wayland pacing v1 presentation_clock_id=1\n")
+            && ["main", "presenter"]
+                .iter()
+                .all(|writer| capture.lines().any(|line| line
+                    == format!(
+                        "# {writer} overwritten=0 callback_timeouts=0 submission_stalls=0"
+                    )))
+            && capture.lines().any(|line| {
+                line.starts_with("presenter ")
+                    && line.contains(" surface_lock_ns=")
+                    && line.contains(" queue_lock_ns=")
+                    && line.contains(" wsi_ns=")
+                    && line.contains(" thread_cpu_ns=")
+                    && line.contains(" result=0")
+            }),
+        "incomplete Portico trace: {}",
+        path.display()
+    );
 }
 
 // Flush the previous grant, then wake on Wayland traffic or the absolute
@@ -454,15 +489,15 @@ impl TaskWait {
 /// If the sampler itself sleeps through a slot, its pixels are unknowable.
 #[test]
 #[ignore = "wall-clock timing workload; run explicitly on a quiet worker"]
-fn live_optics_motion_onset_at_fixed_refresh_deadlines() {
+fn live_portico_motion_onset_at_fixed_refresh_deadlines() {
     const HZ: u32 = 120;
     const SLOTS: u32 = HZ * 2;
     let work = tempfile::tempdir().unwrap();
     let binary = build_probe(work.path());
-    let trace = (std::env::var("OPTICS_TRACE_PACE").as_deref() == Ok("1")).then(|| {
-        std::env::var_os("OPTICS_TRACE_PACE_FILE")
+    let trace = (std::env::var("PORTICO_TRACE_PACE").as_deref() == Ok("1")).then(|| {
+        std::env::var_os("PORTICO_TRACE_PACE_FILE")
             .map(PathBuf::from)
-            .unwrap_or_else(|| tempfile::tempdir().unwrap().keep().join("optics.trace"))
+            .unwrap_or_else(|| tempfile::tempdir().unwrap().keep().join("portico.trace"))
     });
     let delay_frame_120 = std::env::var("TESSERA_PACE_INJECT_DELAY").as_deref() == Ok("1");
     // nice(1) can continue after a rejected request. Verify the effective
@@ -512,7 +547,7 @@ fn live_optics_motion_onset_at_fixed_refresh_deadlines() {
     for slot in 1..=SLOTS {
         let due = deadline(slot);
         let (flushed, last) = dispatch_until(&mut replay.server, due);
-        let sample = buffer(&replay.server).expect("marked Optics window disappeared");
+        let sample = buffer(&replay.server).expect("marked Portico window disappeared");
         let now = tessera_wayland::monotonic_ns();
         max_late_ns = max_late_ns.max(now - due);
         observations.push((slot, flushed, last, now, sample.number));
@@ -585,7 +620,7 @@ fn live_optics_motion_onset_at_fixed_refresh_deadlines() {
     let libraries = versions
         .lines()
         .find_map(|line| line.strip_prefix("pacing libraries: "))
-        .expect("probe must identify the loaded Optics libraries");
+        .expect("probe must identify the loaded Portico libraries");
     // Serialize only after sampling so diagnostics do not consume frame time.
     let observations: Vec<_> = observations
         .into_iter()
@@ -613,7 +648,7 @@ fn live_optics_motion_onset_at_fixed_refresh_deadlines() {
         },
         "phase": "motion-onset", "refresh_hz": HZ, "scheduled_slots": SLOTS,
         "libraries": libraries, "first_changed_slot": changed_at.get(1),
-        "input_mono_ns": origin, "optics_trace": trace,
+        "input_mono_ns": origin, "portico_trace": trace,
         "injected_12ms_at_frame_120": delay_frame_120,
         "changed_slots": gaps.len(), "repeated_slots": repeated, "unobserved_slots": unobserved,
         "all_slots_changed": all_slots_changed, "interval_budget_met": interval_budget_met,
@@ -628,23 +663,7 @@ fn live_optics_motion_onset_at_fixed_refresh_deadlines() {
         writeln!(file, "{report}").unwrap();
     }
     if let Some(path) = trace {
-        let capture = fs::read_to_string(&path).expect("missing requested Optics trace");
-        assert!(
-            capture.starts_with("# optics Wayland pacing v1 presentation_clock_id=1\n")
-                && ["main", "presenter"].iter().all(|writer| capture
-                    .lines()
-                    .any(|line| line == format!("# {writer} overwritten=0 callback_timeouts=0")))
-                && capture.lines().any(|line| {
-                    line.starts_with("presenter ")
-                        && line.contains(" surface_lock_ns=")
-                        && line.contains(" queue_lock_ns=")
-                        && line.contains(" wsi_ns=")
-                        && line.contains(" thread_cpu_ns=")
-                        && line.contains(" result=0")
-                }),
-            "incomplete Optics trace: {}",
-            path.display()
-        );
+        check_trace(&path);
     }
     assert!(
         unobserved.is_empty(),

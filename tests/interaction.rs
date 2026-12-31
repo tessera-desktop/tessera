@@ -2,7 +2,7 @@
 //! each wash over its own resting pixels so material and theme can differ.
 
 use optics_gfx::{Canvas, CanvasPassOptions};
-use optics_ui::{A11yRole, Color, Input, MouseButton, Ui};
+use portico_ui::{A11yRole, Color, Input, MouseButton, Ui};
 use tessera_design::{CursorShape, Design, PointerState, interaction};
 use tessera_desktop::app::{ApplicationTarget, Entry};
 use tessera_desktop::settings::{Contrast, SettingsSnapshot};
@@ -12,6 +12,33 @@ use tessera_shell::{Shell, component::AppCatalog};
 use tessera_shell_pivot::Pivot;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+// Each SDK has its own release cadence. Compare the loaded libraries with
+// their respective bindgen headers, including in a patched worktree.
+#[test]
+fn graphics_runtimes_match_their_bindings() {
+    use optics_gfx::sys as gfx;
+    use portico_ui::sys as ui;
+
+    assert!(
+        optics_gfx::version_check(
+            gfx::OPTICS_GFX_VERSION_MAJOR,
+            gfx::OPTICS_GFX_VERSION_MINOR,
+            gfx::OPTICS_GFX_VERSION_PATCH,
+        ),
+        "loaded optics-gfx {}",
+        optics_gfx::version()
+    );
+    assert!(
+        portico_ui::version_check(
+            ui::PORTICO_UI_VERSION_MAJOR as i32,
+            ui::PORTICO_UI_VERSION_MINOR as i32,
+            ui::PORTICO_UI_VERSION_PATCH as i32,
+        ),
+        "loaded portico-ui {}",
+        portico_ui::version()
+    );
+}
 
 fn sample(canvas: &mut Canvas, width: u32, x: u32, rows: [u32; 2]) -> TestResult<[Color; 2]> {
     let rgba = canvas.pixels().ok_or("missing CPU canvas pixels")?;
@@ -77,7 +104,7 @@ fn settings(design: Design) -> TestResult {
         input.set_mouse_down(MouseButton::Left, pressed);
         input.set_mouse_pressed(MouseButton::Left, pressed);
         ui.frame(&input, |f| host.render(f, size, &loc));
-        assert_eq!(ui.cursor_hint(), optics_ui::CursorHint::Default);
+        assert_eq!(ui.cursor_hint(), portico_ui::CursorHint::Default);
         let snap = ui.snapshot()?;
         ui.activate(&snap)?;
         let pass = canvas.begin_session(

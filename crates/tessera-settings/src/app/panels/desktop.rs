@@ -2,7 +2,7 @@
 //! needs to advance at video cadence. Resolve fonts and artwork off-thread.
 use super::*;
 use optics_gfx::{Device, Format};
-use optics_ui::Color;
+use portico_ui::Color;
 use tessera_assets::{RasterImage, VectorDocument, cursors, decode_file};
 use tessera_design::{Design, SettingsColors};
 use tessera_desktop::settings::{Contrast, DesktopPreferences, Material};

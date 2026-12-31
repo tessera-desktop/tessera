@@ -9,7 +9,7 @@
 //! presentation state; the human still cannot focus, resize, close, or
 //! deliver content input to it).
 
-use optics_ui::{Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Frame, Input, LayoutOpts, Rect};
 use tessera_authority::interaction_domain::InteractionDomain;
 use tessera_authority::interaction_domain::InteractionDomainSnapshot;
 use tessera_authority::interaction_domain::InteractionDomainState;
@@ -138,7 +138,7 @@ impl Chrome for ControlledWindowGuard {
         _out: &mut ChromeEvents,
     ) {
         let cursor = input.cursor();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         if let Some(request) = self.track_mirror_drag(windows, cursor, down) {
             self.pending_mirror_move = Some(request);
         }
@@ -166,11 +166,9 @@ impl Chrome for ControlledWindowGuard {
                         bg: self.design.colors.modal_scrim.with_alpha(WASH_ALPHA),
                         border,
                         border_width: 2.0,
-                        corner_radii: optics_ui::CornerRadii::uniform(if window.state.fullscreen {
-                            0.0
-                        } else {
-                            7.0
-                        }),
+                        corner_radii: portico_ui::CornerRadii::uniform(
+                            if window.state.fullscreen { 0.0 } else { 7.0 },
+                        ),
                         ..surface_layout()
                     },
                 ),
@@ -245,7 +243,7 @@ impl Chrome for ControlledWindowGuard {
                         bg: self.design.colors.application_surface.with_alpha(232),
                         border,
                         border_width: 1.0,
-                        corner_radii: optics_ui::CornerRadii::uniform(BADGE_HEIGHT * 0.5),
+                        corner_radii: portico_ui::CornerRadii::uniform(BADGE_HEIGHT * 0.5),
                         ..surface_layout()
                     },
                 ),
@@ -253,7 +251,7 @@ impl Chrome for ControlledWindowGuard {
                     frame.centered(badge.w, badge.h, |frame| {
                         frame.label_with(
                             &label,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: footnote,
                                 ..Default::default()
                             },

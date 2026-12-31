@@ -1,10 +1,10 @@
 //! The published shell scene is also the source of a cropped panel's display list.
 //! Retain one snapshot for drawing and hit testing, including last-good fallback.
 use crate::ShellError;
-use optics_ui::{Ui, sys};
+use portico_ui::{Ui, sys};
 use std::{ffi::c_void, ptr::NonNull};
 
-pub struct Scene(NonNull<sys::optics_ui_scene_snapshot>);
+pub struct Scene(NonNull<sys::portico_ui_scene_snapshot>);
 
 fn checked(result: sys::optics_gfx_result) -> Result<(), ShellError> {
     if result == sys::optics_gfx_result::OPTICS_GFX_OK {
@@ -21,15 +21,15 @@ impl Scene {
     pub fn capture(ui: &mut Ui) -> Result<Self, ShellError> {
         let mut raw = std::ptr::null_mut();
         // SAFETY: the UI has finished its frame. Success returns an owned snapshot.
-        checked(unsafe { sys::optics_ui_snapshot_create(ui.as_raw(), &mut raw) })?;
+        checked(unsafe { sys::portico_ui_snapshot_create(ui.as_raw(), &mut raw) })?;
         NonNull::new(raw)
             .map(Self)
             .ok_or_else(|| ShellError::Scene("empty UI snapshot".into()))
     }
 
     pub fn activate(&self, ui: &mut Ui) -> Result<(), ShellError> {
-        // SAFETY: both handles are live; Optics checks the owning UI and generation.
-        checked(unsafe { sys::optics_ui_snapshot_activate(ui.as_raw(), self.0.as_ptr()) })
+        // SAFETY: both handles are live; Portico checks the owning UI and generation.
+        checked(unsafe { sys::portico_ui_snapshot_activate(ui.as_raw(), self.0.as_ptr()) })
     }
 
     /// Submit this captured scene onto an open Optics canvas pass.
@@ -44,7 +44,7 @@ impl Scene {
     pub unsafe fn draw(&self, canvas: *mut c_void, offset: (f32, f32)) -> Result<(), ShellError> {
         if offset == (0.0, 0.0) {
             return checked(unsafe {
-                sys::optics_ui_snapshot_submit(self.0.as_ptr(), canvas.cast())
+                sys::portico_ui_snapshot_submit(self.0.as_ptr(), canvas.cast())
             });
         }
         let mut encoder = optics_gfx::Encoder::new().map_err(ShellError::Graphics)?;
@@ -52,7 +52,7 @@ impl Scene {
         // SAFETY: the immutable child is borrowed from our owned snapshot. The
         // encoder retains it; the canvas in turn retains the submitted parent.
         unsafe {
-            let child = sys::optics_ui_snapshot_display_list(self.0.as_ptr());
+            let child = sys::portico_ui_snapshot_display_list(self.0.as_ptr());
             optics_gfx::Error::check_raw(optics_gfx::sys::optics_gfx_encoder_draw_display_list(
                 encoder.as_raw(),
                 child.cast(),
@@ -69,7 +69,7 @@ impl Scene {
 impl Drop for Scene {
     fn drop(&mut self) {
         // SAFETY: this is the reference returned by capture.
-        unsafe { sys::optics_ui_snapshot_release(self.0.as_ptr()) };
+        unsafe { sys::portico_ui_snapshot_release(self.0.as_ptr()) };
     }
 }
 
@@ -102,8 +102,8 @@ mod tests {
         for scale in [1.0, 1.25, 2.0] {
             let mut ui = Ui::headless().unwrap();
             ui.set_scale(scale);
-            ui.frame(&optics_ui::Input::new((200.0, 120.0), 0.016), |f| {
-                f.clip_begin(optics_ui::Rect {
+            ui.frame(&portico_ui::Input::new((200.0, 120.0), 0.016), |f| {
+                f.clip_begin(portico_ui::Rect {
                     x: 12.0,
                     y: 8.0,
                     w: 50.0,

@@ -115,7 +115,7 @@ pub(super) fn plan_desktop(
                     height: body.beak_height,
                 });
             BackdropBody {
-                bounds: optics_ui::Rect { x, y, w, h },
+                bounds: portico_ui::Rect { x, y, w, h },
                 radius: body.radius,
                 curvature: body.curvature,
                 opacity: body.opacity,
@@ -721,7 +721,7 @@ mod tests {
 
     fn body(x: f32, y: f32, w: f32, h: f32) -> BackdropBody {
         BackdropBody {
-            bounds: optics_ui::Rect { x, y, w, h },
+            bounds: portico_ui::Rect { x, y, w, h },
             radius: 18.0,
             curvature: 0.0,
             opacity: 1.0,

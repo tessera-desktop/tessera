@@ -2,7 +2,7 @@
 //!
 //! Settings is an opaque application window, not chrome over the desktop, so
 //! it does not use the glass product surfaces. Its colors are one tonal ramp,
-//! mirrored between schemes, in the shape of the Optics showcase design
+//! mirrored between schemes, in the shape of the Portico showcase design
 //! system: the canvas lowest, the navigation rail one step above it, cards
 //! above the rail, controls one plane above the card they rest on, and
 //! transient surfaces (menus, popovers) above everything.
@@ -11,7 +11,7 @@
 //! shared tile edge. Navigation rows use the same neutral
 //! overlays as shell lists, composed over the opaque rail.
 
-use optics_ui::{Color, Shadow, Theme};
+use portico_ui::{Color, Shadow, Theme};
 
 use crate::Design;
 use crate::mosaic::CORE;
@@ -115,15 +115,15 @@ impl SettingsColors {
         }
     }
 
-    /// Optics paints a rectangular row wash whenever switch hover is
+    /// Portico paints a rectangular row wash whenever switch hover is
     /// enabled. Standalone pills retain their own track and focus ring.
     #[must_use]
-    pub fn switch_style(self) -> optics_ui::Style {
+    pub fn switch_style(self) -> portico_ui::Style {
         crate::interaction::ink_only().with_bg(self.switch_track)
     }
 
     /// The segmented track uses an inset thumb in normal contrast and a
-    /// visible outline in high contrast. Optics reads different thumb colors
+    /// visible outline in high contrast. Portico reads different thumb colors
     /// for light borderless tracks and outlined or dark tracks.
     #[must_use]
     pub fn segment_theme(self, base: Theme) -> Theme {
@@ -136,7 +136,7 @@ impl SettingsColors {
 
     /// Use the resolved primary stops for both manual and toolkit buttons.
     #[must_use]
-    pub fn button_style(self, primary: bool) -> optics_ui::Style {
+    pub fn button_style(self, primary: bool) -> portico_ui::Style {
         let style = if primary {
             self.interaction.primary.style().with_fg(self.on_accent)
         } else {
@@ -157,7 +157,7 @@ impl SettingsColors {
         Shadow::new(0.0, CORE.space.base, CORE.shadow.blur, 0.0, self.shadow)
     }
 
-    /// The whole optics-ui theme of the Settings window.
+    /// The whole portico-ui theme of the Settings window.
     ///
     /// Every token a stock widget reads is mapped here: overriding only the
     /// background and accent leaves stock hover, press, well, and scrollbar

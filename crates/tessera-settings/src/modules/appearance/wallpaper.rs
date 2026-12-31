@@ -1,4 +1,4 @@
-use optics_ui::{Frame, LayoutOpts};
+use portico_ui::{Frame, LayoutOpts};
 use tessera_desktop::settings::{
     SettingsAction, SettingsSnapshot, WallpaperMode, WallpaperSettings,
 };
@@ -134,7 +134,7 @@ impl WallpaperEditor {
                                 wrap: true,
                                 gap: metrics().space_sm,
                                 row_gap: metrics().space_sm,
-                                align: optics_ui::Align::End,
+                                align: portico_ui::Align::End,
                                 ..Default::default()
                             })
                             .show(|f| {

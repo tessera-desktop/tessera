@@ -4,7 +4,7 @@ mod picker;
 mod wallpaper;
 
 use crate::app::appearance::Resources;
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::settings::ColorScheme;
 use tessera_desktop::settings::DEFAULT_CURSOR_THEME;
 use tessera_desktop::settings::DesktopPreferences;
@@ -163,7 +163,7 @@ fn resource_choice(
         }) {
         group.segmented("resource", i18n.text(title), None, &mut index, &labels)
     } else if labels.len() > 5 {
-        use optics_ui::patterns::{ComboBox, ComboBoxItem};
+        use portico_ui::patterns::{ComboBox, ComboBoxItem};
         let width = group.choice_width(240.);
         let name = i18n.text(title);
         group.row(name, None, true, width, |f, k| {
@@ -257,7 +257,7 @@ fn size_row(
             f.row()
                 .width(width)
                 .gap(kit::metrics().space_md)
-                .cross(optics_ui::Align::Center)
+                .cross(portico_ui::Align::Center)
                 .show(controls);
         }
     });

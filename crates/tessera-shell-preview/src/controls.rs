@@ -1,4 +1,4 @@
-//! Declarative Inspector drawer rendered with native `optics-ui` high-level
+//! Declarative Inspector drawer rendered with native `portico-ui` high-level
 //! widgets (`switch`, `segmented`, `slider_with`, `action`, `scroll_area`)
 //! themed through Tessera's [`SettingsColors`].
 //!
@@ -7,8 +7,8 @@
 //! `320px` right sidebar and a responsive 2-column bottom tray on wide-short
 //! components or narrow portrait tiles (ADR-0278, ADR-0349).
 
-use optics_ui::patterns::SegmentedControl;
-use optics_ui::{
+use portico_ui::patterns::SegmentedControl;
+use portico_ui::{
     Align, ButtonVariant, Color, CornerRadii, CursorHint, Frame, Icon, Input, Insets, LayoutOpts,
     SliderOpts, Ui,
 };
@@ -97,7 +97,7 @@ const TWO_COL_BREAKPOINT: f32 = 540.0;
 const WEIGHT_MEDIUM: f32 = 500.0;
 const WEIGHT_SEMIBOLD: f32 = 600.0;
 
-/// Stateful Optics-UI renderer for the attached Inspector drawer.
+/// Stateful Portico UI renderer for the attached Inspector drawer.
 pub struct InspectorUi {
     ui: Ui,
     scene: Option<Scene>,
@@ -119,7 +119,7 @@ impl InspectorUi {
     /// the returned `InspectorUi`.
     pub unsafe fn with_device(device: *mut std::ffi::c_void, scale: f32) -> Result<Self, String> {
         // SAFETY: caller upholds live GPU device lifetime contract.
-        let ui = unsafe { Ui::with_device(device.cast::<optics_ui::sys::optics_gfx_device>()) }
+        let ui = unsafe { Ui::with_device(device.cast::<portico_ui::sys::optics_gfx_device>()) }
             .map_err(|e| format!("inspector gpu ui init: {e}"))?;
         Ok(Self::from_ui(ui, scale))
     }
@@ -917,7 +917,7 @@ fn render_stepper_row(
     let reading = format!("{value}{unit}");
     let span = max.saturating_sub(min);
 
-    // Wide ranges (e.g. 0..=100% battery/OSD) get a smooth native optics-ui slider.
+    // Wide ranges (e.g. 0..=100% battery/OSD) get a smooth native portico-ui slider.
     if span >= 20 {
         f.column()
             .with_opts(&LayoutOpts {

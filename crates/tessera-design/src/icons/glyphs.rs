@@ -5,7 +5,7 @@
 //! `FEATHER-LICENSE`), copied verbatim for the glyphs Tessera draws. The
 //! rounded Dial glyphs and other Tessera originals are drawn
 //! with a 2/24 stroke except for filled icons. Command tuples are
-//! `(kind, params)` with the `optics_ui_icon_cmd_kind` encoding: 0 move,
+//! `(kind, params)` with the `portico_ui_icon_cmd_kind` encoding: 0 move,
 //! 1 line, 2 cubic, 3 quad, 4 close, 5 circle, 6 rect.
 
 // Generated data: keep the literal precision of the source.

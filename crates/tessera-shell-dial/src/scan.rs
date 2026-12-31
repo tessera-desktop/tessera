@@ -2,7 +2,7 @@
 //! owned by the service, including scans initiated outside this sheet
 //! (ADR-0364).
 use super::*;
-use optics_ui::{IconId, IconPath, VectorIcon};
+use portico_ui::{IconId, IconPath, VectorIcon};
 
 const FRAMES: usize = 48;
 const PERIOD: f32 = 1.2;
@@ -15,7 +15,7 @@ pub(super) struct ScanButton {
     pub icon: IconId,
 }
 
-// Optics draws registered paths without a rotation transform. Cache at most
+// Portico draws registered paths without a rotation transform. Cache at most
 // one turn on this sheet's UI context, populating only frames actually used.
 pub(super) struct ScanIndicator {
     phase: f32,
@@ -167,7 +167,7 @@ mod tests {
         panel.page = Page::Wifi;
         assert!(!panel.scan_animating());
         panel.status.wifi_scanning = true;
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let input = Input::new((120.0, 120.0), 0.016);
         let mut frame = |panel: &mut Dial| {
             ui.frame(&input, |f| {
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn scan_arrow_frames_all_register_within_viewbox() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let input = Input::new((64.0, 64.0), 0.016);
         ui.frame(&input, |f| {
             for index in 0..FRAMES {

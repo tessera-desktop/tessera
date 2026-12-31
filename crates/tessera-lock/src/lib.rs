@@ -1,7 +1,7 @@
 //! The Tessera lock screen: product logic and the production renderer.
 //!
 //! [`LockState`] and its siblings are the pure, headless product logic shared
-//! by the secure locker host and its tests. [`render`] is the gfx/optics-ui
+//! by the secure locker host and its tests. [`render`] is the gfx/portico-ui
 //! renderer that draws that state onto lock-content surfaces; its per-style
 //! compositions (`style`) are private to it.
 //!

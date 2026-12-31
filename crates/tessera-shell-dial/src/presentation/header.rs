@@ -133,7 +133,7 @@ impl Dial {
                             f.set_theme(muted);
                             f.label_with(
                                 &account,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: type_scale.footnote,
                                     ..Default::default()
                                 },
@@ -198,7 +198,7 @@ impl Dial {
                         LayoutOpts {
                             width: button.w,
                             height: button.h,
-                            corner_radii: optics_ui::CornerRadii::uniform(button.h * 0.5),
+                            corner_radii: portico_ui::CornerRadii::uniform(button.h * 0.5),
                             cross: Align::Center,
                             align: Align::Center,
                             ..Default::default()
@@ -338,9 +338,9 @@ impl Dial {
                                     .with_opts(&LayoutOpts {
                                         width: button_w,
                                         height: rect.h,
-                                        corner_radii: optics_ui::CornerRadii::uniform(10.0),
+                                        corner_radii: portico_ui::CornerRadii::uniform(10.0),
                                         gap: 6.0,
-                                        padding: optics_ui::Insets::all(8.0),
+                                        padding: portico_ui::Insets::all(8.0),
                                         cross: Align::Center,
                                         bg: if destructive {
                                             hud.selection_surface

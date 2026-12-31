@@ -84,22 +84,22 @@ fn frame_state_merge_preserves_edges_until_redraw() {
     let mut first = tessera_shell::component::Input::new((100.0, 80.0), 0.0);
     first
         .set_cursor(10.0, 20.0)
-        .set_mouse_down(optics_ui::MouseButton::Left, true)
-        .set_mouse_pressed(optics_ui::MouseButton::Left, true)
+        .set_mouse_down(portico_ui::MouseButton::Left, true)
+        .set_mouse_pressed(portico_ui::MouseButton::Left, true)
         .set_scroll(1.0, 2.0)
         .set_text("a")
-        .push_key(optics_ui::key::LEFT, true, false);
+        .push_key(portico_ui::key::LEFT, true, false);
     first.as_raw_mut().ime_delete_before = 2;
     let mut merged = frame(first, true);
 
     let mut second = tessera_shell::component::Input::new((120.0, 90.0), 0.0);
     second
         .set_cursor(30.0, 40.0)
-        .set_mouse_down(optics_ui::MouseButton::Left, false)
-        .set_mouse_released(optics_ui::MouseButton::Left, true)
+        .set_mouse_down(portico_ui::MouseButton::Left, false)
+        .set_mouse_released(portico_ui::MouseButton::Left, true)
         .set_scroll(3.0, 4.0)
         .set_text("b")
-        .push_key(optics_ui::key::RIGHT, true, false);
+        .push_key(portico_ui::key::RIGHT, true, false);
     second.as_raw_mut().ime_delete_before = 3;
     second.as_raw_mut().ime_delete_after = 4;
     merged.merge(frame(second, true));
@@ -107,12 +107,12 @@ fn frame_state_merge_preserves_edges_until_redraw() {
     let raw = merged.input.as_raw();
     assert_eq!(merged.input.cursor(), (30.0, 40.0));
     assert_eq!(merged.input.display_size(), (120.0, 90.0));
-    assert!(!merged.input.mouse_down(optics_ui::MouseButton::Left));
-    assert!(merged.input.mouse_pressed(optics_ui::MouseButton::Left));
-    assert!(merged.input.mouse_released(optics_ui::MouseButton::Left));
+    assert!(!merged.input.mouse_down(portico_ui::MouseButton::Left));
+    assert!(merged.input.mouse_pressed(portico_ui::MouseButton::Left));
+    assert!(merged.input.mouse_released(portico_ui::MouseButton::Left));
     assert_eq!(merged.input.scroll(), (4.0, 6.0));
     let keys: Vec<i32> = merged.input.pressed_keys().map(|ev| ev.key).collect();
-    assert_eq!(keys, vec![optics_ui::key::LEFT, optics_ui::key::RIGHT]);
+    assert_eq!(keys, vec![portico_ui::key::LEFT, portico_ui::key::RIGHT]);
     assert_eq!(raw.ime_delete_before, 5);
     assert_eq!(raw.ime_delete_after, 4);
     assert_eq!(merged.input.text(), "ab");

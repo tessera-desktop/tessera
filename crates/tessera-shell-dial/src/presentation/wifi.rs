@@ -394,7 +394,7 @@ impl Dial {
                 width,
                 height: DETAIL_ROW_H,
                 padding: DETAIL_ROW_PADDING,
-                corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                corner_radii: portico_ui::CornerRadii::uniform(12.0),
                 bg: card_bg,
                 border: card_border,
                 border_width: card_border_w,
@@ -525,8 +525,8 @@ impl Dial {
             .with_opts(&LayoutOpts {
                 width,
                 height: DETAIL_ACTION_BAR_H,
-                padding: optics_ui::Insets::xy(8.0, 5.0),
-                corner_radii: optics_ui::CornerRadii::uniform(10.0),
+                padding: portico_ui::Insets::xy(8.0, 5.0),
+                corner_radii: portico_ui::CornerRadii::uniform(10.0),
                 bg: hud.surface,
                 cross: Align::Center,
                 gap,
@@ -713,8 +713,8 @@ impl Dial {
             .with_opts(&LayoutOpts {
                 width,
                 height: PASSPHRASE_DRAWER_H,
-                padding: optics_ui::Insets::all(10.0),
-                corner_radii: optics_ui::CornerRadii::uniform(12.0),
+                padding: portico_ui::Insets::all(10.0),
+                corner_radii: portico_ui::CornerRadii::uniform(12.0),
                 bg: hud.surface_recessed,
                 gap: 8.0,
                 cross: Align::Stretch,
@@ -725,8 +725,8 @@ impl Dial {
                     .with_opts(&LayoutOpts {
                         width: inner_w,
                         height: PASSPHRASE_FIELD_H,
-                        padding: optics_ui::Insets::trbl(0.0, 6.0, 0.0, 10.0),
-                        corner_radii: optics_ui::CornerRadii::uniform(8.0),
+                        padding: portico_ui::Insets::trbl(0.0, 6.0, 0.0, 10.0),
+                        corner_radii: portico_ui::CornerRadii::uniform(8.0),
                         bg: hud.surface,
                         border: hud.accent.with_alpha(150),
                         border_width: 1.5,
@@ -772,7 +772,7 @@ impl Dial {
                                                         width: sw.min(text_area_w - sx),
                                                         height: caret_h,
                                                         corner_radii:
-                                                            optics_ui::CornerRadii::uniform(3.0),
+                                                            portico_ui::CornerRadii::uniform(3.0),
                                                         bg: hud.selection_surface,
                                                         ..Default::default()
                                                     })
@@ -857,7 +857,7 @@ impl Dial {
                                                         width: 1.75,
                                                         height: caret_h,
                                                         corner_radii:
-                                                            optics_ui::CornerRadii::uniform(0.9),
+                                                            portico_ui::CornerRadii::uniform(0.9),
                                                         bg: hud.accent_text.with_alpha(
                                                             (caret_alpha * 255.0).round() as u8,
                                                         ),
@@ -885,7 +885,7 @@ impl Dial {
                             LayoutOpts {
                                 width: EYE_BTN_SIZE,
                                 height: EYE_BTN_SIZE,
-                                corner_radii: optics_ui::CornerRadii::uniform(6.0),
+                                corner_radii: portico_ui::CornerRadii::uniform(6.0),
                                 cross: Align::Center,
                                 align: Align::Center,
                                 ..Default::default()
@@ -959,7 +959,7 @@ impl Dial {
             });
 
         if field_hovered || self.wifi_input_dragging {
-            f.set_cursor_hint(optics_ui::CursorHint::Text);
+            f.set_cursor_hint(portico_ui::CursorHint::Text);
         }
 
         if field_rect.w > 0.0 {
@@ -1077,7 +1077,7 @@ fn render_signal_bars(f: &mut Frame, bars: u8, active: bool, hud: &DialColors) {
                     .with_opts(&LayoutOpts {
                         width: BAR_W,
                         height: h,
-                        corner_radii: optics_ui::CornerRadii::uniform(BAR_W * 0.5),
+                        corner_radii: portico_ui::CornerRadii::uniform(BAR_W * 0.5),
                         bg: if is_lit { active_color } else { dim_color },
                         ..Default::default()
                     })

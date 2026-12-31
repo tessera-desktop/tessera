@@ -6,7 +6,7 @@
 //! capture indicator) resolve their resting slot from this module so the
 //! two processes agree on exact coordinates without depending on each other.
 
-use optics_ui::{Color, CornerRadii, Frame, LayoutOpts, Rect};
+use portico_ui::{Color, CornerRadii, Frame, LayoutOpts, Rect};
 use tessera_design::{Design, SettingsColors, materials};
 use tessera_desktop::dock::DockPosition;
 use tessera_desktop::hot_zone::{Corner, HotZoneBinding, HotZonePlace, edge_center_for_offset};
@@ -316,7 +316,7 @@ pub fn fill_at(frame: &mut Frame, id: &str, rect: Rect, color: Color, radius: f3
             LayoutOpts {
                 bg: color,
                 corner_radii: CornerRadii::uniform(radius),
-                padding: optics_ui::Insets::ZERO,
+                padding: portico_ui::Insets::ZERO,
                 ..materials::surface_layout()
             },
         ),

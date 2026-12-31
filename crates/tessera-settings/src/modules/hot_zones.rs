@@ -6,7 +6,7 @@ use crate::module::{
     ApplyPolicy, DraftState, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata,
     SettingsModule,
 };
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::dock::DockPosition;
 use tessera_desktop::hot_zone::{
     Corner, EdgeOffset, HotZoneBinding as Binding, HotZonePlace as Place, HotZonePolicy as Policy,

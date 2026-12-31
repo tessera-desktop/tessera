@@ -17,7 +17,7 @@
 //! - `[INV-HOTZONE-04]` Fullscreen silence: under `SpaceUse::Fullscreen`, all
 //!   zones remain hidden and non-interactive.
 
-use optics_ui::{CornerRadii, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{CornerRadii, Frame, Input, LayoutOpts, Rect};
 use tessera_design::{Design, materials};
 use tessera_desktop::dock::DockPosition;
 pub use tessera_desktop::hot_zone::{
@@ -632,7 +632,7 @@ impl Chrome for HotZones {
                         corner_radii,
                         corner_curvature: HOT_ZONE_CURVATURE,
                         border_width: 0.0,
-                        padding: optics_ui::Insets::ZERO,
+                        padding: portico_ui::Insets::ZERO,
                         ..materials::surface_layout()
                     },
                 ),
@@ -657,7 +657,7 @@ impl Chrome for HotZones {
                             .with_opts(&LayoutOpts {
                                 width: bounds.w,
                                 height: bounds.h,
-                                padding: optics_ui::Insets::all(10.0),
+                                padding: portico_ui::Insets::all(10.0),
                                 ..Default::default()
                             })
                             .show(|f| {
@@ -669,7 +669,7 @@ impl Chrome for HotZones {
                                         .with_opts(&LayoutOpts {
                                             width: bounds.w - 20.0,
                                             height: 20.0,
-                                            cross: optics_ui::Align::Center,
+                                            cross: portico_ui::Align::Center,
                                             ..Default::default()
                                         })
                                         .show(|f| {
@@ -1096,8 +1096,8 @@ mod tests {
         let expected_place =
             HotZonePlace::edge(DockPosition::Top, EdgeOffset::DEFAULT_TOP_CONTROLS);
         for (button, target) in [
-            (optics_ui::MouseButton::Left, HotZoneTarget::Dial),
-            (optics_ui::MouseButton::Right, HotZoneTarget::Notifications),
+            (portico_ui::MouseButton::Left, HotZoneTarget::Dial),
+            (portico_ui::MouseButton::Right, HotZoneTarget::Notifications),
         ] {
             for down in [true, false] {
                 let cursor = (!shell.hot_zones_suppressed()).then_some((x, 1.));
@@ -1106,8 +1106,8 @@ mod tests {
                         display,
                         cursor,
                         [
-                            button == optics_ui::MouseButton::Left && down,
-                            button == optics_ui::MouseButton::Right && down,
+                            button == portico_ui::MouseButton::Left && down,
+                            button == portico_ui::MouseButton::Right && down,
                         ],
                     );
                 });

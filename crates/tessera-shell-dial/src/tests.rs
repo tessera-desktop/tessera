@@ -69,7 +69,7 @@ fn no_windows() -> (Vec<Window>, WorkspaceSnapshot) {
 /// Render one headless frame and present it, so the next frame hit-tests
 /// against real geometry.
 fn render_headless(
-    ui: &mut optics_ui::Ui,
+    ui: &mut portico_ui::Ui,
     panel: &mut Dial,
     input: &Input,
     windows: &[Window],
@@ -85,19 +85,19 @@ fn render_headless(
 }
 
 /// Hover `at` for two frames, then press and release the left button there.
-fn click(panel: &mut Dial, ui: &mut optics_ui::Ui, at: (f32, f32), out: &mut ChromeEvents) {
+fn click(panel: &mut Dial, ui: &mut portico_ui::Ui, at: (f32, f32), out: &mut ChromeEvents) {
     let (windows, workspaces) = no_windows();
     let i18n = Localizer::default();
     let mut input = Input::new(DISPLAY, 0.016);
     input.set_cursor(at.0, at.1);
     render_headless(ui, panel, &input, &windows, &workspaces, &i18n, out);
     render_headless(ui, panel, &input, &windows, &workspaces, &i18n, out);
-    input.set_mouse_down(optics_ui::MouseButton::Left, true);
-    input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+    input.set_mouse_down(portico_ui::MouseButton::Left, true);
+    input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
     render_headless(ui, panel, &input, &windows, &workspaces, &i18n, out);
-    input.set_mouse_down(optics_ui::MouseButton::Left, false);
-    input.set_mouse_pressed(optics_ui::MouseButton::Left, false);
-    input.set_mouse_released(optics_ui::MouseButton::Left, true);
+    input.set_mouse_down(portico_ui::MouseButton::Left, false);
+    input.set_mouse_pressed(portico_ui::MouseButton::Left, false);
+    input.set_mouse_released(portico_ui::MouseButton::Left, true);
     render_headless(ui, panel, &input, &windows, &workspaces, &i18n, out);
 }
 
@@ -334,7 +334,7 @@ fn audio_rows_keep_mute_level_and_device_picker_independent() {
         panel.status.audio_inputs =
             vec![test_input("Built-in", true), test_input("Headset", false)];
         let card = resolved(&mut panel).card;
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let y = first_level_y(card) + if microphone { FADER_H } else { 0.0 };
         let mut out = ChromeEvents::default();
         click(&mut panel, &mut ui, (card.x + 38.0, y), &mut out);
@@ -380,7 +380,7 @@ fn compact_keyboard_steps_commit_the_selected_hardware_level() {
     panel.status.kbd_brightness = Some(0);
     panel.status.kbd_brightness_levels = Some(4);
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     click(
         &mut panel,
@@ -400,7 +400,7 @@ fn compact_backlights_have_independent_hit_targets() {
     panel.status.brightness = Some(60);
     panel.status.kbd_brightness = Some(50);
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let y = first_level_y(card);
     let mut out = ChromeEvents::default();
     click(&mut panel, &mut ui, (card.x + 87.0, y), &mut out);
@@ -741,7 +741,7 @@ fn wifi_passphrase_show_password_button_toggles_visibility_and_renders() {
     panel.open_wifi_passphrase("SecretNet".into());
     panel.wifi_input_field.set_text("hunter2");
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
     let (windows, ws) = no_windows();
@@ -802,7 +802,7 @@ fn wifi_passphrase_show_password_button_toggles_visibility_and_renders() {
     assert_eq!(panel.wifi_input_field.cursor_byte(), 0);
     assert_eq!(
         ui.cursor_hint(),
-        optics_ui::CursorHint::Text,
+        portico_ui::CursorHint::Text,
         "hovering the passphrase text area requests an I-beam cursor"
     );
 
@@ -878,7 +878,7 @@ fn wifi_detail_page_toggles_power_and_expands_connected_network_actions() {
     out.system_actions.clear();
 
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
 
     let body_top = card.y + layout::CARD_PAD;
     // Header right-most control is the 44px power switch.
@@ -948,7 +948,7 @@ fn bluetooth_detail_page_disconnect_does_not_click_through_to_connect() {
     out.system_actions.clear();
 
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
 
     let body_top = card.y + layout::CARD_PAD;
     // Click connected device row -> expands inline action drawer (no connect emitted).
@@ -1054,7 +1054,7 @@ fn header_button(panel: &Dial, index: usize) -> Rect {
 fn the_gear_opens_the_settings_application_and_closes_the_sheet() {
     let mut panel = Dial::presented_for_test();
     resolved(&mut panel);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let gear = centre(header_button(&panel, 0));
     click(&mut panel, &mut ui, gear, &mut out);
@@ -1068,7 +1068,7 @@ fn the_gear_opens_the_settings_application_and_closes_the_sheet() {
 fn the_power_button_discloses_the_session_strip() {
     let mut panel = Dial::presented_for_test();
     resolved(&mut panel);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let power = centre(header_button(&panel, 2));
     click(&mut panel, &mut ui, power, &mut out);
@@ -1118,7 +1118,7 @@ fn header_avatar_stays_inside_card_clip_bounds() {
 fn a_press_outside_the_cards_dismisses_and_inside_does_not() {
     let mut panel = Dial::presented_for_test();
     resolved(&mut panel);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let card = panel.sheet.card;
     // Inside the card, on the header's text (no control there).
@@ -1149,7 +1149,7 @@ fn clear_all_dismisses_every_notification_in_order() {
         card.x + card.w - layout::CARD_PAD - 24.0,
         header_y + LIST_HEADER_H * 0.5,
     );
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     click(&mut panel, &mut ui, button, &mut out);
     assert_eq!(out.dismissed_notifications, ids);
@@ -1163,7 +1163,7 @@ fn stacked_history_reaches_the_oldest_message_and_dismisses_only_that_message() 
     let mut out = ChromeEvents::default();
     panel.present(Sheet::Echo, false, &mut out);
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut input = Input::new(DISPLAY, 0.016);
     input
         .set_cursor(card.x + 100.0, card.y + 100.0)
@@ -1268,12 +1268,12 @@ fn pressing_the_next_chevron_turns_the_page_and_the_last_page_goes_no_further() 
     panel.reveal.snap_to(1.0);
     panel.set_reduced_motion(true);
     let mut out = ChromeEvents::default();
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut input = Input::new(display, 0.05);
     let i18n = Localizer::default();
 
     let frame =
-        |ui: &mut optics_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
+        |ui: &mut portico_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
             ui.frame(input, |f| {
                 panel.render_tray_shelf_cells(f, anchor, &cells, 1.0, input.cursor(), &i18n);
             });
@@ -1282,15 +1282,15 @@ fn pressing_the_next_chevron_turns_the_page_and_the_last_page_goes_no_further() 
             let _ = out;
         };
     let press =
-        |ui: &mut optics_ui::Ui, panel: &mut Dial, input: &mut Input, out: &mut ChromeEvents| {
-            input.set_mouse_down(optics_ui::MouseButton::Left, true);
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+        |ui: &mut portico_ui::Ui, panel: &mut Dial, input: &mut Input, out: &mut ChromeEvents| {
+            input.set_mouse_down(portico_ui::MouseButton::Left, true);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
             frame(ui, panel, input, out);
-            input.set_mouse_down(optics_ui::MouseButton::Left, false);
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, false);
-            input.set_mouse_released(optics_ui::MouseButton::Left, true);
+            input.set_mouse_down(portico_ui::MouseButton::Left, false);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, false);
+            input.set_mouse_released(portico_ui::MouseButton::Left, true);
             frame(ui, panel, input, out);
-            input.set_mouse_released(optics_ui::MouseButton::Left, false);
+            input.set_mouse_released(portico_ui::MouseButton::Left, false);
         };
 
     let first = shelf_layout(anchor, cells.len(), 0);
@@ -1353,12 +1353,12 @@ fn pressing_the_previous_chevron_turns_back_and_the_first_page_goes_no_further()
     panel.set_reduced_motion(true);
     panel.tray_page = 3;
     let mut out = ChromeEvents::default();
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut input = Input::new(display, 0.05);
     let i18n = Localizer::default();
 
     let frame =
-        |ui: &mut optics_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
+        |ui: &mut portico_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
             ui.frame(input, |f| {
                 panel.render_tray_shelf_cells(f, anchor, &cells, 1.0, input.cursor(), &i18n);
             });
@@ -1366,7 +1366,7 @@ fn pressing_the_previous_chevron_turns_back_and_the_first_page_goes_no_further()
             ui.activate(&snap).unwrap();
             let _ = out;
         };
-    let press_at = |ui: &mut optics_ui::Ui,
+    let press_at = |ui: &mut portico_ui::Ui,
                     panel: &mut Dial,
                     input: &mut Input,
                     out: &mut ChromeEvents,
@@ -1374,14 +1374,14 @@ fn pressing_the_previous_chevron_turns_back_and_the_first_page_goes_no_further()
         input.set_cursor(at.x + at.w * 0.5, at.y + at.h * 0.5);
         frame(ui, panel, input, out);
         frame(ui, panel, input, out);
-        input.set_mouse_down(optics_ui::MouseButton::Left, true);
-        input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+        input.set_mouse_down(portico_ui::MouseButton::Left, true);
+        input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
         frame(ui, panel, input, out);
-        input.set_mouse_down(optics_ui::MouseButton::Left, false);
-        input.set_mouse_pressed(optics_ui::MouseButton::Left, false);
-        input.set_mouse_released(optics_ui::MouseButton::Left, true);
+        input.set_mouse_down(portico_ui::MouseButton::Left, false);
+        input.set_mouse_pressed(portico_ui::MouseButton::Left, false);
+        input.set_mouse_released(portico_ui::MouseButton::Left, true);
         frame(ui, panel, input, out);
-        input.set_mouse_released(optics_ui::MouseButton::Left, false);
+        input.set_mouse_released(portico_ui::MouseButton::Left, false);
     };
 
     // Back from page 3 to page 0, one chevron press each.
@@ -1429,12 +1429,12 @@ fn an_item_on_a_later_page_still_activates_and_opens_its_menu() {
     panel.set_reduced_motion(true);
     panel.tray_page = 2;
     let mut out = ChromeEvents::default();
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut input = Input::new(display, 0.05);
     let i18n = Localizer::default();
 
     let frame =
-        |ui: &mut optics_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
+        |ui: &mut portico_ui::Ui, panel: &mut Dial, input: &Input, out: &mut ChromeEvents| {
             ui.frame(input, |f| {
                 panel.render_tray_shelf_cells(f, anchor, &cells, 1.0, input.cursor(), &i18n);
             });
@@ -1465,14 +1465,14 @@ fn an_item_on_a_later_page_still_activates_and_opens_its_menu() {
     assert_eq!(panel.menu_open_for, None, "nothing opens before the press");
 
     // Right-click must reach the item on this page and open its popover.
-    input.set_mouse_down(optics_ui::MouseButton::Right, true);
-    input.set_mouse_pressed(optics_ui::MouseButton::Right, true);
+    input.set_mouse_down(portico_ui::MouseButton::Right, true);
+    input.set_mouse_pressed(portico_ui::MouseButton::Right, true);
     frame(&mut ui, &mut panel, &input, &mut out);
-    input.set_mouse_down(optics_ui::MouseButton::Right, false);
-    input.set_mouse_pressed(optics_ui::MouseButton::Right, false);
-    input.set_mouse_released(optics_ui::MouseButton::Right, true);
+    input.set_mouse_down(portico_ui::MouseButton::Right, false);
+    input.set_mouse_pressed(portico_ui::MouseButton::Right, false);
+    input.set_mouse_released(portico_ui::MouseButton::Right, true);
     frame(&mut ui, &mut panel, &input, &mut out);
-    input.set_mouse_released(optics_ui::MouseButton::Right, false);
+    input.set_mouse_released(portico_ui::MouseButton::Right, false);
 
     assert_eq!(
         panel.menu_open_for.as_deref(),
@@ -1509,7 +1509,7 @@ fn a_page_that_stops_existing_falls_back_to_a_real_one() {
     panel.set_reduced_motion(true);
     panel.tray_page = 5;
     let out = ChromeEvents::default();
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let input = Input::new((1280.0, 720.0), 0.05);
     let i18n = Localizer::default();
 
@@ -1541,7 +1541,7 @@ fn a_tray_menu_that_scrolled_to_another_page_is_dismissed() {
     panel.reveal.snap_to(1.0);
     panel.set_reduced_motion(true);
     panel.menu_open_for = Some(cells[0].key.clone());
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let input = Input::new((1280.0, 720.0), 0.05);
     let i18n = Localizer::default();
 
@@ -1744,7 +1744,7 @@ fn the_sound_fader_offers_the_output_page_only_when_there_is_a_choice() {
     };
     let i18n = Localizer::default();
     let input = Input::new((1920.0, 1080.0), 0.05);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
 
     panel.page = Page::Sound;
     panel.status.audio_outputs = vec![
@@ -1812,7 +1812,7 @@ fn each_audio_disclosure_depends_only_on_its_own_inventory() {
         panel.status.audio_inputs =
             vec![test_input("Built-in", true), test_input("Headset", false)];
         panel.status.audio_inputs.truncate(inputs);
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let (windows, ws) = no_windows();
         let i18n = Localizer::default();
         render_headless(
@@ -1830,14 +1830,14 @@ fn each_audio_disclosure_depends_only_on_its_own_inventory() {
             assert_eq!(
                 nodes
                     .iter()
-                    .any(|node| node.role == optics_ui::A11yRole::Button
+                    .any(|node| node.role == portico_ui::A11yRole::Button
                         && node.name.as_deref() == Some(i18n.text(message))),
                 count > 1
             );
         }
         let sliders: Vec<_> = nodes
             .iter()
-            .filter(|n| n.role == optics_ui::A11yRole::Slider)
+            .filter(|n| n.role == portico_ui::A11yRole::Slider)
             .collect();
         assert_eq!(sliders[0].bounds.w, sliders[1].bounds.w);
     }
@@ -1891,7 +1891,7 @@ fn audio_pages_isolate_controls_and_measure_only_their_own_devices() {
     };
     let i18n = Localizer::default();
     let input_state = Input::new((1920.0, 1080.0), 0.05);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
 
     for state in states {
         for page in [Page::Sound, Page::Microphone] {
@@ -1915,7 +1915,7 @@ fn audio_pages_isolate_controls_and_measure_only_their_own_devices() {
             assert!(
                 nodes
                     .iter()
-                    .all(|n| n.role != optics_ui::A11yRole::ScrollArea)
+                    .all(|n| n.role != portico_ui::A11yRole::ScrollArea)
             );
             let input = page == Page::Microphone;
             let level = if input {
@@ -1925,7 +1925,7 @@ fn audio_pages_isolate_controls_and_measure_only_their_own_devices() {
             };
             let sliders: Vec<_> = nodes
                 .iter()
-                .filter(|n| n.role == optics_ui::A11yRole::Slider)
+                .filter(|n| n.role == portico_ui::A11yRole::Slider)
                 .collect();
             assert_eq!(sliders.len(), usize::from(level.is_some()));
             if let Some(slider) = sliders.first() {
@@ -1977,7 +1977,7 @@ fn wifi_detail_rows_preserve_right_padding_and_scroll_gutter() {
         frequency_mhz: Some(5180),
     };
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
@@ -1997,7 +1997,7 @@ fn wifi_detail_rows_preserve_right_padding_and_scroll_gutter() {
     assert!(
         nodes
             .iter()
-            .all(|n| n.role != optics_ui::A11yRole::ScrollArea),
+            .all(|n| n.role != portico_ui::A11yRole::ScrollArea),
         "fitting Wi-Fi list should not mount a scrollbar"
     );
     let row = nodes
@@ -2060,7 +2060,7 @@ fn wifi_detail_rows_preserve_right_padding_and_scroll_gutter() {
     let nodes = snap.accessibility_nodes();
     let scroll = nodes
         .iter()
-        .find(|n| n.role == optics_ui::A11yRole::ScrollArea)
+        .find(|n| n.role == portico_ui::A11yRole::ScrollArea)
         .expect("overflowing Wi-Fi scroll area present")
         .bounds;
     let row = nodes
@@ -2133,7 +2133,7 @@ fn wifi_connected_row_dismisses_passphrase_and_saved_row_keeps_disclosure_separa
     panel.open_wifi_passphrase("Cafe-Locked".into());
     panel.wifi_input_field.set_text("secret");
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
@@ -2225,7 +2225,7 @@ fn bluetooth_paired_row_keeps_disclosure_separate_from_connect() {
         },
     ];
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
@@ -2279,7 +2279,7 @@ fn bluetooth_paired_row_keeps_disclosure_separate_from_connect() {
 
 #[test]
 fn detail_pages_auto_collapse_to_content_without_dead_space() {
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
@@ -2321,7 +2321,7 @@ fn detail_pages_auto_collapse_to_content_without_dead_space() {
     assert!(
         nodes
             .iter()
-            .all(|n| n.role != optics_ui::A11yRole::ScrollArea),
+            .all(|n| n.role != portico_ui::A11yRole::ScrollArea),
         "fitting Bluetooth list should not mount a scrollbar"
     );
     let last_row = nodes
@@ -2466,7 +2466,7 @@ fn expanding_inline_drawer_triggers_height_animation_immediately() {
         kind: tessera_desktop::system::BluetoothKind::Audio,
     }];
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new(DISPLAY, 0.016);
@@ -2547,7 +2547,7 @@ fn microphone_to_main_crossfade_freezes_outgoing_height_and_renders_microphone_l
     panel.set_reduced_motion(false);
     panel.status.microphone_volume = Some(75);
     panel.status.volume = Some(50);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let i18n = Localizer::default();
     let (windows, ws) = no_windows();
     let mut out = ChromeEvents::default();
@@ -2803,7 +2803,7 @@ fn transport_targets_fit_inside_the_card_with_long_metadata() {
     };
     panel.now_playing.title = "抖音精选电脑版".repeat(30);
     panel.now_playing.artist = "Artist ".repeat(50);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let card = resolved(&mut panel).card;
     let bottom = card.y + card.h - layout::CARD_PAD;
     let y = bottom - MEDIA_PAD - MEDIA_PLAY * 0.5;
@@ -2845,7 +2845,7 @@ fn the_header_gauge_is_read_only_and_does_not_reserve_a_footer() {
     });
     assert_eq!(resolved(&mut panel).card.h, card.h);
     let settings = header_button(&panel, 0);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     click(
         &mut panel,
@@ -2874,7 +2874,7 @@ fn expanded_media_controls_expose_named_sliders_and_actions() {
         repeat: Some(tessera_mpris::Loop::Track),
         ..Default::default()
     };
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let (windows, ws) = no_windows();
     let i18n = Localizer::default();
     render_headless(
@@ -2924,7 +2924,7 @@ fn the_sheet_is_drawn_in_the_shell_material() {
             design.colors.panel_surface.components().3,
             "{material:?}: the cards take the panel's material alpha"
         );
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let ((), bodies) = tessera_design::materials::record_backdrop_bodies(|| {
             render_headless(
                 &mut ui,
@@ -3002,7 +3002,7 @@ fn the_history_header_opens_controls_without_dismissing_messages() {
     let mut panel = Dial::presented_for_test();
     push_notifications(&panel, 2);
     let card = resolved(&mut panel).card;
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     panel.toggle_echo(&mut out);
     assert_eq!(panel.surface, Sheet::Echo);
@@ -3042,7 +3042,7 @@ fn profile_tile_opens_picker_without_changing_policy() {
         card.x + layout::CARD_PAD + 30.0,
         card.y + layout::CARD_PAD + HEADER_H + layout::SECTION_GAP + TILE_H * 1.5 + TILE_GAP,
     );
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     click(&mut panel, &mut ui, profiles, &mut out);
     assert_eq!(panel.page, Page::Profiles);
@@ -3060,7 +3060,7 @@ fn tray_item_is_menu_accepts_a_primary_click_and_has_a_hover_label() {
         card.x + card.w * 0.5,
         card.y + card.h - layout::CARD_PAD - TRAY_ROW_H * 0.5,
     );
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     click(&mut panel, &mut ui, at, &mut out);
     assert_eq!(panel.tray_tip, "Item 0");
@@ -3199,7 +3199,7 @@ fn uncapped_main_page_never_spawns_a_scrollbar_even_at_fractional_origins() {
         ((1462.857, 822.857), 1.75, DockPosition::Right),
     ] {
         let mut panel = full_panel(edge);
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         ui.set_scale(scale);
         let mut out = ChromeEvents::default();
         let i18n = Localizer::default();
@@ -3211,13 +3211,13 @@ fn uncapped_main_page_never_spawns_a_scrollbar_even_at_fractional_origins() {
         assert!(
             nodes
                 .iter()
-                .all(|n| n.role != optics_ui::A11yRole::ScrollArea),
+                .all(|n| n.role != portico_ui::A11yRole::ScrollArea),
             "uncapped main page on {display:?} must not mount a scroll viewport"
         );
         let bt = nodes
             .iter()
             .find(|n| {
-                n.name.as_deref() == Some("Bluetooth") && n.role == optics_ui::A11yRole::Button
+                n.name.as_deref() == Some("Bluetooth") && n.role == portico_ui::A11yRole::Button
             })
             .expect("Bluetooth tile present");
         let expected_half = ((panel.sheet.card.w - layout::CARD_PAD * 2.0) - TILE_GAP) * 0.5;
@@ -3231,7 +3231,7 @@ fn uncapped_main_page_never_spawns_a_scrollbar_even_at_fractional_origins() {
     // A genuinely short output still mounts the scroll viewport so no control
     // is clipped out of reach.
     let mut panel = full_panel(DockPosition::Top);
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let input = Input::new((1280.0, 500.0), 0.016);
@@ -3241,7 +3241,7 @@ fn uncapped_main_page_never_spawns_a_scrollbar_even_at_fractional_origins() {
     assert!(
         snap.accessibility_nodes()
             .iter()
-            .any(|n| n.role == optics_ui::A11yRole::ScrollArea),
+            .any(|n| n.role == portico_ui::A11yRole::ScrollArea),
         "capped main page must mount a scroll viewport"
     );
 }
@@ -3259,7 +3259,7 @@ fn audio_detail_page_scrolls_when_outputs_exceed_viewport() {
         })
         .collect();
 
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let mut out = ChromeEvents::default();
     let i18n = Localizer::default();
     let mut input = Input::new(DISPLAY, 0.016);
@@ -3269,7 +3269,7 @@ fn audio_detail_page_scrolls_when_outputs_exceed_viewport() {
     let nodes1 = snap1.accessibility_nodes();
     let scroll = nodes1
         .iter()
-        .find(|n| n.role == optics_ui::A11yRole::ScrollArea)
+        .find(|n| n.role == portico_ui::A11yRole::ScrollArea)
         .expect("audio detail scroll area present")
         .bounds;
     // Scroll viewport stays inside the card's bottom padding.
@@ -3302,10 +3302,10 @@ fn audio_detail_page_scrolls_when_outputs_exceed_viewport() {
 
 #[test]
 fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
-    use optics_ui::{MouseButton, Ui, key};
+    use portico_ui::{MouseButton, Ui, key};
     // Guard the plateless inline-action aesthetic: hover and press must never
     // reintroduce a circular/pill background wash behind inline icon buttons.
-    let expected_inline = optics_ui::Style::new()
+    let expected_inline = portico_ui::Style::new()
         .with_bg_hover(Color::TRANSPARENT)
         .with_bg_pressed(Color::TRANSPARENT);
     assert_eq!(
@@ -3334,7 +3334,7 @@ fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
                     hud.text,
                     |f| {
                         ink = f.theme().fg();
-                        f.icon(optics_ui::Icon::ChevronRight, 16.0);
+                        f.icon(portico_ui::Icon::ChevronRight, 16.0);
                     },
                 );
                 assert_eq!(f.theme().fg(), base.fg());
@@ -3366,7 +3366,7 @@ fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
         keyboard.set_cursor(90.0, 90.0);
         draw(&keyboard);
         keyboard.push_key(key::TAB, true, false);
-        // Optics resolves traversal at the end of the input frame.
+        // Portico resolves traversal at the end of the input frame.
         draw(&keyboard);
         keyboard = Input::new((120.0, 120.0), 0.016);
         keyboard.set_cursor(90.0, 90.0);
@@ -3376,7 +3376,7 @@ fn inline_actions_change_ink_keep_focus_and_restore_the_parent_theme() {
     }
 }
 
-fn tile_brightness(ui: &mut optics_ui::Ui) -> impl Fn(usize, usize) -> u16 + use<> {
+fn tile_brightness(ui: &mut portico_ui::Ui) -> impl Fn(usize, usize) -> u16 + use<> {
     let snap = ui.snapshot().unwrap();
     ui.activate(&snap).unwrap();
     let mut canvas = optics_gfx::Canvas::new_cpu(200, 120, 1.).unwrap();
@@ -3406,7 +3406,7 @@ fn tile_brightness(ui: &mut optics_ui::Ui) -> impl Fn(usize, usize) -> u16 + use
 
 #[test]
 fn quick_toggle_tiles_tint_on_hover_and_press_and_keep_keyboard_focus() {
-    use optics_ui::{MouseButton, Ui, key};
+    use portico_ui::{MouseButton, Ui, key};
     for (hud, dark) in [(DialColors::dark(), true), (DialColors::light(), false)] {
         for active in [false, true] {
             let mut ui = Ui::headless().unwrap();
@@ -3470,7 +3470,7 @@ fn quick_toggle_tiles_tint_on_hover_and_press_and_keep_keyboard_focus() {
 
 #[test]
 fn quick_toggle_disclosure_has_local_feedback_and_a_separate_click() {
-    use optics_ui::{MouseButton, Ui};
+    use portico_ui::{MouseButton, Ui};
     let hud = DialColors::dark();
     let mut ui = Ui::headless().unwrap();
     tessera_design::icons::install(&mut ui).unwrap();

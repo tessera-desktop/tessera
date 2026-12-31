@@ -282,7 +282,7 @@ impl Auth {
                     frame.spacer(8.0);
                     frame.label_with(
                         i18n.text(Message::AuthTitle),
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -291,8 +291,8 @@ impl Auth {
             },
         );
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let edges = std::mem::take(&mut self.edges);
         let hover = |rect| contains(rect, cursor.0, cursor.1);
         let focused_button = match self.phase {
@@ -467,7 +467,7 @@ fn label(frame: &mut Frame, id: &str, rect: Rect, text: &str, size: f32) {
             frame.row().with_opts(&stretch(rect)).show(|frame| {
                 frame.label_with(
                     text,
-                    &optics_ui::LabelOpts {
+                    &portico_ui::LabelOpts {
                         size,
                         ..Default::default()
                     },
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn release_requires_a_fresh_press_after_the_first_frame() {
         let mut prompt = fixture();
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         tessera_design::icons::install(&mut ui).unwrap();
         // Center of the accept button for this two-line request.
         let mut render = |prompt: &mut SecretPrompt, pressed: bool, released: bool| {
@@ -677,9 +677,9 @@ mod tests {
             if released {
                 prompt.primary_button(input.cursor(), false);
             }
-            input.set_mouse_pressed(optics_ui::MouseButton::Left, pressed);
-            input.set_mouse_released(optics_ui::MouseButton::Left, released);
-            input.set_mouse_down(optics_ui::MouseButton::Left, pressed);
+            input.set_mouse_pressed(portico_ui::MouseButton::Left, pressed);
+            input.set_mouse_released(portico_ui::MouseButton::Left, released);
+            input.set_mouse_down(portico_ui::MouseButton::Left, pressed);
             ui.frame(&input, |frame| {
                 prompt.render(
                     frame,

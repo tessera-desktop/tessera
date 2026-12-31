@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use optics_ui::{Frame, Input, Rect};
+use portico_ui::{Frame, Input, Rect};
 
 use tessera_design::materials;
 use tessera_design::{Design, SurfaceRole};

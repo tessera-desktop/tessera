@@ -27,7 +27,7 @@
 //! - `[INV-PRIVACY-03]` Static: no animation frames or wake; damage only on
 //!   the frame its set of dots or its place changes.
 
-use optics_ui::{CornerRadii, Frame, Input, Rect};
+use portico_ui::{CornerRadii, Frame, Input, Rect};
 use tessera_design::{Design, SurfaceRole, materials};
 use tessera_desktop::hot_zone::{HotZoneBinding, HotZoneTarget};
 use tessera_desktop::window::Window;
@@ -163,7 +163,7 @@ impl Chrome for PrivacyIndicator {
                     f.centered(PRIVACY_CONTROL_WIDTH, PRIVACY_HEIGHT, |f| {
                         f.label_with(
                             "AI  •  Esc",
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.footnote,
                                 ..Default::default()
                             },

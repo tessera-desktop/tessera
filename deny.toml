@@ -1,7 +1,7 @@
 # Dependency-source policy for the Tessera workspace.
 #
 # `cargo deny check` runs in CI. There is no vendor tree: every dependency is
-# either a crates.io release, the pinned Optics tag, or a path inside this
+# either a crates.io release, a pinned Optics or Portico commit, or a path inside this
 # workspace, and every one carries a license that permits MIT-licensed
 # distribution of the resulting binaries.
 
@@ -41,9 +41,6 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# The pinned Optics bindings. In a linked development worktree (a
-# `.cargo/config.toml` carrying the `[patch]` block) the graph resolves those
-# crates by path instead, so this allowance goes unmatched and cargo-deny
-# reports an `unmatched-source` warning. That is expected local state, not a
-# policy failure; canonical CI always matches it.
-allow-git = ["https://github.com/ming2k/optics"]
+# Local worktrees patch both sources to paths. Only canonical builds
+# match these Git allowances.
+allow-git = ["https://github.com/formastack/optics", "https://github.com/formastack/portico"]

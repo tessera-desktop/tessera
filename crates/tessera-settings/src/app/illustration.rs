@@ -1,7 +1,7 @@
-//! Paint into the layout slot after Optics has resolved scrolling and sizing.
+//! Paint into the layout slot after Portico has resolved scrolling and sizing.
 use crate::SettingsHost;
 use optics_gfx::{Arena, Brush, CanvasCommands, FillRule, Path, rgba};
-use optics_ui::{A11yRole, Input, MouseButton, Rect, Snapshot, Ui, sys};
+use portico_ui::{A11yRole, Input, MouseButton, Rect, Snapshot, Ui, sys};
 use tessera_design::device::clamp_rotation;
 
 #[derive(Default)]
@@ -102,11 +102,11 @@ pub(super) fn bounds(ui: &mut Ui, id: u64) -> Option<Rect> {
     // SAFETY: the current frame owns the node until the next build. Only
     // copy the final logical rectangle, never retain the node pointer.
     unsafe {
-        let node = sys::optics_ui_find(ui.as_raw(), id);
+        let node = sys::portico_ui_find(ui.as_raw(), id);
         if node.is_null() {
             return None;
         }
-        let r = sys::optics_ui_node_bounds(node);
+        let r = sys::portico_ui_node_bounds(node);
         Some(Rect {
             x: r.x,
             y: r.y,
@@ -196,7 +196,7 @@ impl Preview {
         self.motion.drag.is_some()
     }
 
-    // Route a predominantly horizontal two-finger gesture before Optics
+    // Route a predominantly horizontal two-finger gesture before Portico
     // consumes both axes in the page scroll area. Preserve vertical scrolling.
     pub(super) fn route_scroll(&mut self, input: &mut Input) -> bool {
         let (dx, dy) = input.scroll_pixels();
@@ -205,7 +205,7 @@ impl Preview {
         }
         let delta = if dx.abs() > dy.abs() {
             dx
-        } else if input.mods() & optics_ui::mods::SHIFT != 0 {
+        } else if input.mods() & portico_ui::mods::SHIFT != 0 {
             dy
         } else {
             return false;
@@ -615,7 +615,7 @@ mod tests {
         assert!(!preview.route_scroll(&mut input));
         assert_eq!(input.scroll_pixels(), (2., -25.));
         assert_eq!(preview.motion.offset, 7.);
-        input.set_mods(optics_ui::mods::SHIFT);
+        input.set_mods(portico_ui::mods::SHIFT);
         assert!(preview.route_scroll(&mut input));
         assert_eq!(input.scroll_pixels(), (0., 0.));
         assert_eq!(preview.motion.offset, -1.75);

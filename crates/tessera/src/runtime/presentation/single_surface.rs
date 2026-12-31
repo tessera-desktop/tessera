@@ -165,7 +165,7 @@ impl CompositorRuntime<'_> {
         // Exact physical render area of the currently open output
         // pass. Full-output and offscreen-target passes leave it empty.
         // The merged desktop-and-chrome pass uses this scope to decide
-        // whether visible optics-ui chrome intersects the repaint.
+        // whether visible portico-ui chrome intersects the repaint.
         let output_damage_scope = frame_damage_scope(&repaint, physical_size);
 
         // [INV-ARCH-70]: the frame sampled client dma-bufs beyond the

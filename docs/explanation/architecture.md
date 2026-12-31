@@ -1,7 +1,7 @@
 # Architecture
 
 Tessera is a Linux Wayland compositor with a compositor-owned desktop shell.
-gfx provides GPU rendering and optics-ui provides immediate-mode UI primitives;
+gfx provides GPU rendering and portico-ui provides immediate-mode UI primitives;
 Tessera owns protocol, policy, lifecycle, and platform integration.
 
 Tessera separates ordinary desktop UI into one supervised, restartable Wayland
@@ -39,7 +39,7 @@ canvas, renderer, and Wayland server) with strict teardown ordering, session
 orchestration, configuration application, shell registration, IPC handler
 implementation, security decisions, and process supervision.
 
-`tessera-shell` provides the pure, component-agnostic optics-ui host (`Shell`),
+`tessera-shell` provides the pure, component-agnostic portico-ui host (`Shell`),
 the `Chrome: Any` trait, and shared `widgets`/`sheet`/`callout` primitives
 ([ADR-0021](../adr/0021-chrome-component-trait.md),
 [ADR-0349](../adr/0349-modular-shell-chrome-crates-and-component-previews.md)).

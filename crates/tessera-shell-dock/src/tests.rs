@@ -190,7 +190,7 @@ fn open_context_menu_captures_full_output_and_dismisses_on_outside_click_or_moda
 
 #[test]
 fn clicking_desktop_outside_dock_dismisses_open_context_menu_and_retires_damage() {
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let i18n = Localizer::new("en-US");
     let ws = tessera_desktop::workspace::WorkspaceSnapshot {
         outputs: Vec::new(),
@@ -237,8 +237,8 @@ fn clicking_desktop_outside_dock_dismisses_open_context_menu_and_retires_damage(
     let mut click_input = Input::default();
     click_input.set_display_size(display.0, display.1);
     click_input.set_cursor(40.0, 40.0);
-    click_input.set_mouse_down(optics_ui::MouseButton::Left, true);
-    click_input.set_mouse_pressed(optics_ui::MouseButton::Left, true);
+    click_input.set_mouse_down(portico_ui::MouseButton::Left, true);
+    click_input.set_mouse_pressed(portico_ui::MouseButton::Left, true);
     let mut events = ChromeEvents::default();
     ui.frame(&click_input, |f| {
         dock.render(f, &click_input, &windows, &ws, &i18n, &mut events);
@@ -797,7 +797,7 @@ fn escape_cancels_active_drag_without_removing_app_and_retires_damage() {
 
 #[test]
 fn submenu_close_retires_damage_without_infinite_scene_changed_loop() {
-    let mut ui = optics_ui::Ui::headless().unwrap();
+    let mut ui = portico_ui::Ui::headless().unwrap();
     let i18n = Localizer::new("en-US");
     let ws = tessera_desktop::workspace::WorkspaceSnapshot {
         outputs: Vec::new(),

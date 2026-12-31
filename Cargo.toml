@@ -53,32 +53,15 @@ tessera-wl-client = { path = "crates/tessera-wl-client" }
 tessera-protocol = { path = "crates/tessera-protocol" }
 tessera-telemetry = { path = "crates/tessera-telemetry" }
 tessera-audit = { path = "crates/tessera-audit" }
-# optics-gfx (rendering engine) + optics-ui (immediate-mode UI engine) Rust bindings.
-# Canonical and production builds statically link the Optics archives by default
-# via the `static` Cargo feature so shipped binaries carry no runtime dependency
-# on a pre-1.0 Optics SONAME. A linked development worktree copies
-# .cargo/optics-local.toml to .cargo/config.toml, which patches these sources to
-# ../optics/crates/* and sets `OPTICS_DYNAMIC=1` for fast shared-library
-# iteration; downstream packagers that prefer shared system libraries can set
-# `OPTICS_DYNAMIC=1` in the build environment.
-#
-# Tessera's native crates compile their Slang shaders in build.rs directly to
-# validated Vulkan 1.3 SPIR-V against Optics' `<optics/gfx/shader_abi.h>`
-# contract (Optics ADR-0210).
-optics-gfx = { git = "https://github.com/ming2k/optics", rev = "0b66f45f9a28d9da13164032778aaf62edfa1f45", features = ["static"] }
-optics-gfx-sys = { git = "https://github.com/ming2k/optics", rev = "0b66f45f9a28d9da13164032778aaf62edfa1f45", features = ["static"] }
-# optics-ui (immediate-mode UI engine) is the Chrome layer above the graphics
-# canvas: layout, widget store, damage tracking, motion primitives, and the
-# accessibility tree. Since Optics v0.0.88 (Optics ADR-0174) it carries no
-# icon pack: Tessera registers its own vector glyphs per UI context
-# (`tessera-design::icons`). Since Optics v0.0.91 (Optics ADR-0177) it also
-# provides the pure Safe Rust motion primitives at `optics_ui::motion`.
-optics-ui = { git = "https://github.com/ming2k/optics", rev = "0b66f45f9a28d9da13164032778aaf62edfa1f45", features = ["static"] }
-optics-ui-sys = { git = "https://github.com/ming2k/optics", rev = "0b66f45f9a28d9da13164032778aaf62edfa1f45", features = ["static"] }
-# optics-build is the shared Optics build-script plumbing (bindgen defaults,
-# rpath relaying, and -sys discovery). Tessera's native crates and session
-# binaries use it for bindgen output and rpath propagation.
-optics-build = { git = "https://github.com/ming2k/optics", rev = "0b66f45f9a28d9da13164032778aaf62edfa1f45" }
+# Portico owns widgets and motion. Its graphics workspace pins this same
+# Optics revision for the shared renderer, native ABI and build helpers.
+# Release builds link both SDKs statically. The linked worktree overrides
+# both sources and uses shared Meson libraries via .cargo/optics-local.toml.
+optics-build = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126" }
+optics-gfx = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }
+optics-gfx-sys = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }
+portico-ui = { git = "https://github.com/formastack/portico", rev = "adc7470f8cba3889870ae1369d39ebc4e64fc431", features = ["static"] }
+portico-ui-sys = { git = "https://github.com/formastack/portico", rev = "adc7470f8cba3889870ae1369d39ebc4e64fc431", features = ["static"] }
 # Tessera-owned native graphics built on the Optics gfx public RHI (ADR-0262).
 # Optics v0.0.88 retired its material, scene and SVG libraries (Optics
 # ADR-0174); the frosted/liquid-glass backdrop materials moved here.

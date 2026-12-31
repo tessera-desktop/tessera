@@ -13,7 +13,7 @@ tessera-theme.workspace = true
 tessera-desktop.workspace = true
 tessera-network.workspace = true
 tessera-primitives.workspace = true
-# Pure: no gfx, optics-ui, or Wayland dependency. The schema is shared types from
+# Pure: no gfx, portico-ui, or Wayland dependency. The schema is shared types from
 # `tessera-desktop` (Mods, Keybind, Keymap, and the name resolvers), so configuration
 # stays unit-testable in isolation — mirroring `tessera-desktop::keybind`. ADR-0026.
 serde = { workspace = true }

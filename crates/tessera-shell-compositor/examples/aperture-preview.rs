@@ -92,9 +92,9 @@ impl PreviewApp for AperturePreview {
                 let start = frame == 0;
                 let fraction = if start { 0.25 } else { 0.75 };
                 input.set_cursor(w * fraction, h * fraction);
-                input.set_mouse_pressed(optics_ui::MouseButton::Left, start);
-                input.set_mouse_down(optics_ui::MouseButton::Left, start);
-                input.set_mouse_released(optics_ui::MouseButton::Left, frame == 1);
+                input.set_mouse_pressed(portico_ui::MouseButton::Left, start);
+                input.set_mouse_down(portico_ui::MouseButton::Left, start);
+                input.set_mouse_released(portico_ui::MouseButton::Left, frame == 1);
             }
         }
     }

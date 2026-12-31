@@ -16,8 +16,8 @@ pub(super) fn battery_gauge(
             height: 11.0,
             border: color,
             border_width: 1.25,
-            padding: optics_ui::Insets::all(2.0),
-            corner_radii: optics_ui::CornerRadii::uniform(3.5),
+            padding: portico_ui::Insets::all(2.0),
+            corner_radii: portico_ui::CornerRadii::uniform(3.5),
             cross: Align::Center,
             ..Default::default()
         })
@@ -28,7 +28,7 @@ pub(super) fn battery_gauge(
                         width: (14.0 * f32::from(battery.percent.min(100)) / 100.0).max(1.5),
                         height: 7.0,
                         bg: fill_color,
-                        corner_radii: optics_ui::CornerRadii::uniform(1.5),
+                        corner_radii: portico_ui::CornerRadii::uniform(1.5),
                         ..Default::default()
                     })
                     .show(|_| {});
@@ -40,7 +40,7 @@ pub(super) fn battery_gauge(
             width: 1.5,
             height: 4.5,
             bg: color,
-            corner_radii: optics_ui::CornerRadii::uniform(0.75),
+            corner_radii: portico_ui::CornerRadii::uniform(0.75),
             ..Default::default()
         })
         .show(|_| {});

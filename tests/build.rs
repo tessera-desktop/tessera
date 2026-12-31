@@ -1,6 +1,6 @@
-//! Native test binaries use the same Optics search paths as the UI.
+//! Native test binaries use the same graphics library search paths as the UI.
 
 fn main() {
     #[cfg(feature = "native")]
-    optics_build::relay_rpaths(&["DEP_OPTICS_UI_RS_RPATHS"], false);
+    optics_build::relay_rpaths(&["DEP_PORTICO_UI_RS_RPATHS"], false);
 }

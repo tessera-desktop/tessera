@@ -14,6 +14,14 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated rendering and text to Optics 0.0.139 and moved widgets and the
+  window pacing client to Portico 0.0.2. The session launchers now build
+  and verify both SDKs. Developers using an existing linked worktree should
+  update both patches and build directories in the ignored Cargo config
+  before running [setup](docs/dev/guides/local-worktree.md#daily-development).
+
 ## [0.0.139] - 2026-12-29
 
 ### Added

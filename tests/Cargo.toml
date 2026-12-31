@@ -15,10 +15,12 @@ autobenches = false
 default = ["native"]
 # The same wl_shm reference client runs on a private socket and physical DRM.
 window-pacing = ["dep:tessera-wayland", "dep:wayland-client", "dep:wayland-protocols"]
-# A real Optics app against the Wayland server, independently of the desktop
+# A real Portico app against the Wayland server, independently of the desktop
 # renderer's Rust bindings. The probe selects its native library via pkg-config.
-optics-window-pacing = ["dep:tessera-wayland"]
-# Tests that cross a native boundary (Wayland, gfx/optics-ui, or a real binary
+portico-window-pacing = ["dep:tessera-wayland"]
+# Keep existing test commands working across the library split.
+optics-window-pacing = ["portico-window-pacing"]
+# Tests that cross a native boundary (Wayland, gfx/portico-ui, or a real binary
 # built from the compositor stack). Native-free CI runs this package with
 # --no-default-features.
 native = [
@@ -37,7 +39,7 @@ native = [
     "dep:tessera-image",
     "dep:tessera-shell-compositor",
     "dep:tessera-shell-dial",
-    "dep:optics-ui",
+    "dep:portico-ui",
     "dep:tessera-dbus",
 ]
 
@@ -72,9 +74,9 @@ tessera-shell = { workspace = true, optional = true }
 tessera-shell-pivot = { workspace = true, optional = true }
 tessera-shell-compositor = { workspace = true, optional = true }
 tessera-shell-dial = { workspace = true, optional = true }
-# Direct `optics-ui` edge publishes the local Optics rpaths (including
+# Direct `portico-ui` edge publishes the local Portico and Optics rpaths (including
 # `optics-gfx`) that the test harnesses must re-emit (see `build.rs`).
-optics-ui = { workspace = true, optional = true }
+portico-ui = { workspace = true, optional = true }
 tessera-dbus = { workspace = true, optional = true }
 # The production server hosting the shell client end-to-end (ADR-0297).
 tessera-wayland = { workspace = true, optional = true }
@@ -113,7 +115,7 @@ required-features = ["native"]
 [package.metadata.cargo-machete]
 # Native rpath metadata for the test harnesses, plus the shared test
 # infrastructure that only `tests/common/mod.rs` re-exports.
-ignored = ["optics-ui", "tessera-test-support"]
+ignored = ["portico-ui", "tessera-test-support"]
 
 [lints]
 workspace = true

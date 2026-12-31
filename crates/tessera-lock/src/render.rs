@@ -1,4 +1,4 @@
-//! gfx/optics-ui rendering for one or more lock-content surfaces.
+//! gfx/portico-ui rendering for one or more lock-content surfaces.
 
 use std::rc::Rc;
 
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use optics_gfx::Image;
-use optics_ui::{Input, Ui};
+use portico_ui::{Input, Ui};
 use tessera_config::{LockScreenBackgroundConfig, LockScreenBackgroundMode, LockScreenStyle};
 pub(crate) use tessera_design::colors::LockColors as LockPalette;
 use tessera_design::{Design, themes};
@@ -21,7 +21,7 @@ use crate::style::{FramePresentation, painter_for};
 pub enum RenderError {
     Presentation(tessera_wl_client::gpu::Error),
     Gfx(optics_gfx::Error),
-    Ui(optics_ui::Error),
+    Ui(portico_ui::Error),
     Wallpaper(tessera_wallpaper::Error),
 }
 
@@ -59,8 +59,8 @@ impl From<optics_gfx::Error> for RenderError {
     }
 }
 
-impl From<optics_ui::Error> for RenderError {
-    fn from(err: optics_ui::Error) -> Self {
+impl From<portico_ui::Error> for RenderError {
+    fn from(err: portico_ui::Error) -> Self {
         Self::Ui(err)
     }
 }
@@ -273,7 +273,7 @@ impl LockRenderSurface {
         design: &Design,
     ) -> Result<Self, RenderError> {
         let mut ui = unsafe {
-            Ui::with_device(device.as_raw().cast::<optics_ui::sys::optics_gfx_device>())
+            Ui::with_device(device.as_raw().cast::<portico_ui::sys::optics_gfx_device>())
         }?;
         ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
         // Glyphs are host-registered per context since Optics v0.0.88.
@@ -363,7 +363,11 @@ impl LockRenderSurface {
         });
         let snapshot = self.ui.snapshot()?;
         unsafe {
-            snapshot.submit(session.as_raw().cast::<optics_ui::sys::optics_gfx_canvas>())?;
+            snapshot.submit(
+                session
+                    .as_raw()
+                    .cast::<portico_ui::sys::optics_gfx_canvas>(),
+            )?;
         }
         self.ui.activate(&snapshot)?;
         session.end()?;
@@ -511,7 +515,7 @@ mod tests {
             (LockScreenStyle::Centered, "••••••"),
             (LockScreenStyle::Cinematic, "◆  ◆  ◆  ◆  ◆  ◆"),
         ] {
-            let mut ui = optics_ui::Ui::headless().unwrap();
+            let mut ui = portico_ui::Ui::headless().unwrap();
             let painter = crate::style::painter_for(LockVisual {
                 style,
                 design: Design::dark(),
@@ -529,7 +533,7 @@ mod tests {
                 now,
                 scale: 1.0,
             };
-            let input = optics_ui::Input::new((1280.0, 720.0), 0.016);
+            let input = portico_ui::Input::new((1280.0, 720.0), 0.016);
             ui.frame(&input, |ui_frame| {
                 painter.paint_clock(ui_frame, &frame, "12:00", "Friday");
                 painter.paint_identity(ui_frame, &frame);

@@ -20,7 +20,7 @@ committed; the verification criteria are.
 
 | Milestone | Outcome | Status |
 |-----------|---------|--------|
-| [M0](#m0-nested-bring-up) | Nested window: gfx presents cleared frames with optics-ui chrome | Complete |
+| [M0](#m0-nested-bring-up) | Nested window: gfx presents cleared frames with portico-ui chrome | Complete |
 | [M1](#m1-core-wayland-server) | Core globals, `wl_shm` client surface composited, input routed | Complete |
 | [M2](#m2-gpu-client-buffers) | `zwp_linux_dmabuf_v1` with gfx dmabuf import | Complete |
 | [M3](#m3-window-management-and-first-chrome) | Window management and first-party chrome | Complete |
@@ -35,7 +35,7 @@ committed; the verification criteria are.
 ## M0: Nested Bring-up
 
 **Outcome.** tessera runs as a client of an existing Wayland session and gfx
-presents cleared frames into the host window, with optics-ui chrome visible.
+presents cleared frames into the host window, with portico-ui chrome visible.
 
 **Status.** Complete. See [ADR-0003](../adr/0003-nested-first-bring-up.md).
 
@@ -275,7 +275,7 @@ revisited.
 ## M9: Polish and Completeness
 
 **Outcome.** The remaining surfaces that make a desktop feel finished: a
-declarative animation layer owned by optics-ui with reduced-motion
+declarative animation layer owned by portico-ui with reduced-motion
 ([ADR-0029](../adr/0029-animation-and-effect-policy.md)), a unified overview
 that combines window and workspace picking (the GNOME Activities / niri
 Overview model), notifications served by the `Chrome` trait, screen lock and
@@ -289,7 +289,7 @@ screen-reader and basic accessibility hooks.
 `org.freedesktop.ScreenSaver` bridge in `tessera-idle`, ADR-0271), the
 reduced-motion half
 of the animation policy ([ADR-0029](../adr/0029-animation-and-effect-policy.md)) —
-one `[ui] reduced_motion` switch resolves every chrome and optics-ui transition
+one `[ui] reduced_motion` switch resolves every chrome and portico-ui transition
 in a single frame, live on reload — and the declarative transition mechanism
 itself: non-interactive window geometry changes (tiling, IPC geometry)
 record previous and target rectangles, publish them in the snapshot, and

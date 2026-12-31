@@ -440,7 +440,7 @@ pub(super) struct CompositorRuntime<'engine> {
     pub(super) workspace_glow: super::workspace_glow::WorkspaceGlowState,
     /// Last presented screen-annotation stroke revision and physical bounds,
     /// so stroke clear/undo/destroy always damages the exact erased region
-    /// even when no `optics-ui` widgets changed (ADR-0316).
+    /// even when no `portico-ui` widgets changed (ADR-0316).
     pub(super) last_ink_revision: u64,
     pub(super) last_ink_bounds: Vec<tessera_primitives::Rect>,
     /// Hardware presentation bypass state (direct scanout, overlay, underlay, VRR).

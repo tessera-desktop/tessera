@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
 use tessera_design::materials::{chrome_place, surface_layout};
 use tessera_design::{Design, PreviewSelectionStyle};
 
@@ -270,7 +270,7 @@ impl Reel {
             selected_index,
             self.mode,
         );
-        // Reduced motion is a one-frame resolve, expressed once by `optics_ui::motion`
+        // Reduced motion is a one-frame resolve, expressed once by `portico_ui::motion`
         // (`blend == 1.0`), so no separate branch is needed for the panel or
         // the fixed strip.
         let blend = tessera_design::motion::TRACK.blend(dt, self.reduced_motion);
@@ -507,7 +507,7 @@ impl Chrome for Reel {
         // Hover is resolved in `prepare`, before the damage assessment reads
         // `anim_pending`; a pointer move that crosses a card must repaint the
         // frame that observes it, not the following one.
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
         if self.open && pressed {
             if let Some(id) = self.hovered
                 && windows
@@ -522,7 +522,7 @@ impl Chrome for Reel {
             self.finish_reel();
         }
 
-        // The whole strip fades through the optics-ui opacity switch; per-item
+        // The whole strip fades through the portico-ui opacity switch; per-item
         // dimming multiplies on top of it below.
         let frame = &mut *tessera_design::materials::fade(frame, presentation.visibility);
         let design = self.design;
@@ -549,7 +549,7 @@ impl Chrome for Reel {
 
         // The panel body and its elevation halo are painted above; everything
         // below is content that belongs to the strip and must not paint into
-        // the desktop outside it. A scoped optics-ui clip stamps every node built
+        // the desktop outside it. A scoped portico-ui clip stamps every node built
         // here — including the absolutely placed labels and hover washes that
         // escape the panel container's flow — so the boundary is enforced by
         // the renderer, not only by per-rect arithmetic.
@@ -649,7 +649,7 @@ impl Chrome for Reel {
                     label_rect,
                     LayoutOpts {
                         bg: Color::TRANSPARENT,
-                        corner_radii: optics_ui::CornerRadii::uniform(design.radii.control),
+                        corner_radii: portico_ui::CornerRadii::uniform(design.radii.control),
                         ..surface_layout()
                     },
                 ),
@@ -660,7 +660,7 @@ impl Chrome for Reel {
                             width: label_rect.w,
                             height: label_rect.h,
                             gap: 7.0,
-                            padding: optics_ui::Insets::all(8.0),
+                            padding: portico_ui::Insets::all(8.0),
                             cross: Align::Center,
                             ..Default::default()
                         })
@@ -668,7 +668,7 @@ impl Chrome for Reel {
                             if let Some(icon) = icon {
                                 unsafe {
                                     frame.image_tinted(
-                                        icon as *mut optics_ui::sys::optics_gfx_image,
+                                        icon as *mut portico_ui::sys::optics_gfx_image,
                                         20.0,
                                         20.0,
                                         icon_tint,
@@ -677,7 +677,7 @@ impl Chrome for Reel {
                             }
                             frame.label_with(
                                 &label,
-                                &optics_ui::LabelOpts {
+                                &portico_ui::LabelOpts {
                                     size: design.typography.label,
                                     ..Default::default()
                                 },
@@ -837,7 +837,7 @@ fn visible_rect(
 /// The label rect narrowed to the panel's right edge, or `None` when the card
 /// has not entered far enough to show one.
 ///
-/// optics-ui has no general nested clip for non-scrolling containers, so the card
+/// portico-ui has no general nested clip for non-scrolling containers, so the card
 /// label is the one piece of chrome that must enforce the same boundary as the
 /// compositor's preview scissor by construction. The left edge is required to
 /// be inside the panel: shifting a left-clipped label to the panel edge would

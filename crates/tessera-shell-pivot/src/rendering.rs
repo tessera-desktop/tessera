@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use optics_ui::{Align, Color, CornerRadii, Frame, IconId, Insets, LabelOpts, LayoutOpts, Rect};
+use portico_ui::{Align, Color, CornerRadii, Frame, IconId, Insets, LabelOpts, LayoutOpts, Rect};
 use tessera_design::icons::Glyph;
 use tessera_design::materials::{chrome_place, sized_fill, surface_layout};
 use tessera_design::{Design, materials};
@@ -336,7 +336,7 @@ pub(super) fn render_pivot(
             },
         ),
         |f| {
-            f.push_style(optics_ui::Style::new().with_fg(muted));
+            f.push_style(portico_ui::Style::new().with_fg(muted));
             f.icon(lead_glyph, 18.0);
             f.pop_style();
         },
@@ -383,7 +383,7 @@ pub(super) fn render_pivot(
             ),
             |f| {
                 f.centered(clear_rect.w, clear_rect.h, |f| {
-                    f.push_style(optics_ui::Style::new().with_fg(muted));
+                    f.push_style(portico_ui::Style::new().with_fg(muted));
                     f.icon(Glyph::X.id(), 14.0);
                     f.pop_style();
                 });
@@ -419,7 +419,7 @@ pub(super) fn render_pivot(
                     ),
                     |f| {
                         f.centered(list_clip.w, list_clip.h, |f| {
-                            f.push_style(optics_ui::Style::new().with_fg(muted));
+                            f.push_style(portico_ui::Style::new().with_fg(muted));
                             f.label_with(
                                 i18n.text(Message::NoApplicationsFound),
                                 &LabelOpts {
@@ -564,7 +564,7 @@ pub(super) fn render_pivot(
                             }
 
                             if is_math {
-                                f.push_style(optics_ui::Style::new().with_fg(muted));
+                                f.push_style(portico_ui::Style::new().with_fg(muted));
                                 f.label_with(
                                     &left_text,
                                     &LabelOpts {
@@ -598,7 +598,7 @@ pub(super) fn render_pivot(
                                     );
                                 }
                                 if selected {
-                                    f.push_style(optics_ui::Style::new().with_fg(muted));
+                                    f.push_style(portico_ui::Style::new().with_fg(muted));
                                     f.label_with(
                                         "↵",
                                         &LabelOpts {
@@ -610,7 +610,7 @@ pub(super) fn render_pivot(
                                 }
                             } else {
                                 if let Some(right) = &right_text {
-                                    f.push_style(optics_ui::Style::new().with_fg(muted));
+                                    f.push_style(portico_ui::Style::new().with_fg(muted));
                                     f.label_with(
                                         right,
                                         &LabelOpts {
@@ -671,7 +671,7 @@ pub(super) fn render_pivot(
 
 fn render_glyph(frame: &mut Frame, id: IconId, color: Color) {
     frame.centered(ICON_SIZE, ICON_SIZE, |f| {
-        f.push_style(optics_ui::Style::new().with_fg(color));
+        f.push_style(portico_ui::Style::new().with_fg(color));
         f.icon(id, 18.0);
         f.pop_style();
     });
@@ -681,7 +681,7 @@ pub fn render_icon(frame: &mut Frame, icon: Option<*mut c_void>) {
     frame.centered(ICON_SIZE, ICON_SIZE, |frame| match icon {
         Some(pointer) => unsafe {
             frame.image(
-                pointer as *mut optics_ui::sys::optics_gfx_image,
+                pointer as *mut portico_ui::sys::optics_gfx_image,
                 ICON_SIZE,
                 ICON_SIZE,
             );

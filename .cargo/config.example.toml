@@ -25,6 +25,6 @@ rustflags = ["-C", "symbol-mangling-version=v0", "-C", "link-arg=-fuse-ld=mold"]
 [target.aarch64-unknown-linux-gnu]
 rustflags = ["-C", "symbol-mangling-version=v0", "-C", "link-arg=-fuse-ld=mold"]
 
-# When developing against a local checkout of Optics, copy
+# When developing against local Optics and Portico checkouts, copy
 # `.cargo/optics-local.toml` over this file instead: it carries the complete
-# `[patch]` block for every Optics binding the workspace uses.
+# `[patch]` tables for all graphics bindings the workspace uses.

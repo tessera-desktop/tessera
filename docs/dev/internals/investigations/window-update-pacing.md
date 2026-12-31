@@ -36,7 +36,7 @@ and [Root test suites](../../../../tests/README.md#window-update-pacing)).
    Re-applying identical output policies must not bump `outputs_revision`, and
    reloading non-visual configuration (such as `[wallpaper]` before the new
    asset finishes preparing) must not set `chrome_dirty`.
-5. **No bufferless-callback stall on motion onset.** In `optics_window`'s
+5. **No bufferless-callback stall on motion onset.** In `portico_window`'s
    display pacer, a pending `wl_surface.frame` callback from a commit that did
    not attach a new buffer must be replaceable when a real draw is requested;
    pending callbacks attached to real buffers remain paced.
@@ -51,21 +51,21 @@ Verify protocol ordering, pixel visibility, and buffer reuse without taking a VT
 cargo test -p tessera-tests --no-default-features --features window-pacing --test e2e reference_window_pace::
 ```
 
-For Optics client motion-onset verification over a private socket:
+For Portico client motion-onset verification over a private socket:
 
 ```bash
-cargo nextest run --locked -p tessera-tests --no-default-features --features optics-window-pacing --test e2e -E 'test(/^window_pace::/)'
+cargo nextest run --locked -p tessera-tests --no-default-features --features portico-window-pacing --test e2e -E 'test(/^window_pace::/)'
 ```
 
 For the ignored 120 Hz deadline timing probe on a quiet worker:
 
 ```bash
 TESSERA_PACE_REQUIRE_EVERY_SLOT=1 ./scripts/with-optics.sh cargo test --locked -p tessera-tests \
-  --no-default-features --features optics-window-pacing --test e2e window_pace:: \
+  --no-default-features --features portico-window-pacing --test e2e window_pace:: \
   -- --include-ignored --nocapture --test-threads=1
 ```
 
-In an Optics trace (`OPTICS_TRACE_PACE=1`), `surface_lock_ns`, `queue_lock_ns`
+In a Portico trace (`PORTICO_TRACE_PACE=1`), `surface_lock_ns`, `queue_lock_ns`
 and `wsi_ns` are disjoint parts of `present_ns`. The WSI span covers the host
 call to `vkQueuePresentKHR`. `thread_cpu_ns` overlaps the wall-time spans. A
 large wall time with little CPU time can reflect a blocked call or preemption.
@@ -82,7 +82,7 @@ relative to the previous physical flip:
 
 | Observation on the missed frame | Responsible layer | First place to inspect |
 |---|---|---|
-| `client_commit` arrives after the previous flip's latch deadline | Application / toolkit pacer | Client `OPTICS_TRACE_PACE`, `display_pacer.c` |
+| `client_commit` arrives after the previous flip's latch deadline | Application / toolkit pacer | Client `PORTICO_TRACE_PACE`, `display_pacer.c` |
 | `acquire_hold_ns` spans a refresh period (`acquire_ready=false`) | Client GPU queue / explicit sync | Client render workload or fence export (`wp_linux_drm_syncobj_v1`) |
 | `record_start` is late relative to `previous_flip_dispatch` | Compositor frame thread before render | `wallpaper_activations`, `cpu_queries_us`, `cpu_scene_us`, `damage_causes` |
 | `record_to_submit_us` or `frame_submit_cpu_us` exceeds budget | Compositor recording / Vulkan submit / kernel `EXECBUFFER2` | Output slot warmup, first-use BO allocation, `shell_overlap` |

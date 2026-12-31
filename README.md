@@ -7,8 +7,8 @@ security boundaries.
 
 ## Capabilities
 
-- Vulkan rendering through the
-  [Optics](https://github.com/ming2k/optics) stack
+- Vulkan rendering and text through [Optics](https://github.com/formastack/optics)
+  and native widgets through [Portico](https://github.com/formastack/portico)
 - Native Dock, Pivot launcher and search, Reel window switcher, Echo
   notifications, Aperture screen capture, Ink screen annotation, Dial,
   and multi-workspace window management
@@ -34,8 +34,8 @@ run the nested launcher from the repository root.
 ./scripts/run-nested-session.sh
 ```
 
-The first build downloads the pinned Optics release, checks its commit
-against Cargo's lockfile and installs it under the user cache. The launcher
+The first build downloads Optics and Portico, checks both commits
+against Cargo's lockfile and installs them under the user cache. The launcher
 builds Tessera and its companion programs together in `release`. For a
 debugger, use `--profile debug`. For a system installation or direct Cargo
 commands, follow [Build and Run](docs/how-to/build-and-run.md).
@@ -59,11 +59,10 @@ TESSERA_IPC_SOCKET="$(./scripts/run-nested-session.sh --print-ipc)" \
 ### How the C libraries are selected
 
 Session launchers use the Cargo configuration in the current checkout.
-By default they link the pinned Optics archives statically. System libraries
-such as Vulkan and FreeType remain dynamic. With the local Optics Cargo
-patch enabled, they compile the sibling Meson tree and link its shared
-libraries in `release-fast`. A nearby `../optics` directory alone has no
-effect. Use `./scripts/with-optics.sh cargo check --locked`
+By default they link the pinned Optics and Portico archives statically. System libraries
+such as Vulkan and FreeType remain dynamic. With the [local Cargo patches](docs/dev/guides/local-worktree.md)
+enabled, they compile both Meson trees and link their shared libraries
+in `release-fast`. Use `./scripts/with-optics.sh cargo check --locked`
 to run Cargo with the same native libraries. Plain Cargo commands use the
 configuration and native libraries available in your shell.
 

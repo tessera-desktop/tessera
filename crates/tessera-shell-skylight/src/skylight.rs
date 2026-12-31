@@ -27,7 +27,7 @@
 //! - `[INV-SKYLIGHT-02]` Zero idle cost: once folded, no composition, damage,
 //!   frames, wake or input region.
 
-use optics_ui::{Align, CornerRadii, Frame, Input, Rect};
+use portico_ui::{Align, CornerRadii, Frame, Input, Rect};
 use tessera_design::{Design, SurfaceRole, materials};
 use tessera_desktop::hot_zone::{HotZoneBinding, HotZoneCapability, HotZoneTarget};
 use tessera_desktop::system::SystemStatus;
@@ -660,10 +660,10 @@ impl Chrome for Skylight {
 
         // The open card is a popup: a press on it goes where every reading
         // has a control, a press anywhere else dismisses it.
-        let left_pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let left_pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
         let any_pressed = left_pressed
-            || input.mouse_pressed(optics_ui::MouseButton::Right)
-            || input.mouse_pressed(optics_ui::MouseButton::Middle);
+            || input.mouse_pressed(portico_ui::MouseButton::Right)
+            || input.mouse_pressed(portico_ui::MouseButton::Middle);
         if self.card_open() && any_pressed {
             let (cx, cy) = input.cursor();
             let on_card = self.target().is_some_and(|card| contains(card, cx, cy));
@@ -1083,14 +1083,14 @@ mod tests {
         };
 
         let scale = 2.0f32;
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         tessera_design::icons::install(&mut ui).unwrap();
         ui.set_scale(scale);
 
         let i18n = Localizer::new("en-US");
         let workspaces = snapshot(2);
 
-        let render_case = |ui: &mut optics_ui::Ui,
+        let render_case = |ui: &mut portico_ui::Ui,
                            design: &Design,
                            percent: u8,
                            charging: bool,
@@ -1132,7 +1132,7 @@ mod tests {
             hud.body = hud.target();
             let card = hud.body.unwrap();
 
-            let input = optics_ui::Input::new((360.0, 140.0), 0.016);
+            let input = portico_ui::Input::new((360.0, 140.0), 0.016);
             ui.frame(&input, |frame| {
                 let mut out = ChromeEvents::default();
                 hud.render(frame, &input, &[], &workspaces, &i18n, &mut out);

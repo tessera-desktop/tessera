@@ -44,7 +44,7 @@ crates/
   tessera-primitives      foundational physical geometry, color, buffer descriptor, identity, and input primitives (ADR-0164)
   tessera-protocol        versioned wire DTOs and audit vocabulary (zero socket/GPU dependencies)
   tessera-settings        standalone desktop settings application
-  tessera-shell           pure zero-feature Optics UI chrome host (`Shell`, `Chrome: Any`, shared widgets/sheets) (ADR-0021, ADR-0349)
+  tessera-shell           pure zero-feature Portico UI chrome host (`Shell`, `Chrome: Any`, shared widgets/sheets) (ADR-0021, ADR-0349)
   tessera-shell-a11y      native-free AT-SPI accessibility tree, peer auth, and D-Bus bridge (ADR-0166, ADR-0349)
   tessera-shell-catalog   shared event-driven XDG application scanner, icon decoder, GPU `IconCache`, and built-in SVG icons (ADR-0349, ADR-0354)
   tessera-shell-client    the supervised shell process (`tessera-shell`) hosting ordinary chrome (ADR-0297, ADR-0349)
@@ -82,7 +82,7 @@ Repository-level tool configuration sits at the root:
 | `typos.toml` | Spell-check allowances for protocol identifiers and project vocabulary |
 | `deny.toml` | Supply-chain policy: advisories, license allowlist, wildcard requirements, dependency sources |
 | `.config/nextest.toml` | Test profile, exclusive-resource groups, and the setup script that builds the sibling binaries |
-| `.cargo/optics-local.toml` | The opt-in sibling-Optics `[patch]` and `OPTICS_DYNAMIC=1` template (never the committed configuration) |
+| `.cargo/optics-local.toml` | The opt-in Optics and Portico `[patch]` and `OPTICS_DYNAMIC=1` template (never the committed configuration) |
 
 `tessera-test-support` is not a production package. It owns environment guards, scratch
 directories, socket names, polling, and workspace/binary lookup shared by

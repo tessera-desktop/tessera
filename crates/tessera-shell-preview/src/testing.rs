@@ -169,7 +169,7 @@ mod tests {
 
         fn render(
             &mut self,
-            frame: &mut optics_ui::Frame,
+            frame: &mut portico_ui::Frame,
             _: &Input,
             _: &[tessera_desktop::window::Window],
             _: &WorkspaceSnapshot,

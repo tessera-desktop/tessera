@@ -498,8 +498,8 @@ missing component timestamp also gets a distinct status. A merged fence is
 reported as `signaled` with the last component timestamp only when all
 components have a successful, timestamped signal.
 
-Start an Optics client with `OPTICS_TRACE_PACE=1` and
-`OPTICS_TRACE_PACE_FILE` set to a new file. Close its window normally to
+Start a Portico client with `PORTICO_TRACE_PACE=1` and
+`PORTICO_TRACE_PACE_FILE` set to a new file. Close its window normally to
 export the client rings, and inspect the compositor's JSON `tessera::app_frame`
 and `tessera::scanout` logs together with the client trace on the same
 `CLOCK_MONOTONIC` clock. Feedback follows the existing visibility and sampling

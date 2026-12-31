@@ -510,7 +510,7 @@ impl CompositorRuntime<'_> {
         // A caret blink *flip* is a third trigger and is not an animation
         // (Optics ADR-0151): it is a two-state phase, so exactly the frames on
         // which it landed owe a paint, and every other frame of a focused text
-        // field owes nothing. `Shell::caret_flip_pending` is optics-ui's own
+        // field owes nothing. `Shell::caret_flip_pending` is portico-ui's own
         // transition query and is what carries it — folding a caret into
         // `anim_pending` instead would make every focused field render at the
         // panel rate, the defect that held a compositor at ~50% GPU on an idle

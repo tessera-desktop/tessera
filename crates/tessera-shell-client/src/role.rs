@@ -110,7 +110,7 @@ fn edge(position: DockPosition) -> Edge {
 
 /// Logical rectangles rounded outward to the integer input region the
 /// protocol carries, so no captured point is lost to rounding.
-fn integral_region(rects: &[optics_ui::Rect]) -> Vec<(i32, i32, i32, i32)> {
+fn integral_region(rects: &[portico_ui::Rect]) -> Vec<(i32, i32, i32, i32)> {
     rects
         .iter()
         .filter(|rect| rect.w > 0.0 && rect.h > 0.0)
@@ -151,13 +151,13 @@ mod tests {
     #[test]
     fn the_input_region_rounds_outward_and_drops_empty_rects() {
         let rects = [
-            optics_ui::Rect {
+            portico_ui::Rect {
                 x: 10.4,
                 y: 0.6,
                 w: 5.2,
                 h: 1.0,
             },
-            optics_ui::Rect {
+            portico_ui::Rect {
                 x: 3.0,
                 y: 3.0,
                 w: 0.0,

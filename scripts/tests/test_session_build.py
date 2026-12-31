@@ -17,7 +17,13 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 
 VERSION = "1.2.3"
 REV = "a" * 40
-SOURCE = f"git+{optics.OPTICS}?rev={REV}#{REV}"
+PORTICO_REV = "c" * 40
+OPTICS = optics.SOURCES["optics"]
+PORTICO = optics.SOURCES["portico"]
+SOURCE = f"git+{OPTICS}?rev={REV}#{REV}"
+PORTICO_SOURCE = f"git+{PORTICO}?rev={PORTICO_REV}#{PORTICO_REV}"
+RELEASE = {"optics": {"version": VERSION, "revision": REV},
+           "portico": {"version": "2.0.0", "revision": PORTICO_REV}}
 
 
 class LogindSessionTests(unittest.TestCase):
@@ -47,12 +53,15 @@ class SessionBuildTests(unittest.TestCase):
         self.config = self.root / ".cargo/config.toml"
         self.config.parent.mkdir(parents=True)
         self.local = self.root.parent / "optics"
-        self.local.mkdir()
-        (self.local / "meson.build").touch()
+        self.portico = self.root.parent / "portico-local"
+        self.trees = {"optics": self.local, "portico": self.portico}
+        for tree in self.trees.values():
+            tree.mkdir()
+            (tree / "meson.build").touch()
         self.lib = self.local / "build/libs/gfx/liboptics_gfx.so.1.2.3"
         self.lib.parent.mkdir(parents=True)
         self.lib.touch()
-        self.ui = self.local / "build/libs/ui/liboptics_ui.so.1.2.3"
+        self.ui = self.portico / "build/libs/ui/libportico_ui.so.2.0.0"
         self.text = self.local / "build/libs/text/liboptics_text.so.1.2.3"
         for lib in (self.ui, self.text):
             lib.parent.mkdir(parents=True)
@@ -62,9 +71,12 @@ class SessionBuildTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"XDG_CACHE_HOME": tmp.name}, clear=True))
         self.env = dict(os.environ)
         (self.root / "Cargo.toml").write_text(
-            f'[workspace.dependencies]\noptics-build = {{git="{optics.OPTICS}",rev="{REV}"}}\n'
+            f'[workspace.dependencies]\noptics-build = {{git="{OPTICS}",rev="{REV}"}}\n'
+            f'portico-ui = {{git="{PORTICO}",rev="{PORTICO_REV}"}}\n'
         )
-        (self.root / "Cargo.lock").write_text(f'[[package]]\nsource = "{SOURCE}"\n')
+        (self.root / "Cargo.lock").write_text(
+            f'[[package]]\nsource = "{SOURCE}"\n[[package]]\nsource = "{PORTICO_SOURCE}"\n')
+        self.portico_source = PORTICO_SOURCE
         self.calls = []
         self.source = SOURCE
         self.dynamic = False
@@ -74,7 +86,7 @@ class SessionBuildTests(unittest.TestCase):
         (self.root / ".git").touch()
         with patch.object(optics, "run", return_value="local"), self.assertRaisesRegex(ValueError, "local branch"):
             optics.local_checkout()
-        self.config.write_text(f'[patch."{optics.OPTICS}"]\n')
+        self.config.write_text(f'[patch."{OPTICS}"]\n')
         with patch.object(optics, "run", return_value="main"), self.assertRaisesRegex(ValueError, "local branch"):
             optics.local_checkout()
 
@@ -84,32 +96,37 @@ class SessionBuildTests(unittest.TestCase):
             return json.dumps({"packages": [{
                 "name": "optics-build", "version": VERSION, "source": self.source,
                 "manifest_path": str(self.local / "crates/optics-build/Cargo.toml"),
+            }, {
+                "name": "portico-ui", "version": "2.0.0", "source": self.portico_source,
+                "manifest_path": str(self.portico / "crates/portico-ui/Cargo.toml"),
             }]})
         if args[0] == "git" and "rev-parse" in args:
-            return REV
+            return RELEASE[args[2].name]["revision"]
         if args[:2] == ("meson", "install"):
-            setup = next(cmd for cmd, _ in self.calls if cmd[:2] == ("meson", "setup"))
+            build_dir = args[args.index("-C") + 1]
+            project = build_dir.parent.name
+            setup = next(cmd for cmd, _ in self.calls if cmd[:3] == ("meson", "setup", build_dir))
             prefix = setup[setup.index("--prefix") + 1]
             staged = args[-1] / prefix.relative_to("/")
-            for module in optics.MODULES:
-                pc = staged / f"lib/pkgconfig/{module}.pc"
+            for name in optics.COMPONENTS[project]:
+                pc = staged / f"lib/pkgconfig/{project}-{name}.pc"
                 pc.parent.mkdir(parents=True, exist_ok=True)
-                pc.write_text("Version: 1.2.3\n")
-            for name in optics.COMPONENTS:
-                (staged / f"lib/liboptics_{name}.a").write_bytes(b"!<arch>\nfixture")
-                (staged / f"lib/liboptics_{name}.so").write_bytes(b"library")
-                header = staged / f"include/optics/{name}.h"
+                pc.write_text(f"Version: {RELEASE[project]['version']}\n")
+                (staged / f"lib/lib{project}_{name}.a").write_bytes(b"!<arch>\nfixture")
+                (staged / f"lib/lib{project}_{name}.so").write_bytes(b"library")
+                header = staged / f"include/{project}/{name}.h"
                 header.parent.mkdir(parents=True, exist_ok=True)
                 header.write_text("/* fixture */")
-            shader_abi = staged / "include/optics/gfx/shader_abi.h"
-            shader_abi.parent.mkdir(parents=True)
-            shader_abi.touch()
+            if project == "optics":
+                shader_abi = staged / "include/optics/gfx/shader_abi.h"
+                shader_abi.parent.mkdir(parents=True)
+                shader_abi.touch()
         if args[0] == "pkg-config":
             return str(Path(env["PKG_CONFIG_PATH"].split(os.pathsep)[0]).parents[1])
         if args[0] == "readelf":
             if args[-1] == self.ui:
-                return f"(NEEDED) [{self.text.name}]\n(RUNPATH) [$ORIGIN/../text]"
-            if self.dynamic and args[-1].name in build.OPTICS_CLIENTS:
+                return f"(NEEDED) [{self.text.name}]\n(RUNPATH) [{self.text.parent}]"
+            if self.dynamic and args[-1].name in build.GRAPHICS_CLIENTS:
                 return (f"(NEEDED) [{self.lib.name}]\n(NEEDED) [{self.ui.name}]\n"
                         f"(RPATH) [{self.search}]")
             return ""
@@ -123,10 +140,13 @@ class SessionBuildTests(unittest.TestCase):
 
     def enable_patch(self):
         self.config.write_text(
-            f"[patch.'{optics.OPTICS}'] # developer checkout\n"
+            f"[patch.'{OPTICS}'] # developer checkout\n"
             'optics-build = { path = "../optics/crates/optics-build" }\n'
+            f"[patch.'{PORTICO}']\n"
+            'portico-ui = { path = "../portico-local/crates/portico-ui" }\n'
         )
         self.source = None
+        self.portico_source = None
         self.dynamic = True
 
     def test_release_checks_every_shipped_binary_for_symbols(self):
@@ -154,7 +174,8 @@ class SessionBuildTests(unittest.TestCase):
                         build.verify_binaries(binaries, None)
 
     def test_canonical_ignores_sibling_and_shell_overrides(self):
-        os.environ.update(OPTICS_BUILD_DIR="stale", OPTICS_DYNAMIC="1", OPTICS_SOURCE_DIR="stale")
+        os.environ.update(OPTICS_BUILD_DIR="stale", OPTICS_DYNAMIC="1", OPTICS_SOURCE_DIR="stale",
+                          PORTICO_BUILD_DIR="stale", PORTICO_SOURCE_DIR="stale")
         sibling_pc = self.local / "build/meson-uninstalled"
         sibling_pc.mkdir()
         (sibling_pc / "optics-gfx-uninstalled.pc").touch()
@@ -171,12 +192,33 @@ class SessionBuildTests(unittest.TestCase):
         self.assertEqual(Path(env["OPTICS_PREBUILT_DIR"]) / "lib/pkgconfig",
                          Path(env["PKG_CONFIG_PATH"].split(":")[0]))
         self.assertIn(REV, env["OPTICS_PREBUILT_DIR"])
+        self.assertIn(PORTICO_REV, env["PORTICO_PREBUILT_DIR"])
+        self.assertEqual(env["OPTICS_PREBUILT_DIR"], env["PORTICO_PREBUILT_DIR"])
         self.assertFalse(any(key.endswith("_USE_INSTALLED") for key in env))
         self.assertNotIn(str(sibling_pc), env["PKG_CONFIG_PATH"])
         self.assertTrue(env["PKG_CONFIG_PATH"].endswith(":/other/pc"))
-        for key in ("OPTICS_BUILD_DIR", "OPTICS_DYNAMIC", "OPTICS_SOURCE_DIR"):
+        for key in ("OPTICS_BUILD_DIR", "OPTICS_DYNAMIC", "OPTICS_SOURCE_DIR",
+                    "PORTICO_BUILD_DIR", "PORTICO_SOURCE_DIR"):
             self.assertNotIn(key, env)
-        self.assertTrue(any("fetch" in cmd and REV in cmd for cmd, _ in self.calls))
+        fetched = [cmd[-2:] for cmd, _ in self.calls if "fetch" in cmd]
+        self.assertEqual(fetched, [(OPTICS + ".git", REV), (PORTICO + ".git", PORTICO_REV)])
+
+    def test_pkg_config_search_order_includes_host_and_target_overrides(self):
+        stale = self.portico / "old-sdk"
+        stale.mkdir()
+        (stale / "portico-ui-uninstalled.pc").touch()
+        keys = ("PKG_CONFIG_PATH", "HOST_PKG_CONFIG_PATH", "TARGET_PKG_CONFIG_PATH",
+                "PKG_CONFIG_PATH_x86_64-unknown-linux-gnu", "PKG_CONFIG_PATH_x86_64_unknown_linux_gnu")
+        for key in keys:
+            os.environ[key] = f"{stale}:/other/{key}"
+        release = optics.build_env(None)
+        pc = Path(release["OPTICS_PREBUILT_DIR"]) / "lib/pkgconfig"
+        self.enable_patch()
+        local = optics.build_env(self.trees)
+        for key in keys:
+            self.assertEqual(release[key], f"{pc}:/other/{key}")
+            self.assertEqual(local[key], f"{self.portico}/build/meson-uninstalled:"
+                                         f"{self.local}/build/meson-uninstalled:/other/{key}")
 
     def test_local_uses_locked_graph_and_builds_dynamic(self):
         self.enable_patch()
@@ -195,9 +237,18 @@ class SessionBuildTests(unittest.TestCase):
         self.assertNotIn("OPTICS_PREBUILT_DIR", env)
         self.assertNotIn("PKG_CONFIG_ALL_STATIC", env)
         self.assertNotIn("PKG_CONFIG_DISABLE_UNINSTALLED", env)
-        compile_cmd = next(cmd for cmd, _ in self.calls if cmd[:2] == ("meson", "compile"))
-        self.assertIn("optics_app:shared_library", compile_cmd)
-        self.assertIn("optics_window:shared_library", compile_cmd)
+        self.assertEqual(env["PORTICO_BUILD_DIR"], str(self.portico / "build"))
+        self.assertEqual(env["PKG_CONFIG_PATH"].split(":"),
+                         [str(self.portico / "build/meson-uninstalled"),
+                          str(self.local / "build/meson-uninstalled")])
+        gfx, ui = [cmd for cmd, _ in self.calls if cmd[:2] == ("meson", "compile")]
+        self.assertIn("optics_gfx:shared_library", gfx)
+        self.assertIn("optics_text:shared_library", gfx)
+        for name in ("window", "app", "render", "ui"):
+            self.assertIn(f"portico_{name}:shared_library", ui)
+        setup = next(cmd for cmd, _ in self.calls if cmd[:3] == ("meson", "setup", self.portico / "build"))
+        self.assertIn("-Drender=enabled", setup)
+        self.assertIn(f"-Dpkg_config_path={self.local}/build/meson-uninstalled", setup)
 
     def test_private_library_search_path_is_scoped_to_commands(self):
         os.environ["LD_LIBRARY_PATH"] = "/third-party"
@@ -206,10 +257,20 @@ class SessionBuildTests(unittest.TestCase):
         lib = Path(env["PKG_CONFIG_PATH"].split(":")[0]).parent
         self.assertEqual(env["LD_LIBRARY_PATH"], f"{lib}:/third-party")
         self.enable_patch()
-        env = optics.build_env(self.local, for_command=True)
-        self.assertIn(str(self.local / "build/libs/app"), env["LD_LIBRARY_PATH"].split(":"))
+        env = optics.build_env(self.trees, for_command=True)
+        self.assertIn(str(self.portico / "build/libs/app"), env["LD_LIBRARY_PATH"].split(":"))
         self.assertEqual(session_env["LD_LIBRARY_PATH"], "/third-party")
         self.assertEqual(os.environ["LD_LIBRARY_PATH"], "/third-party")
+
+    def test_pacing_trace_options_reach_commands_only(self):
+        trace = {"PORTICO_TRACE_PACE": "1", "PORTICO_TRACE_PACE_FILE": "/trace", "PORTICO_TRACE_PACE_FD": "7"}
+        os.environ.update(trace)
+        for local in (None, self.trees):
+            if local:
+                self.enable_patch()
+            self.assertTrue(trace.keys().isdisjoint(optics.build_env(local)))
+            command = optics.build_env(local, for_command=True)
+            self.assertEqual({key: command[key] for key in trace}, trace)
 
     def test_profile_override_does_not_change_source(self):
         expected = self.binaries("debug")
@@ -220,56 +281,79 @@ class SessionBuildTests(unittest.TestCase):
         self.assertEqual(env["OPTICS_STATIC"], "1")
 
     def test_warm_cache_works_offline_and_incomplete_cache_is_repaired(self):
-        prefix = optics.install_release(VERSION, REV, self.env)
+        prefix = optics.install_release(RELEASE, self.env)
         self.calls.clear()
         offline = dict(self.env, CARGO_NET_OFFLINE="true")
-        self.assertEqual(optics.install_release(VERSION, REV, offline), prefix)
+        self.assertEqual(optics.install_release(RELEASE, offline), prefix)
         self.assertEqual(self.calls, [])
-        (prefix / "lib/liboptics_ui.a").unlink()
+        (prefix / "lib/libportico_ui.a").unlink()
         with self.assertRaisesRegex(ValueError, "OFFLINE"):
-            optics.install_release(VERSION, REV, offline)
-        self.assertEqual(optics.install_release(VERSION, REV, self.env), prefix)
-        self.assertTrue(optics.installed(prefix, "1.2.3"))
+            optics.install_release(RELEASE, offline)
+        self.assertEqual(optics.install_release(RELEASE, self.env), prefix)
+        self.assertTrue(optics.installed(prefix, RELEASE))
 
     def test_cache_detects_corruption_and_manifest_substitution(self):
-        prefix = optics.install_release(VERSION, REV, self.env)
+        prefix = optics.install_release(RELEASE, self.env)
         offline = dict(self.env, CARGO_NET_OFFLINE="true")
-        for path in ("lib/liboptics_gfx.a", "include/optics/ui.h", "include/optics/gfx/shader_abi.h", optics.MANIFEST):
+        for path in ("lib/liboptics_gfx.a", "include/portico/ui.h", "include/optics/gfx/shader_abi.h", optics.MANIFEST):
             with self.subTest(path=path):
                 (prefix / path).write_bytes(b"corrupt")
                 with self.assertRaisesRegex(ValueError, "OFFLINE"):
-                    optics.install_release(VERSION, REV, offline)
-                optics.install_release(VERSION, REV, self.env)
-                self.assertTrue(optics.cached(prefix, VERSION, REV))
-        self.assertFalse(optics.cached(prefix, VERSION, "b" * 40))
+                    optics.install_release(RELEASE, offline)
+                optics.install_release(RELEASE, self.env)
+                self.assertTrue(optics.cached(prefix, RELEASE))
+        other = dict(RELEASE, portico=dict(RELEASE["portico"], revision="b" * 40))
+        self.assertFalse(optics.cached(prefix, other))
 
     def test_invalid_install_is_never_published(self):
         def corrupt_staging(*args, **kwargs):
             result = self.command(*args, **kwargs)
-            if args[:2] == ("meson", "install"):
-                next(args[-1].rglob("liboptics_ui.a")).write_bytes(b"")
+            if args[:2] == ("meson", "install") and args[-3].parent.name == "portico":
+                next(args[-1].rglob("libportico_ui.a")).write_bytes(b"")
             return result
         with patch.object(optics, "run", corrupt_staging):
             with self.assertRaisesRegex(ValueError, "incomplete Optics"):
-                optics.install_release(VERSION, REV, self.env)
+                optics.install_release(RELEASE, self.env)
         self.assertFalse(list(self.root.parent.rglob(optics.MANIFEST)))
 
     def test_locked_source_must_match_the_manifest_commit(self):
-        self.assertEqual(optics.resolve_optics(None), (VERSION, REV))
+        self.assertEqual(optics.resolve_graph(None), RELEASE)
         for source in (SOURCE[:-1] + "b", SOURCE.replace(REV, "b" * 40)):
             with self.subTest(source=source), self.assertRaisesRegex(ValueError, "locked Optics"):
                 self.source = source
-                optics.resolve_optics(None)
+                optics.resolve_graph(None)
+        self.source = SOURCE
+        self.portico_source = PORTICO_SOURCE[:-1] + "b"
+        with self.assertRaisesRegex(ValueError, "locked Portico"):
+            optics.resolve_graph(None)
 
     def test_native_build_preserves_existing_source_tree(self):
         with self.assertRaises(FileExistsError):
-            optics.compile_release(self.local, self.local / "build", self.root, VERSION, REV, self.env)
+            optics.compile_release(self.local, self.root, RELEASE, self.env)
         self.assertFalse(self.calls)
 
     def test_wrong_checkout_stops_before_meson(self):
         with self.assertRaisesRegex(ValueError, "Cargo.lock pins"):
-            optics.install_release(VERSION, "b" * 40, self.env)
+            optics.install_release(dict(RELEASE, optics=dict(RELEASE["optics"], revision="b" * 40)), self.env)
         self.assertFalse(any(cmd[0] == "meson" for cmd, _ in self.calls))
+
+    def test_transitive_build_helpers_must_share_the_patched_checkout(self):
+        self.enable_patch()
+        graph = json.loads(self.command("cargo", "metadata"))
+        helper = {"name": "portico-build", "version": "0.0.1", "source": None,
+                  "manifest_path": str(self.portico / "crates/portico-build/Cargo.toml")}
+        graph["packages"].append(helper)
+        with patch.object(optics, "run", return_value=json.dumps(graph)):
+            optics.resolve_graph(self.trees)
+        graph["packages"].append(helper)
+        with patch.object(optics, "run", return_value=json.dumps(graph)), self.assertRaisesRegex(
+                ValueError, "duplicate Portico"):
+            optics.resolve_graph(self.trees)
+        graph["packages"].pop()
+        helper["manifest_path"] = str(self.local / "crates/portico-build/Cargo.toml")
+        with patch.object(optics, "run", return_value=json.dumps(graph)), self.assertRaisesRegex(
+                ValueError, "did not resolve"):
+            optics.resolve_graph(self.trees)
 
     def test_unused_patch_or_unexpected_path_dependency_fails(self):
         self.source = None
@@ -292,10 +376,11 @@ class SessionBuildTests(unittest.TestCase):
 
     def test_only_explicit_setup_refreshes_local_resolution(self):
         self.enable_patch()
-        optics.resolve_optics(self.local, refresh=True)
+        optics.resolve_graph(self.trees, refresh=True)
         self.assertNotIn("--locked", self.calls[-1][0])
         self.source = SOURCE
-        optics.resolve_optics(None, refresh=True)
+        self.portico_source = PORTICO_SOURCE
+        optics.resolve_graph(None, refresh=True)
         self.assertIn("--locked", self.calls[-1][0])
 
     def test_config_must_be_a_regular_file(self):
@@ -323,7 +408,10 @@ class SessionBuildTests(unittest.TestCase):
             ("OPTICS_PREBUILT_DIR", '"other"'),
             ("OPTICS_SOURCE_DIR", '{value="../optics",relative=true}'),
             ("OPTICS_GFX_BUILD_DIR", '"other"'),
-            ("OPTICS_UI_SOURCE_DIR", '"other"'),
+            ("PORTICO_UI_SOURCE_DIR", '"other"'),
+            ("PORTICO_BUILD_DIR", '{value="../optics/build",relative=true}'),
+            ("PORTICO_UI_BUILD_DIR", '"other"'),
+            ("PORTICO_PREBUILT_DIR", '"other"'),
             ("OPTICS_USE_INSTALLED", '"1"'),
         ):
             with self.subTest(key=key):
@@ -333,19 +421,26 @@ class SessionBuildTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_partial_patch_is_not_a_release_build(self):
-        self.config.write_text(f"[patch.'{optics.OPTICS}']\noptics-ui = {{path='x'}}\n")
+        self.config.write_text(f"[patch.'{OPTICS}']\noptics-gfx = {{path='x'}}\n")
         with self.assertRaisesRegex(ValueError, "incomplete Optics patch"):
             build.session_dir("", False)
+        self.assertEqual(self.calls, [])
+
+    def test_both_projects_must_be_patched(self):
+        self.enable_patch()
+        self.config.write_text(self.config.read_text().split(f"[patch.'{PORTICO}']")[0])
+        with self.assertRaisesRegex(ValueError, "incomplete Portico patch"):
+            optics.local_checkout()
         self.assertEqual(self.calls, [])
 
     def test_partial_or_mixed_patch_cannot_rewrite_lock(self):
         self.enable_patch()
         with (self.root / "Cargo.toml").open("a") as file:
-            file.write(f'optics-ui = {{git="{optics.OPTICS}",rev="{REV}"}}\n')
-        for extra in ("", 'optics-ui = {path="../other/crates/optics-ui"}\n'):
+            file.write(f'portico-ui-sys = {{git="{PORTICO}",rev="{PORTICO_REV}"}}\n')
+        for extra in ("", 'portico-ui-sys = {path="../other/crates/portico-ui-sys"}\n'):
             with self.config.open("a") as file:
                 file.write(extra)
-            with self.assertRaisesRegex(ValueError, "incomplete Optics patch"):
+            with self.assertRaisesRegex(ValueError, "incomplete Portico patch"):
                 build.session_dir(None, False)
         self.assertEqual(self.calls, [])
 
@@ -371,8 +466,26 @@ class SessionBuildTests(unittest.TestCase):
         build.session_dir("", False)
         (self.local / "include").mkdir()
         (self.local / "include/optics.h").touch()
-        with self.assertRaisesRegex(ValueError, "sources or Optics"):
+        with self.assertRaisesRegex(ValueError, "sources or graphics dependencies"):
             build.session_dir("", True)
+
+    def test_no_build_tracks_portico_sources_without_cargo_outputs(self):
+        self.enable_patch()
+        self.binaries("release-fast")
+        build.session_dir("", False)
+        crates = self.portico / "crates"
+        (crates / "target").mkdir(parents=True)
+        (crates / "target/example").touch()
+        build.session_dir("", True)
+        (crates / "Cargo.toml").touch()
+        with self.assertRaisesRegex(ValueError, "sources or graphics dependencies"):
+            build.session_dir("", True)
+
+    def test_release_rejects_lone_dynamic_portico_dependency(self):
+        binaries = self.binaries("release")
+        with patch.object(optics, "run", return_value=f"(NEEDED) [{self.ui.name}]"):
+            with self.assertRaisesRegex(ValueError, "Portico linkage"):
+                build.verify_binaries(binaries, None)
 
     def test_no_build_checks_companions_in_custom_target_dir(self):
         expected = self.binaries("release")
@@ -406,11 +519,12 @@ class SessionBuildTests(unittest.TestCase):
         (binaries / "tessera-idle").write_bytes(b"")
         (self.root / "crates").mkdir()
         (self.root / "crates/file.rs").write_text("changed")
-        with self.assertRaisesRegex(ValueError, "sources or Optics"):
+        with self.assertRaisesRegex(ValueError, "sources or graphics dependencies"):
             build.session_dir("", True)
         (self.root / "crates/file.rs").unlink()
-        (self.root / "Cargo.lock").write_text(f'[[package]]\nsource = "{SOURCE[:-1]}b"\n')
-        with self.assertRaisesRegex(ValueError, "sources or Optics"):
+        lock = self.root / "Cargo.lock"
+        lock.write_text(lock.read_text().replace(SOURCE, SOURCE[:-1] + "b"))
+        with self.assertRaisesRegex(ValueError, "sources or graphics dependencies"):
             build.session_dir("", True)
 
     def test_paths_isolate_worktrees_instances_backends_and_targets(self):

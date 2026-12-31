@@ -3,7 +3,7 @@ use crate::kit::{metrics, weight};
 use crate::module::{
     ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
-use optics_ui::{Align, CornerRadii, Frame, Insets, LayoutOpts};
+use portico_ui::{Align, CornerRadii, Frame, Insets, LayoutOpts};
 use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::Message;
 

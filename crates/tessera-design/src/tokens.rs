@@ -3,7 +3,7 @@
 use crate::colors::{DialColors, DockColors, ProductColors, SceneColors};
 use crate::colors::{mix_opaque, opaque};
 use crate::mosaic::CORE;
-use optics_ui::Color;
+use portico_ui::Color;
 use tessera_desktop::settings::{ColorScheme, Contrast, DesktopPreferences, Material};
 use tessera_theme::{ColorTheme, Semantic, ThemePalette, Variant};
 
@@ -785,8 +785,8 @@ impl AvatarStyle {
 
     /// Live text stays sharp at each host's scale. An empty label denotes
     /// an unknown account and gets the generic head-and-shoulders mark.
-    pub fn render_fallback(self, f: &mut optics_ui::Frame, initials: &str, size: f32) {
-        use optics_ui::Align;
+    pub fn render_fallback(self, f: &mut portico_ui::Frame, initials: &str, size: f32) {
+        use portico_ui::Align;
         f.row()
             .width(size)
             .height(size)
@@ -811,7 +811,7 @@ impl AvatarStyle {
                     f.set_theme(theme.with_fg(self.fallback_foreground));
                     f.label_with(
                         initials,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: size * self.initials_scale,
                             weight: 600.,
                             ..Default::default()

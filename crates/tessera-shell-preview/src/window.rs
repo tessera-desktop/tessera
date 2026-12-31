@@ -22,7 +22,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use optics_ui::{CursorHint, MouseButton};
+use portico_ui::{CursorHint, MouseButton};
 use tessera_design::{CursorShape, SettingsColors};
 use tessera_primitives::input::{KeyChar, Mods};
 use tessera_shell::Input;

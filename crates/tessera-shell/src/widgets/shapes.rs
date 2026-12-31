@@ -1,6 +1,6 @@
 //! Concentric geometric shapes, discs, rings, and dots.
 
-use optics_ui::{Color, Frame, LayoutOpts, Rect};
+use portico_ui::{Color, Frame, LayoutOpts, Rect};
 use tessera_design::materials;
 
 /// Place a filled circular disc centered at `(center.0, center.1)`.
@@ -18,7 +18,7 @@ pub fn render_disc(frame: &mut Frame, id: &str, center: (f32, f32), diameter: f3
             LayoutOpts {
                 bg: color,
                 border: Color::TRANSPARENT,
-                corner_radii: optics_ui::CornerRadii::uniform(diameter * 0.5),
+                corner_radii: portico_ui::CornerRadii::uniform(diameter * 0.5),
                 ..materials::surface_layout()
             },
         ),
@@ -49,7 +49,7 @@ pub fn render_ring(
                 bg: Color::TRANSPARENT,
                 border: color,
                 border_width,
-                corner_radii: optics_ui::CornerRadii::uniform(diameter * 0.5),
+                corner_radii: portico_ui::CornerRadii::uniform(diameter * 0.5),
                 ..materials::surface_layout()
             },
         ),

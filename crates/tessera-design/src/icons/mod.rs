@@ -1,9 +1,9 @@
 //! Tessera's chrome glyph set (ADR-0262).
 //!
-//! Since Optics v0.0.88 (Optics ADR-0174) optics-ui bundles no icon pack:
-//! only the four chevrons and check mark stay built in (`optics_ui::Icon`),
+//! Since Optics v0.0.88 (Optics ADR-0174) portico-ui bundles no icon pack:
+//! only the four chevrons and check mark stay built in (`portico_ui::Icon`),
 //! and every other glyph is vector geometry the host registers on each
-//! `optics_ui` context. Tessera owns the glyphs its chrome draws here, as
+//! `portico_ui` context. Tessera owns the glyphs its chrome draws here, as
 //! precompiled 24×24 path commands (`glyphs`), so nothing parses SVG at
 //! runtime.
 //!
@@ -19,8 +19,8 @@ mod glyphs;
 
 use std::sync::OnceLock;
 
-use optics_ui::sys::optics_ui_icon_id;
-use optics_ui::{IconId, IconPath, Ui, VectorIcon};
+use portico_ui::sys::portico_ui_icon_id;
+use portico_ui::{IconId, IconPath, Ui, VectorIcon};
 
 /// A Tessera chrome glyph. Declaration order is registration order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -167,7 +167,7 @@ impl Glyph {
         }
     }
 
-    /// The optics-ui icon id this glyph was registered under, or
+    /// The portico-ui icon id this glyph was registered under, or
     /// [`IconId::NONE`] (draws nothing) before [`install`] ran.
     #[must_use]
     pub fn id(self) -> IconId {
@@ -242,7 +242,7 @@ impl From<Glyph> for IconId {
     }
 }
 
-impl From<Glyph> for optics_ui_icon_id {
+impl From<Glyph> for portico_ui_icon_id {
     fn from(glyph: Glyph) -> Self {
         glyph.id().raw()
     }
@@ -254,7 +254,7 @@ static IDS: OnceLock<[IconId; Glyph::ALL.len()]> = OnceLock::new();
 /// Why [`install`] could not make [`Glyph::id`] valid for a context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallError {
-    /// optics-ui rejected a glyph's geometry or ran out of memory.
+    /// portico-ui rejected a glyph's geometry or ran out of memory.
     Rejected(Glyph),
     /// The context assigned a different id than earlier contexts did: it
     /// already had icons registered before [`install`] ran.
@@ -268,7 +268,7 @@ pub enum InstallError {
 impl std::fmt::Display for InstallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Rejected(glyph) => write!(f, "optics-ui rejected the {glyph:?} glyph"),
+            Self::Rejected(glyph) => write!(f, "portico-ui rejected the {glyph:?} glyph"),
             Self::Diverged {
                 glyph,
                 expected,

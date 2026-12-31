@@ -12,7 +12,7 @@ use crate::{SettingsHost, kit::Panel};
 pub use desktop::paint_appearance_sample;
 pub(super) use images::Loader;
 use optics_gfx::{CanvasCommands, Image, ImageDrawOpts, rgba};
-use optics_ui::{Input, Rect, Snapshot, Ui};
+use portico_ui::{Input, Rect, Snapshot, Ui};
 
 #[derive(Default)]
 pub(super) struct Panels {
@@ -259,7 +259,7 @@ mod tests {
     use super::*;
     use crate::app::illustration::bounds;
     use optics_gfx::{Canvas, CanvasPassOptions};
-    use optics_ui::MouseButton;
+    use portico_ui::MouseButton;
     use tessera_desktop::{dock::DockPosition, hot_zone::HotZonePlace, settings::SettingsSnapshot};
     use tessera_i18n::Localizer;
 

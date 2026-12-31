@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use optics_ui::{Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Frame, Input, LayoutOpts, Rect};
 
 use crate::types::AppPickParams;
 use tessera_design::{Design, materials, themes};
@@ -351,8 +351,8 @@ impl Chrome for AppPicker {
         }
         let display = input.display_size();
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let design = self.design;
         let layout =
             PickerLayout::for_display(display, self.modal_reserved, self.subject.is_some());
@@ -374,7 +374,7 @@ impl Chrome for AppPicker {
                 frame.row().with_opts(&stretch(layout.title)).show(|frame| {
                     frame.label_with(
                         "Choose Application",
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -397,7 +397,7 @@ impl Chrome for AppPicker {
                     frame.row().with_opts(&stretch(subject_rect)).show(|frame| {
                         frame.label_with(
                             &subject,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.label,
                                 ..Default::default()
                             },
@@ -448,7 +448,7 @@ impl Chrome for AppPicker {
                 } else {
                     overlay
                 },
-                corner_radii: optics_ui::CornerRadii::uniform(design.radii.menu_item),
+                corner_radii: portico_ui::CornerRadii::uniform(design.radii.menu_item),
                 ..materials::transparent()
             };
             frame.place(&id, &materials::chrome_place(rect, material), |frame| {
@@ -457,7 +457,7 @@ impl Chrome for AppPicker {
                     frame.centered(ICON, ROW_H, |frame| match icon {
                         Some(pointer) => unsafe {
                             frame.image(
-                                pointer as *mut optics_ui::sys::optics_gfx_image,
+                                pointer as *mut portico_ui::sys::optics_gfx_image,
                                 ICON,
                                 ICON,
                             );
@@ -469,7 +469,7 @@ impl Chrome for AppPicker {
                     frame.spacer(8.0);
                     frame.label_with(
                         &row_name,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.body,
                             ..Default::default()
                         },
@@ -486,7 +486,7 @@ impl Chrome for AppPicker {
                     frame.centered(layout.list.w, layout.list.h, |frame| {
                         frame.label_with(
                             "No applications",
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.body,
                                 ..Default::default()
                             },
@@ -545,7 +545,7 @@ impl Chrome for AppPicker {
             }
         }
 
-        // Shell input carries optics-ui-convention scroll deltas: scrolling down
+        // Shell input carries portico-ui-convention scroll deltas: scrolling down
         // is negative. Negate so wheel-down advances the list downward.
         let (_, scroll_y) = input.scroll();
         let (_, scroll_pixels_y) = input.scroll_pixels();

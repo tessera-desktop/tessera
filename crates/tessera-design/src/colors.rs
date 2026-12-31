@@ -12,7 +12,7 @@
 //! consume these roles through [`crate::Design`] instead of constructing
 //! literal colors or selecting an appearance themselves.
 
-use optics_ui::Color;
+use portico_ui::Color;
 use tessera_desktop::settings::{ColorScheme, Contrast};
 use tessera_theme::{Rgb as AccentColor, Semantic};
 
@@ -192,7 +192,7 @@ impl ProductColors {
                 opaque(s.pressed)
             },
             slider_fill: accent,
-            // Optics draws the slider knob with no outline or shadow, so the
+            // Portico draws the slider knob with no outline or shadow, so the
             // knob must contrast directly with the card behind it rather than
             // borrowing `on_solid` (black in dark mode, white in light mode).
             slider_knob: if light { accent } else { text },

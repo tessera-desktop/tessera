@@ -5,7 +5,7 @@
 //!
 //! Follows the Model-Motion-View (MMV) architecture (ADR-0174):
 //! - [`state`]: Headless state machine (apps, drag-reorder, four-edge layout, autohide).
-//! - [`motion`]: Motion dynamics powered by `optics_ui::motion` (slide/fade & magnification springs).
+//! - [`motion`]: Motion dynamics powered by `portico_ui::motion` (slide/fade & magnification springs).
 //! - The private `rendering` module draws the Dock, callouts and shadows.
 
 mod app_menu;
@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::hash::Hasher;
 
-pub(crate) use optics_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
+pub(crate) use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
 pub(crate) use tessera_design::materials::{chrome_place, surface_layout};
 pub(crate) use tessera_design::{Design, SurfaceRole, materials};
 
@@ -133,7 +133,7 @@ pub struct Dock {
     pub last_cursor: Option<(f32, f32)>,
     /// Most recently rendered logical display size.
     pub last_display: Option<(f32, f32)>,
-    /// Motion dynamics state (`optics_ui::motion` reveal spring and drain ring).
+    /// Motion dynamics state (`portico_ui::motion` reveal spring and drain ring).
     pub motion: DockMotion,
     /// Per-tile size springs keyed by tile key.
     pub sizes: HashMap<String, SpringState>,
@@ -786,13 +786,13 @@ impl Dock {
         self.dismiss_hover_surface();
     }
 
-    pub(crate) fn push_damage(regions: &mut Vec<optics_ui::Rect>, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn push_damage(regions: &mut Vec<portico_ui::Rect>, x: f32, y: f32, w: f32, h: f32) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         let x0 = x.floor();
         let y0 = y.floor();
-        let rect = optics_ui::Rect {
+        let rect = portico_ui::Rect {
             x: x0,
             y: y0,
             w: (x + w).ceil() - x0,

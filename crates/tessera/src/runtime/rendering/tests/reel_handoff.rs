@@ -116,7 +116,7 @@ fn incremental_reel_exit_and_popup_updates_match_full_render() {
             let mut tracker = ClientDamageTracker::default();
             let windows = [WindowId(1), WindowId(2)].map(tessera_desktop::window::Window::new);
             let mut reel = Reel::new();
-            let input = optics_ui::Input::new((1536.0, 960.0), 1.0 / 120.0);
+            let input = portico_ui::Input::new((1536.0, 960.0), 1.0 / 120.0);
             let display = Rect::new(0, 0, 1536, 960);
             reel.start();
             reel.prepare(

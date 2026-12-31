@@ -30,8 +30,13 @@ esac
     .unwrap();
     fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
     let run = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_tessera"))
-            .env_clear()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tessera"));
+        command.env_clear();
+        // The CI Wayland SDK lives outside the system loader's search path.
+        if let Some(paths) = std::env::var_os("LD_LIBRARY_PATH") {
+            command.env("LD_LIBRARY_PATH", paths);
+        }
+        let output = command
             .env("PATH", &dir)
             .env("XDG_STATE_HOME", &dir)
             .current_dir(&dir)

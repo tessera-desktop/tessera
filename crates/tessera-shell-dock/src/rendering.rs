@@ -14,7 +14,7 @@ impl Chrome for Dock {
         let disp = input.display_size();
         let dt = input.dt().max(0.0);
         let cursor = input.cursor();
-        let down = input.mouse_down(optics_ui::MouseButton::Left);
+        let down = input.mouse_down(portico_ui::MouseButton::Left);
         self.last_display = Some(disp);
 
         // A fullscreen client owns the whole output edge: no animation,
@@ -303,7 +303,7 @@ impl Chrome for Dock {
         }
 
         let right_pressed =
-            !self.launcher_active && input.mouse_pressed(optics_ui::MouseButton::Right);
+            !self.launcher_active && input.mouse_pressed(portico_ui::MouseButton::Right);
         self.handle_pointer_interactions(
             &tiles,
             &icon_rects,
@@ -1353,13 +1353,13 @@ pub(super) fn sized(w: f32, h: f32) -> LayoutOpts {
 }
 
 /// A fixed-size container that paints a rounded `bg` — the reliable filled-rect
-/// primitive (optics-ui paints a container's background at its solved size).
+/// primitive (portico-ui paints a container's background at its solved size).
 pub(super) fn sized_fill(w: f32, h: f32, bg: Color, radius: f32) -> LayoutOpts {
     LayoutOpts {
         width: w,
         height: h,
         bg,
-        corner_radii: optics_ui::CornerRadii::uniform(radius),
+        corner_radii: portico_ui::CornerRadii::uniform(radius),
         ..Default::default()
     }
 }
@@ -1370,8 +1370,8 @@ pub(super) fn tile_opts() -> LayoutOpts {
         bg: Color::TRANSPARENT,
         border: Color::TRANSPARENT,
         border_width: 0.0,
-        corner_radii: optics_ui::CornerRadii::uniform(0.0),
-        padding: optics_ui::Insets::ZERO,
+        corner_radii: portico_ui::CornerRadii::uniform(0.0),
+        padding: portico_ui::Insets::ZERO,
         cross: Align::Center,
         ..surface_layout()
     }

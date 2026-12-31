@@ -1,7 +1,7 @@
 //! Generate labeled contact sheets using the production painter without Wayland.
 //! cargo run -p tessera-settings --example device-gallery -- docs/dev/design/device
 use optics_gfx::{Arena, Canvas, CanvasPassOptions, rgba};
-use optics_ui::{Align, Input, Ui};
+use portico_ui::{Align, Input, Ui};
 use tessera_design::device::Family::{self, *};
 use tessera_image::RgbaImage;
 use tessera_settings::app::paint_device;

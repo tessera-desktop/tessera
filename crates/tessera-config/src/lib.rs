@@ -9,7 +9,7 @@
 //!
 //! The loader uses [`tessera_desktop`] for shared preferences and keymaps,
 //! and [`tessera_theme`] for palette validation. It has no gfx,
-//! optics-ui, or Wayland dependency, so it is unit-testable in isolation. See
+//! portico-ui, or Wayland dependency, so it is unit-testable in isolation. See
 //! [ADR-0026](../../docs/adr/0026-configuration-system.md).
 //!
 //! The worker checks the baseline from [`ReloadWatcher::load`] for changes
@@ -1071,7 +1071,7 @@ impl HotZonesConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiConfig {
-    /// Accessibility reduced-motion switch. When true, every chrome and optics-ui
+    /// Accessibility reduced-motion switch. When true, every chrome and portico-ui
     /// transition resolves to its end state in at most one frame — no fades,
     /// springs, or slides (ADR-0029). Individual effects do not override it.
     #[serde(default)]

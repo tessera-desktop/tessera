@@ -1,4 +1,4 @@
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::dock::MinimizeAnimationStyle;
 use tessera_desktop::settings::DockSettings;
 use tessera_desktop::settings::SettingsAction;

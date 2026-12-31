@@ -1,14 +1,14 @@
 #!/bin/sh
 set -eu
 
-# Read-only pre-commit guardrail for the dual-worktree Optics workflow.
+# Read-only pre-commit guardrail for the dual-worktree graphics workflow.
 #
 # - Never rewrites the Git index.
 # - Always refuses a staged `.cargo/config.toml` (machine-local, gitignored).
-# - In local Optics patch mode (`.cargo/config.toml` carries the Optics
-#   `[patch]` table), refuses staged `Cargo.lock` edits and release-shaped
+# - In local graphics patch mode (`.cargo/config.toml` carries the graphics
+#   `[patch]` tables), refuses staged `Cargo.lock` edits and release-shaped
 #   version bumps so locally patched lockfile entries never enter Git history.
-# - In canonical mode (no Optics `[patch]`), validates `Cargo.lock` with
+# - In canonical mode (no graphics `[patch]`), validates `Cargo.lock` with
 #   `cargo metadata --locked` whenever a manifest or lockfile is staged.
 
 changed=$(git diff --cached --name-only --no-renames)
@@ -16,7 +16,7 @@ changed=$(git diff --cached --name-only --no-renames)
 if [ -n "$(git ls-files -- .cargo/config .cargo/config.toml)" ]; then
     printf '%s\n' \
         "Refusing to commit local Cargo configuration." \
-        "It is a machine-local Optics override; keep it untracked." >&2
+        "It is a machine-local graphics override; keep it untracked." >&2
     exit 1
 fi
 
@@ -24,7 +24,7 @@ mode=$(python3 -B scripts/dev.py mode)
 if [ "$mode" = local ]; then
     if git diff --cached -U0 -- Cargo.toml | grep -Eq '^\+version = "'; then
         printf '%s\n' \
-            "Local Optics mode: refusing a release-shaped commit." \
+            "Local graphics mode: refusing a release-shaped commit." \
             "The staged Cargo.toml bumps the workspace version, but local" \
             "mode cannot produce a committable canonical Cargo.lock." \
             "Bump versions and regenerate the canonical lockfile on main." \
@@ -34,7 +34,7 @@ if [ "$mode" = local ]; then
 
     if printf '%s\n' "$changed" | grep -Eq '^Cargo\.lock$'; then
         printf '%s\n' \
-            "Local Optics mode: refusing to commit a locally patched Cargo.lock." \
+            "Local graphics mode: refusing to commit a locally patched Cargo.lock." \
             "Unstage it with: git restore --staged -- Cargo.lock" \
             "Regenerate and commit the canonical lockfile on main." \
             "Run git worktree list to locate that checkout." >&2
@@ -49,6 +49,6 @@ if printf '%s\n' "$changed" | grep -Eq '(^|/)(Cargo\.toml|Cargo\.lock)$'; then
         echo "Stage or set aside outstanding dependency edits before graph verification." >&2
         exit 1
     fi
-    printf '%s\n' "Canonical Optics mode: validating Cargo.lock."
+    printf '%s\n' "Canonical graphics mode: validating Cargo.lock."
     python3 -B scripts/dev.py verify-graph
 fi

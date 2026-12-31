@@ -1,7 +1,7 @@
 //! Emit a standalone, offline comparison of sampled production motion profiles.
 //! cargo run -p tessera-design --example motion_gallery > target/motion.html
 
-use optics_ui::motion::{Spring, smoothstep};
+use portico_ui::motion::{Spring, smoothstep};
 use tessera_design::motion::*;
 
 const HZ: usize = 120;

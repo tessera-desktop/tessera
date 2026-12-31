@@ -1,7 +1,7 @@
 //! Extract a representative glyph pair from each family's regular face on a
 //! worker. Registered paths follow UI foreground color and scale without
 //! consuming the text engine's limited set of custom families.
-use optics_ui::{IconPath, VectorIcon};
+use portico_ui::{IconPath, VectorIcon};
 use skrifa::{
     FontRef, MetadataProvider,
     instance::{LocationRef, Size},

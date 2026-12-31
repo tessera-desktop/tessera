@@ -22,7 +22,7 @@ in `colors` and combines material, typography, shape and motion in `Design`.
 | `SettingsColors` | Settings canvas, navigation, cards and controls |
 
 Components consume the resolved `Design` or a scoped color type. They do not
-construct `optics-ui::Color` values for an adopted product role and do not select
+construct `portico_ui::Color` values for an adopted product role and do not select
 dark or light values themselves.
 
 ## Naming grammar

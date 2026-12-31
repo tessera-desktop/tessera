@@ -13,10 +13,10 @@
 
 use super::*;
 
-/// A pressable's drawn box when optics-ui resolved it, else the pure layout's
+/// A pressable's drawn box when portico-ui resolved it, else the pure layout's
 /// declared slot.
 ///
-/// The first frame a cell exists, optics-ui has no snapshot to resolve the flow box
+/// The first frame a cell exists, portico-ui has no snapshot to resolve the flow box
 /// from and reports an empty rect. Every consumer of a cell's rect (the menu
 /// anchor, the pointer bands) must still get a real box, and the pure layout is
 /// the one authority that can supply it — deriving these two from different
@@ -103,7 +103,7 @@ impl Dial {
                 } else {
                     None
                 },
-                fallback: fallback_icon.map(|icon| icon as *mut optics_ui::sys::optics_gfx_image),
+                fallback: fallback_icon.map(|icon| icon as *mut portico_ui::sys::optics_gfx_image),
             })
             .collect();
 
@@ -130,7 +130,7 @@ impl Dial {
             &chrome_place(
                 surface,
                 LayoutOpts {
-                    corner_radii: optics_ui::CornerRadii::uniform(surface.h * 0.5),
+                    corner_radii: portico_ui::CornerRadii::uniform(surface.h * 0.5),
                     bg: hud.surface_recessed,
                     border: capsule_border,
                     border_width: capsule_border_w,
@@ -150,7 +150,7 @@ impl Dial {
                     .with_opts(&LayoutOpts {
                         width: surface.w,
                         height: surface.h,
-                        padding: optics_ui::Insets::all(TRAY_PAD),
+                        padding: portico_ui::Insets::all(TRAY_PAD),
                         gap: TRAY_GAP,
                         cross: Align::Center,
                         ..Default::default()
@@ -194,7 +194,7 @@ impl Dial {
                                             width: cell_w,
                                             height: TRAY_CELL,
                                             cross: Align::Center,
-                                            corner_radii: optics_ui::CornerRadii::uniform(
+                                            corner_radii: portico_ui::CornerRadii::uniform(
                                                 plate_radius,
                                             ),
                                             bg: plate_bg,
@@ -223,7 +223,7 @@ impl Dial {
                                                             width: 26.0,
                                                             height: 26.0,
                                                             corner_radii:
-                                                                optics_ui::CornerRadii::uniform(
+                                                                portico_ui::CornerRadii::uniform(
                                                                     13.0,
                                                                 ),
                                                             bg: hud.surface,
@@ -249,7 +249,7 @@ impl Dial {
                                                 }
                                             });
                                         });
-                                    // Trust the drawn box when optics-ui resolved
+                                    // Trust the drawn box when portico-ui resolved
                                     // it; fall back to the pure layout's slot
                                     // on the first frame, so a menu opened by a
                                     // press can never anchor to a zero rect.
@@ -415,7 +415,7 @@ impl Dial {
                     width: cell_w,
                     height: TRAY_CELL,
                     cross: Align::Center,
-                    corner_radii: optics_ui::CornerRadii::uniform(cell_w * 0.32),
+                    corner_radii: portico_ui::CornerRadii::uniform(cell_w * 0.32),
                     ..Default::default()
                 },
                 hud.text_muted,
@@ -488,7 +488,7 @@ impl Dial {
         let mut action: Option<MenuRowAction> = None;
         f.set_theme(menu_theme);
         let menu_body = LayoutOpts {
-            corner_radii: optics_ui::CornerRadii::uniform(self.design.radii.popover),
+            corner_radii: portico_ui::CornerRadii::uniform(self.design.radii.popover),
             ..materials::canvas_panel(&self.design, &hud)
         };
         materials::place_floating(
@@ -504,7 +504,7 @@ impl Dial {
                         width: popover_bounds.w,
                         height: popover_bounds.h,
                         gap: 0.0,
-                        padding: optics_ui::Insets::all(MENU_PAD),
+                        padding: portico_ui::Insets::all(MENU_PAD),
                         ..Default::default()
                     })
                     .show(|f| {

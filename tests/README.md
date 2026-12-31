@@ -18,7 +18,7 @@ used for explicit application comparisons. See [Presentation scenarios](../docs/
 
 Start with the [test plans](../docs/dev/standards/testing.md#test-plans).
 Native-free integration and private Wayland tests run directly with
-`cargo nextest run` without a host desktop or installed Optics.
+`cargo nextest run` without a host desktop or installed Optics or Portico.
 
 ```bash
 cargo nextest run --locked -p tessera-tests --no-default-features --test integration
@@ -43,7 +43,7 @@ Run the native-free subset (native modules are compiled out):
 cargo nextest run -p tessera-tests --no-default-features
 ```
 
-The `native` feature gates tests that need the compositor binary, gfx/optics-ui, or
+The `native` feature gates tests that need the compositor binary, gfx/portico-ui, or
 the real shell tray service.
 `tessera-test-support` supplies environment
 guards, scratch directories, socket names, polling, and workspace/binary
@@ -140,20 +140,24 @@ cargo nextest run --locked -p tessera -p tessera-platform -p tessera-composite -
   -p tessera-shell-client -p tessera-wallpaper -p tessera-wayland
 ```
 
-### Optics application integration
+### Portico application integration
+
+The probe runs Optics graphics inside a Portico application. The previous
+`optics-window-pacing` flag remains an alias for `portico-window-pacing`.
 
 The optional toolkit regressions check application-side motion onset and
 verify that the same window receives changes between compositor and client
-frame ownership through `optics_window_get_state()`.
+frame ownership through `portico_window_get_state()`.
 
 ```bash
-cargo nextest run --locked -p tessera-tests --no-default-features --features optics-window-pacing --test e2e -E 'test(/^window_pace::/)'
+cargo nextest run --locked -p tessera-tests --no-default-features --features portico-window-pacing --test e2e -E 'test(/^window_pace::/)'
 ```
 
-The native regression builds a small Optics app with Meson, a C23-capable
-compiler and the `optics-app` pkg-config package. It uses the installed
-Optics libraries or the Meson build selected by `OPTICS_BUILD_DIR` in a
-linked development checkout. Mesa lavapipe draws the pixels. The client
+The native regression builds a small Portico app with Meson, a C23-capable
+compiler and the `portico-app` pkg-config package. It uses the installed
+Optics and Portico libraries or the Meson trees selected by
+`OPTICS_BUILD_DIR` and `PORTICO_BUILD_DIR` in a linked worktree.
+Mesa lavapipe draws the pixels. The client
 connects directly to a private Tessera Wayland server over a socket pair.
 This runs in the full-workspace CI suite and requires no desktop session.
 
@@ -168,7 +172,7 @@ its first paint decision, and the test requires the first numbered buffer to
 reach the server before it releases that callback. This assertion also runs
 in the default suite on a busy CI worker.
 
-The ignored timing probe (`window_pace::live_optics_motion_onset_at_fixed_refresh_deadlines`)
+The ignored timing probe (`window_pace::live_portico_motion_onset_at_fixed_refresh_deadlines`)
 can also be run directly on a quiet worker with `cargo nextest run` and
 `--run-ignored only`. Set `TESSERA_PACE_REQUIRE_EVERY_SLOT=1` to require all
 240 numbered frames on time, or `TESSERA_PACE_INJECT_DELAY=1` for a 12 ms

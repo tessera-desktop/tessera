@@ -2,7 +2,7 @@
 //! callout geometry, aligned checkmark + window-icon rows, neutral active
 //! row, `Options ▸` flyout submenu, and full keyboard navigation.
 
-use optics_ui::{Align, Color, CornerRadii, Frame, Icon, Input, Insets, LayoutOpts, Rect};
+use portico_ui::{Align, Color, CornerRadii, Frame, Icon, Input, Insets, LayoutOpts, Rect};
 use tessera_design::icons::Glyph;
 use tessera_design::{Design, SurfaceRole, materials, themes};
 use tessera_desktop::app::Entry;
@@ -415,10 +415,10 @@ impl AppMenu {
         let display = input.display_size();
         let pointer = input.cursor();
 
-        let left_pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
+        let left_pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
         let any_pressed = left_pressed
-            || input.mouse_pressed(optics_ui::MouseButton::Right)
-            || input.mouse_pressed(optics_ui::MouseButton::Middle);
+            || input.mouse_pressed(portico_ui::MouseButton::Right)
+            || input.mouse_pressed(portico_ui::MouseButton::Middle);
         if !self.just_opened && any_pressed && !self.contains(pointer.0, pointer.1, display) {
             self.dismiss();
             return;
@@ -1038,7 +1038,7 @@ fn build_window_submenu_groups(
 fn render_menu_contents(
     frame: &mut Frame,
     design: &Design,
-    menu_theme: optics_ui::Theme,
+    menu_theme: portico_ui::Theme,
     width: f32,
     height: f32,
     groups: &[Vec<MenuRow>],
@@ -1173,12 +1173,12 @@ fn render_menu_contents(
                                         })
                                         .show(|frame| match row.mark {
                                             LeadingMark::Check => {
-                                                frame.icon(optics_ui::Icon::Check, 11.0)
+                                                frame.icon(portico_ui::Icon::Check, 11.0)
                                             }
                                             LeadingMark::Minimized => {
                                                 frame.label_with(
                                                     "–",
-                                                    &optics_ui::LabelOpts {
+                                                    &portico_ui::LabelOpts {
                                                         size: design.typography.label,
                                                         ..Default::default()
                                                     },
@@ -1231,7 +1231,7 @@ fn render_menu_contents(
                                     .show(|frame| {
                                         frame.label_with(
                                             &label,
-                                            &optics_ui::LabelOpts {
+                                            &portico_ui::LabelOpts {
                                                 size: font_size,
                                                 ..Default::default()
                                             },
@@ -1723,7 +1723,7 @@ mod tests {
 
     #[test]
     fn headless_menu_renders_window_and_options_submenus_and_emits_actions() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let i18n = Localizer::new("en-US");
         let mut menu = AppMenu::new("test-dock-menu", true);
         let owner = Rect {
@@ -1851,7 +1851,7 @@ mod tests {
 
     #[test]
     fn hovering_window_row_keeps_keyboard_on_main_menu_until_right_enters_submenu() {
-        let mut ui = optics_ui::Ui::headless().unwrap();
+        let mut ui = portico_ui::Ui::headless().unwrap();
         let i18n = Localizer::new("en-US");
         let mut menu = AppMenu::new("test-kbd-submenu", true);
         let owner = Rect {

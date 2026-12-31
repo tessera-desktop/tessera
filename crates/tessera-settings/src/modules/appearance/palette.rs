@@ -2,7 +2,7 @@
 //! The editor copies a palette. Only a named, validated copy can be applied.
 use super::AppearanceModule;
 use crate::kit::{self, Group, Kit, Name, Tone, metrics};
-use optics_ui::{Align, Color, Frame, LayoutOpts, TextBuf};
+use portico_ui::{Align, Color, Frame, LayoutOpts, TextBuf};
 use tessera_desktop::settings::ColorScheme;
 use tessera_i18n::{Localizer, Message};
 use tessera_theme::{ColorTheme, Rgb};

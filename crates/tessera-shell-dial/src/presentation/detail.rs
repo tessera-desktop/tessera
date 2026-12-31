@@ -23,7 +23,7 @@ pub(super) const DETAIL_ROW_PAD_LEFT: f32 = 10.0;
 pub(super) const DETAIL_ROW_PAD_RIGHT: f32 = 14.0;
 pub(super) const DETAIL_ROW_PAD_Y: f32 = 7.0;
 pub(super) const DETAIL_ROW_PAD_X: f32 = DETAIL_ROW_PAD_LEFT + DETAIL_ROW_PAD_RIGHT;
-pub(super) const DETAIL_ROW_PADDING: optics_ui::Insets = optics_ui::Insets {
+pub(super) const DETAIL_ROW_PADDING: portico_ui::Insets = portico_ui::Insets {
     left: DETAIL_ROW_PAD_LEFT,
     right: DETAIL_ROW_PAD_RIGHT,
     top: DETAIL_ROW_PAD_Y,
@@ -96,7 +96,7 @@ pub(super) fn render_detail_header(
             let button = LayoutOpts {
                 width: DETAIL_ICON_BTN,
                 height: DETAIL_ICON_BTN,
-                corner_radii: optics_ui::CornerRadii::uniform(DETAIL_ICON_BTN * 0.5),
+                corner_radii: portico_ui::CornerRadii::uniform(DETAIL_ICON_BTN * 0.5),
                 cross: Align::Center,
                 align: Align::Center,
                 ..Default::default()
@@ -155,8 +155,8 @@ pub(super) fn render_detail_header(
                     .with_opts(&LayoutOpts {
                         width: DETAIL_SWITCH_W,
                         height: DETAIL_SWITCH_H,
-                        padding: optics_ui::Insets::all(pad),
-                        corner_radii: optics_ui::CornerRadii::uniform(DETAIL_SWITCH_H * 0.5),
+                        padding: portico_ui::Insets::all(pad),
+                        corner_radii: portico_ui::CornerRadii::uniform(DETAIL_SWITCH_H * 0.5),
                         cross: Align::Center,
                         bg: hud.surface_recessed.lerp(hud.accent, t),
                         border,
@@ -176,7 +176,7 @@ pub(super) fn render_detail_header(
                             .with_opts(&LayoutOpts {
                                 width: DETAIL_SWITCH_KNOB,
                                 height: DETAIL_SWITCH_KNOB,
-                                corner_radii: optics_ui::CornerRadii::uniform(
+                                corner_radii: portico_ui::CornerRadii::uniform(
                                     DETAIL_SWITCH_KNOB * 0.5,
                                 ),
                                 bg: off_knob.lerp(hud.accent_foreground, t),
@@ -202,7 +202,7 @@ pub(super) fn render_section_heading(
         .with_opts(&LayoutOpts {
             width,
             height: DETAIL_SECTION_HEADING_H,
-            padding: optics_ui::Insets::xy(4.0, 0.0),
+            padding: portico_ui::Insets::xy(4.0, 0.0),
             cross: Align::Center,
             ..Default::default()
         })
@@ -244,7 +244,7 @@ pub(super) fn render_leading_badge(f: &mut Frame, icon: IconId, active: bool, hu
         .with_opts(&LayoutOpts {
             width: DETAIL_BADGE_SIZE,
             height: DETAIL_BADGE_SIZE,
-            corner_radii: optics_ui::CornerRadii::uniform(DETAIL_BADGE_SIZE * 0.5),
+            corner_radii: portico_ui::CornerRadii::uniform(DETAIL_BADGE_SIZE * 0.5),
             bg: if active { hud.accent } else { hud.surface },
             cross: Align::Center,
             ..Default::default()
@@ -275,7 +275,7 @@ pub(super) fn render_disclosure_btn(
         LayoutOpts {
             width: DETAIL_MORE_BTN,
             height: DETAIL_MORE_BTN,
-            corner_radii: optics_ui::CornerRadii::uniform(DETAIL_MORE_BTN * 0.5),
+            corner_radii: portico_ui::CornerRadii::uniform(DETAIL_MORE_BTN * 0.5),
             cross: Align::Center,
             align: Align::Center,
             ..Default::default()
@@ -314,7 +314,7 @@ pub(super) fn render_action_pill(
         .with_opts(&LayoutOpts {
             width,
             height: DETAIL_ACTION_PILL_H,
-            corner_radii: optics_ui::CornerRadii::uniform(8.0),
+            corner_radii: portico_ui::CornerRadii::uniform(8.0),
             bg,
             cross: Align::Center,
             style: tile_still_style(),

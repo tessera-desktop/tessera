@@ -7,7 +7,7 @@ use crate::kit::{
 use crate::module::{
     ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
-use optics_ui::{Align, Frame, TextBuf};
+use portico_ui::{Align, Frame, TextBuf};
 use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::Message::{self, *};
 
@@ -384,7 +384,7 @@ fn link(g: &mut Group, label: Message, disabled: bool) -> bool {
                     .show();
                 k.glyph(
                     f,
-                    optics_ui::Icon::ChevronRight,
+                    portico_ui::Icon::ChevronRight,
                     16.,
                     k.palette.text_secondary,
                 );

@@ -25,7 +25,7 @@ PACKAGES = {
     "tessera-nora": "tessera-nora",
 }
 BINARIES = tuple(PACKAGES.values())
-OPTICS_CLIENTS = {"tessera", "tessera-shell", "tessera-lock", "tessera-settings"}
+GRAPHICS_CLIENTS = {"tessera", "tessera-shell", "tessera-lock", "tessera-settings"}
 
 
 def profile_name(profile, local):
@@ -57,7 +57,15 @@ def source_digest(root, inputs):
     h = hashlib.sha256()
     for item in inputs:
         path = root / item
-        for file in sorted(path.rglob("*")) if path.is_dir() else [path]:
+        if path.is_dir():
+            files = []
+            for folder, dirs, names in os.walk(path):
+                # Portico has a nested Cargo workspace in crates/.
+                dirs[:] = [d for d in dirs if d not in {"target", "__pycache__"}]
+                files.extend(Path(folder) / name for name in names)
+        else:
+            files = [path]
+        for file in sorted(files):
             if file.is_file():
                 h.update(os.fsencode(file.relative_to(root)) + b"\0")
                 h.update(bytes.fromhex(optics.digest(file)))
@@ -66,19 +74,22 @@ def source_digest(root, inputs):
 
 def inputs(profile, local):
     root = optics.ROOT
-    lock = optics.read_toml(root / "Cargo.lock")
-    sources = sorted({pkg["source"] for pkg in lock.get("package", [])
-                      if pkg.get("source", "").startswith(f"git+{optics.OPTICS}?")})
+    native = {}
     if local:
-        native = {"checkout": str(local), "sources": source_digest(
-            local, ["Cargo.toml", "crates", "include", "libs", "tools", "meson.build",
-                    "meson_options.txt"])}
+        for project, checkout in local.items():
+            native[project] = {"checkout": str(checkout), "sources": source_digest(
+                checkout, ["Cargo.toml", "crates", "include", "libs", "tools", "meson.build",
+                           "meson_options.txt"])}
     else:
-        if len(sources) != 1:
-            raise ValueError("expected one locked Optics Git revision in Cargo.lock")
-        native = {"source": sources[0]}
+        lock = optics.read_toml(root / "Cargo.lock")
+        for project, url in optics.SOURCES.items():
+            sources = {pkg["source"] for pkg in lock.get("package", [])
+                       if pkg.get("source", "").startswith(f"git+{url}?")}
+            if len(sources) != 1:
+                raise ValueError(f"expected one locked {project.title()} Git revision in Cargo.lock")
+            native[project] = {"source": sources.pop()}
     return {
-        "worktree": str(root), "profile": profile, "optics": native,
+        "worktree": str(root), "profile": profile, "graphics": native,
         "sources": source_digest(root, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
                                         optics.cargo_config(), "crates"]),
     }
@@ -89,7 +100,7 @@ def session_dir(profile, no_build):
     profile = profile_name(profile, local)
     target = target_dir()
     binaries = profile_dir(target, profile)
-    mode = f"dynamic Optics from {local}" if local else "static Optics from locked Git release"
+    mode = "dynamic Optics and Portico" if local else "static Optics and Portico from locked Git releases"
     print(f"Session profile {profile}, {mode}", file=sys.stderr)
     stamp = binaries / ".tessera-session.json"
     if not no_build:
@@ -110,7 +121,7 @@ def session_dir(profile, no_build):
             except ValueError as error:
                 raise ValueError("invalid session build record, rebuild with --build-only") from error
             if not isinstance(record, dict) or record.get("inputs") != inputs(profile, local):
-                raise ValueError("session sources or Optics changed, rebuild with --build-only")
+                raise ValueError("session sources or graphics dependencies changed, rebuild with --build-only")
         else:
             env = optics.build_env(local)
             before = inputs(profile, local)
@@ -150,22 +161,23 @@ def verify_binaries(binaries, local, *, require_stripped=False):
         if binary.name != "tessera-auth" and re.search(
                 r"\(NEEDED\).*?\[(?:.*/)?libpolkit-(?:agent|gobject)-1\.so", section):
             raise ValueError(f"{binary} links Polkit outside tessera-auth")
-        needed = re.findall(r"\(NEEDED\).*?\[((?:.*/)?liboptics_[a-z0-9_]+\.so[^\]]*)\]", section)
-        components = {Path(lib).name.removeprefix("liboptics_").split(".")[0] for lib in needed}
-        if (not local and needed) or (local and binary.name in OPTICS_CLIENTS
-                                     and not {"gfx", "ui"} <= components):
-            raise ValueError(f"wrong Optics linkage in {binary}, rebuild with --build-only")
+        needed = re.findall(r"\(NEEDED\).*?\[((?:.*/)?lib(?:optics|portico)_[a-z0-9_]+\.so[^\]]*)\]", section)
+        components = {Path(lib).name.split(".")[0] for lib in needed}
+        if (not local and needed) or (local and binary.name in GRAPHICS_CLIENTS
+                                     and not {"liboptics_gfx", "libportico_ui"} <= components):
+            raise ValueError(f"wrong Optics or Portico linkage in {binary}, rebuild with --build-only")
         paths = re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^\]]*)\]", section)
         search = [Path(entry.replace("$ORIGIN", str(binary.parent))).resolve()
                   for path in paths for entry in path.split(os.pathsep) if entry]
         for library in needed:
-            component = Path(library).name.removeprefix("liboptics_").split(".")[0]
-            expected = local / "build/libs" / component / Path(library).name
+            name = Path(library).name
+            project, component = name.removeprefix("lib").split(".")[0].split("_", 1)
+            expected = local[project] / "build/libs" / component / name
             found = next((path / library for path in search if (path / library).is_file()), None)
-            if found != expected:
+            if not found or found.resolve() != expected.resolve():
                 raise ValueError(f"{binary} needs {expected}, rebuild with --build-only")
             if expected not in libraries:
-                # Meson libraries carry their own $ORIGIN paths for transitive dependencies.
+                # Check transitive dependencies against the owning SDK too.
                 libraries.add(expected)
                 pending.append(expected)
     return libraries

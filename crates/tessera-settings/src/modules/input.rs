@@ -1,4 +1,4 @@
-use optics_ui::{Align, CornerRadii, Frame, Insets, LayoutOpts};
+use portico_ui::{Align, CornerRadii, Frame, Insets, LayoutOpts};
 use tessera_desktop::settings::SettingsAction;
 use tessera_desktop::settings::SettingsSnapshot;
 use tessera_i18n::Message;

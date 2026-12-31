@@ -16,7 +16,7 @@ tessera-primitives.workspace = true
 tessera-design.workspace = true
 tessera-i18n.workspace = true
 optics-gfx.workspace = true
-optics-ui.workspace = true
+portico-ui.workspace = true
 log.workspace = true
 unicode-segmentation.workspace = true
 

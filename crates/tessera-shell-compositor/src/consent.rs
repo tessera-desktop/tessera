@@ -1,6 +1,6 @@
 //! Consent prompts have two keyboard actions. Reverse Tab also toggles them.
 //! Shortcut modifiers must never silently move focus to an approval action.
-use optics_ui::Rect;
+use portico_ui::Rect;
 use tessera_primitives::input::{KeyAction, KeyChar, Mods, XKB_KEY_ISO_Left_Tab, key_action};
 use tessera_shell::component::Reserved;
 

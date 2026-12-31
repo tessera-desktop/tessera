@@ -6,7 +6,7 @@
 //! - Clean Hot Zone reveal/hide without collapsed capsule morphing.
 //! - 100% headless testable with zero GPU or display dependencies.
 
-use optics_ui::Rect;
+use portico_ui::Rect;
 use tessera_desktop::app::Entry;
 use tessera_desktop::dock::DockPosition;
 use tessera_desktop::window::{SpaceUse, Window};

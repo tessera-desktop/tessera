@@ -249,7 +249,7 @@ impl PivotState {
         self.scroll_target = target.clamp(0.0, max_scroll);
     }
 
-    /// Scroll the list viewport smoothly using optics-ui scroll deltas
+    /// Scroll the list viewport smoothly using portico-ui scroll deltas
     /// (scrolling down is negative). Returns `true` when the scroll target moved.
     pub(super) fn scroll_by(&mut self, rows: f32, pixels: f32) -> bool {
         self.refresh();
@@ -260,7 +260,7 @@ impl PivotState {
             self.scroll_target = 0.0;
             return false;
         }
-        // Optics-ui convention: scrolling down produces negative deltas.
+        // Portico UI convention: scrolling down produces negative deltas.
         let delta_px = -(rows * (ROW_HEIGHT * WHEEL_DETENT_ROWS) + pixels * WHEEL_PIXEL_GAIN);
         if delta_px.abs() <= 0.001 {
             return false;

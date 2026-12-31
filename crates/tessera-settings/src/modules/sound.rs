@@ -3,7 +3,7 @@ use crate::kit::{ControlState, SliderSpec};
 use crate::module::{
     ApplyPolicy, Kit, ModuleCategory, ModuleEvents, ModuleId, ModuleMetadata, SettingsModule,
 };
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::settings::{SettingsAction, SettingsSnapshot, SoundConfig, SoundTheme};
 use tessera_i18n::Message;
 

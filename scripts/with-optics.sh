@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run a command with the same native Optics environment as the launchers.
+# Run a command with the same native graphics environment as the launchers.
 set -eu
 if [ "$#" -eq 0 ] || [ "$1" = --help ]; then
     echo "Usage: with-optics.sh COMMAND [ARGS...]"

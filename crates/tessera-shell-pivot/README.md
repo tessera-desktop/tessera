@@ -28,7 +28,7 @@ cargo run --example pivot-preview -- --png /tmp/pivot.png
   GPU handles never enter search results. `motion` drives critically-damped
   reveal, height morphing, and selection glide springs.
 - `widgets::text_field` owns committed UTF-8, selection and transient preedit.
-  It uses Optics application-owned editing geometry so synchronous Shell
+  It uses Portico application-owned editing geometry so synchronous Shell
   key handling and Wayland edits share a cursor and selection anchor.
 - `tessera-shell-client` publishes the focused field's logical caret rectangle
   and surrounding text. It applies edits on `done`, clears composition on

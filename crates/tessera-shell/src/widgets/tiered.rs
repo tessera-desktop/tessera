@@ -16,10 +16,10 @@
 //! not use skeuomorphic materials.
 //!
 //! It is deliberately built **here**, in `tessera-shell::widgets`, and not in
-//! Optics:
+//! Portico:
 //!
-//! - Optics already ships the *static* form of this control
-//!   (`optics_ui_segmented_control`, `libs/ui/include/optics/ui/patterns.h`), so the
+//! - Portico already ships the *static* form of this control
+//!   (`portico_ui_segmented_control`, `libs/ui/include/portico/ui/patterns.h`), so the
 //!   shape is not novel surface for upstream.
 //! - The *animated* part is exactly what Optics' own ADRs exclude: ADR-0082
 //!   sends compound widgets to userland, and ADR-0061 classifies spring
@@ -28,7 +28,7 @@
 //!   [`crate::widgets::motion`] (`[INV-ARCH-49]`): this module never integrates
 //!   a spring by hand.
 
-use optics_ui::{Align, Color, Frame, LayoutOpts};
+use portico_ui::{Align, Color, Frame, LayoutOpts};
 use tessera_design::{DialColors, themes};
 
 use crate::widgets::motion::Spring;
@@ -209,7 +209,7 @@ fn tiered(
                 .with_opts(&LayoutOpts {
                     width: size.0,
                     height: size.1,
-                    corner_radii: optics_ui::CornerRadii::uniform(size.1 * 0.5),
+                    corner_radii: portico_ui::CornerRadii::uniform(size.1 * 0.5),
                     bg: hud.surface_recessed,
                     border: well_border,
                     border_width: well_border_w,
@@ -233,7 +233,7 @@ fn tiered(
                         .with_opts(&LayoutOpts {
                             width: seg_w,
                             height: inner_h,
-                            corner_radii: optics_ui::CornerRadii::uniform(inner_h * 0.5),
+                            corner_radii: portico_ui::CornerRadii::uniform(inner_h * 0.5),
                             bg: hud.selection_surface,
                             border: thumb_border,
                             border_width: thumb_border_w,
@@ -249,7 +249,7 @@ fn tiered(
             .with_opts(&LayoutOpts {
                 width: size.0,
                 height: size.1,
-                padding: optics_ui::Insets::all(inset),
+                padding: portico_ui::Insets::all(inset),
                 cross: Align::Center,
                 ..Default::default()
             })
@@ -268,7 +268,7 @@ fn tiered(
                         };
                         // Keep the full pointer target and keyboard focus ring. For
                         // hardware levels only the six-pixel mark responds, easing
-                        // smoothly along Optics' `hover_t` / `active_t`.
+                        // smoothly along Portico's `hover_t` / `active_t`.
                         let style = if label_size.is_none() {
                             hud.interaction.icon_style()
                         } else {
@@ -283,7 +283,7 @@ fn tiered(
                                 style,
                                 disabled: !tier.enabled,
                                 cross: Align::Center,
-                                corner_radii: optics_ui::CornerRadii::uniform(inner_h * 0.5),
+                                corner_radii: portico_ui::CornerRadii::uniform(inner_h * 0.5),
                                 bg: Color::TRANSPARENT,
                                 ..Default::default()
                             })
@@ -306,7 +306,7 @@ fn tiered(
                                         f.set_theme(themes::hud(&hud).with_fg(label_fg));
                                         f.label_with(
                                             &tier.label,
-                                            &optics_ui::LabelOpts {
+                                            &portico_ui::LabelOpts {
                                                 size: label_size,
                                                 weight: DISPLAY_WEIGHT,
                                                 ..Default::default()
@@ -319,7 +319,7 @@ fn tiered(
                                             .with_opts(&LayoutOpts {
                                                 width: (seg_w - 3.0).max(1.0),
                                                 height: 6.0,
-                                                corner_radii: optics_ui::CornerRadii::uniform(3.0),
+                                                corner_radii: portico_ui::CornerRadii::uniform(3.0),
                                                 bg: progress.level(
                                                     hud.control_track,
                                                     hud.text,
@@ -359,7 +359,7 @@ const DISPLAY_WEIGHT: f32 = 700.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use optics_ui::{Input, MouseButton, Ui};
+    use portico_ui::{Input, MouseButton, Ui};
 
     fn tiers() -> Vec<Tier> {
         vec![
@@ -462,7 +462,7 @@ mod tests {
         input.set_cursor(199.0, 39.0);
         assert_eq!(run(&input).hovered, None);
 
-        // Moving onto segment 1 reports hover immediately while Optics eases hover_t.
+        // Moving onto segment 1 reports hover immediately while Portico eases hover_t.
         input.set_cursor(90.0, 14.0);
         let hovered = run(&input);
         assert_eq!(hovered.hovered, Some(1));

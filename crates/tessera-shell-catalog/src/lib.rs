@@ -449,7 +449,7 @@ fn decode_icons_in_until(
     };
 
     // HUD status assets come from the same icon theme as applications. Vectors
-    // are rasterized at output scale (and subsequently sampled down by optics-ui),
+    // are rasterized at output scale (and subsequently sampled down by portico-ui),
     // avoiding the coarse single-pixel strokes of compositor glyphs while
     // retaining the host theme's silhouettes and proportions.
     let mut symbolic_names: Vec<String> = HUD_SYMBOLIC_ICON_NAMES

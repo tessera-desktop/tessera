@@ -88,7 +88,7 @@ implemented; deleting a local literal is not sufficient by itself.
 
 | Layer | Owner |
 |------|-------|
-| Generic drawing, widgets, layout, and input mechanics | Optics `optics-ui` and `gfx` |
+| Generic drawing, widgets, layout, and input mechanics | `portico-ui` and `optics-gfx` |
 | Theme files, validation and semantic color resolution | `tessera-theme` |
 | Semantic surface roles and material option factories | `tessera-design` |
 | Composition of design values into a rendered frame | `tessera-shell` and its components |

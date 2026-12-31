@@ -17,7 +17,7 @@ chrome test utilities (`testing`)
 - Attach a collapsible, responsive Inspector drawer (`F12` / header `Hide`
   button, or `--inspector`/`--no-inspector`) — automatically docking at `320px`
   on the right or as a 2-column bottom tray on wide-short components and narrow
-  tiles — built with native `optics-ui` widgets (`switch`, `segmented`,
+  tiles — built with native `portico-ui` widgets (`switch`, `segmented`,
   `slider_with`, `scroll_area`) styled through Tessera's `SettingsColors`
   (`controls.rs`), rendered on the same GPU canvas pass inside a hardware clip
   rect so the production stage stays 100% unobstructed and offline `--png` /

@@ -24,11 +24,14 @@ def worktree(command, expected=None):
     mode = "local" if local else "release"
     if expected and expected != mode:
         raise ValueError(f"expected {expected}, found {mode}; check the worktree Cargo configuration")
-    resolved = optics.resolve_optics(local, refresh=command == "setup")
+    resolved = optics.resolve_graph(local, refresh=command == "setup")
     if command == "setup":
         optics.run("git", "config", "extensions.worktreeConfig", "true")
         optics.run("git", "config", "--worktree", "core.hooksPath", ".githooks")
-    print(mode, local or " ".join(resolved))
+    if local:
+        print(mode, *(f"{name}={path}" for name, path in local.items()))
+    else:
+        print(mode, *(f"{name}={pin['version']}@{pin['revision']}" for name, pin in resolved.items()))
 
 
 def main(command="", *args):
@@ -48,8 +51,7 @@ def main(command="", *args):
                               require_stripped=True)
     elif command == "ci-optics":
         src = Path(args[0]).resolve()
-        version, revision = optics.resolve_optics(None)
-        optics.compile_release(src, src / "build", Path("/usr/local"), version, revision, os.environ)
+        optics.compile_release(src, Path("/usr/local"), optics.resolve_graph(None), os.environ)
     elif command == "exec" and args:
         env = optics.build_env(optics.local_checkout(), for_command=True)
         env["TESSERA_OPTICS_READY"] = "1"

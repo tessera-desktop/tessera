@@ -1,16 +1,16 @@
 //! Product interaction policy (ADR-0351). The host owns routing and the
-//! clock. Optics owns retained values, focus traversal and interpolation.
+//! clock. Portico owns retained values, focus traversal and interpolation.
 //! Components supply hit tests, stable identities and semantic state.
 
-use optics_ui::{Color, CursorHint, Frame, Response, Style, Ui};
+use portico_ui::{Color, CursorHint, Frame, Response, Style, Ui};
 use tessera_theme::Semantic;
 
 use crate::colors::opaque;
 
-/// Apply before building any controls. Optics keeps explicit link, text,
+/// Apply before building any controls. Portico keeps explicit link, text,
 /// viewport and drag hints distinct from ordinary activation.
 pub fn configure_cursors(frame: &mut Frame) {
-    frame.set_control_cursor_policy(optics_ui::CursorPolicy::Arrow);
+    frame.set_control_cursor_policy(portico_ui::CursorPolicy::Arrow);
 }
 
 /// Visible values match wp_cursor_shape_device_v1. Hiding a pointer is a
@@ -77,7 +77,7 @@ pub fn configure_motion(ui: &mut Ui, reduced: bool) {
         ui.set_caret_blink(if reduced {
             0.0
         } else {
-            optics_ui::DEFAULT_CARET_BLINK_PERIOD_S
+            portico_ui::DEFAULT_CARET_BLINK_PERIOD_S
         });
     }
 }
@@ -102,7 +102,7 @@ impl PointerState {
     }
 }
 
-/// Three stops shared by manually drawn targets and Optics widgets.
+/// Three stops shared by manually drawn targets and Portico widgets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Feedback {
     pub(crate) rest: Color,
@@ -128,7 +128,7 @@ impl Feedback {
             .with_bg_pressed(self.press)
     }
 
-    /// Match Optics' pressable hover and press followers. Use a separate
+    /// Match Portico's pressable hover and press followers. Use a separate
     /// scope from the layout node, even when the caller reuses its label.
     #[must_use]
     pub fn paint(self, frame: &mut Frame, id: &str, state: PointerState) -> Color {
@@ -203,7 +203,7 @@ impl Interaction {
         )
     }
 
-    /// Optics' pressable box attenuates hover by 0.72. Correct once at
+    /// Portico's pressable box attenuates hover by 0.72. Correct once at
     /// the adapter boundary. A selected row still accepts keyboard focus.
     pub(crate) fn box_hover(self) -> Color {
         self.row
@@ -271,7 +271,7 @@ pub fn swatch(color: Color) -> Style {
         .with_bg_pressed(color)
 }
 
-/// Consume Optics' already eased progress exactly once, before emitting
+/// Consume Portico's already eased progress exactly once, before emitting
 /// children. Do not run a second animation on a retained control.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Progress {
@@ -350,7 +350,7 @@ impl crate::DialColors {
 mod tests {
     use super::*;
     use crate::{Design, DialColors};
-    use optics_ui::{Input, LayoutOpts, MouseButton};
+    use portico_ui::{Input, LayoutOpts, MouseButton};
 
     #[test]
     fn manual_feedback_tracks_optics_and_releases_the_frame_clock() {
@@ -453,7 +453,7 @@ mod tests {
         let [disabled, _] = draw(&input);
         assert!(!disabled.hovered);
         let mut tab = input.clone();
-        tab.push_key(optics_ui::key::TAB, true, false);
+        tab.push_key(portico_ui::key::TAB, true, false);
         draw(&tab);
         let [disabled, current] = draw(&input);
         assert!(!disabled.focus_visible);

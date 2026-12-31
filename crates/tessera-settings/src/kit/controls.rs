@@ -1,4 +1,4 @@
-//! The kit's controls: optics-ui widgets and patterns, themed from the
+//! The kit's controls: portico-ui widgets and patterns, themed from the
 //! Settings tokens, with three guarantees.
 //!
 //! - **A real disabled state.** A control that cannot act right now stays
@@ -6,17 +6,17 @@
 //!   depends on the hardware behind it.
 //! - **An accessible name.** Controls carry no visible label of their own
 //!   (the row they sit in does), so each one is named after its row through
-//!   `optics_ui_a11y`, with the row's subtitle as its description.
+//!   `portico_ui_a11y`, with the row's subtitle as its description.
 //! - **Text-scale geometry.** Heights and widths that hold text grow with the
-//!   accessibility text scale ([`Kit::scaled`]); optics-ui scales the text but
+//!   accessibility text scale ([`Kit::scaled`]); portico-ui scales the text but
 //!   deliberately not explicit geometry.
 
 use std::ffi::CString;
 
-use optics_ui::patterns::SegmentedControl;
-use optics_ui::patterns::combobox::{ComboBox, ComboBoxItem};
-use optics_ui::sys;
-use optics_ui::{Frame, TextBuf};
+use portico_ui::patterns::SegmentedControl;
+use portico_ui::patterns::combobox::{ComboBox, ComboBoxItem};
+use portico_ui::sys;
+use portico_ui::{Frame, TextBuf};
 
 use super::Kit;
 
@@ -35,8 +35,8 @@ pub(crate) fn describe(f: &mut Frame, name: &str, description: Option<&str>, val
     let name = c_string(name);
     let description = description.filter(|text| !text.is_empty()).map(c_string);
     let value = value.map(c_string);
-    let desc = sys::optics_ui_a11y_desc {
-        role: sys::optics_ui_role::OPTICS_UI_ROLE_NONE,
+    let desc = sys::portico_ui_a11y_desc {
+        role: sys::portico_ui_role::PORTICO_UI_ROLE_NONE,
         name: name.as_ptr(),
         value: value
             .as_ref()
@@ -46,9 +46,9 @@ pub(crate) fn describe(f: &mut Frame, name: &str, description: Option<&str>, val
             .as_ref()
             .map_or(std::ptr::null(), |description| description.as_ptr()),
     };
-    // SAFETY: the frame's ui is live for the build; optics-ui copies every
+    // SAFETY: the frame's ui is live for the build; portico-ui copies every
     // string into its frame arena before returning.
-    unsafe { sys::optics_ui_a11y(f.as_raw(), &desc) };
+    unsafe { sys::portico_ui_a11y(f.as_raw(), &desc) };
 }
 
 /// The accessible identity of a control: its row's title and subtitle.
@@ -60,7 +60,7 @@ pub(crate) struct Name<'a> {
 
 /// A switch with no visible label.
 ///
-/// Optics owns the knob, focus and toggle animation.
+/// Portico owns the knob, focus and toggle animation.
 pub(crate) fn switch(
     f: &mut Frame,
     kit: &Kit,
@@ -115,7 +115,7 @@ pub(crate) fn slider(
     changed
 }
 
-/// Theme and size an anchored search popup. Optics owns editing,
+/// Theme and size an anchored search popup. Portico owns editing,
 /// dismissal, list virtualization and the mapping to the source index.
 pub(crate) fn search_choice(
     f: &mut Frame,
@@ -142,12 +142,12 @@ pub(crate) fn search_choice(
         .filter(|&i| result.changed && i < items.len())
 }
 
-/// A pop-up choice: optics-ui's combobox pattern, which owns the disclosure
+/// A pop-up choice: portico-ui's combobox pattern, which owns the disclosure
 /// semantics, the keyboard (arrows, Return/Space, Escape), click-outside
 /// dismissal, and placement below the trigger. The kit only themes it.
 ///
 /// The pattern names its disclosure after the current value and offers no
-/// hook to name it after the setting; `optics_ui_a11y` cannot reach it
+/// hook to name it after the setting; `portico_ui_a11y` cannot reach it
 /// either, because the pattern's last node is internal (and while the menu is
 /// open it is the last menu item, which an override would misname). Assistive
 /// technology reads the row's title label immediately before the trigger.

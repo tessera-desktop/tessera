@@ -1,10 +1,10 @@
-//! Seat input for the panel: pointer events folded into one optics-ui input
+//! Seat input for the panel: pointer events folded into one portico-ui input
 //! snapshot per frame, and keyboard presses resolved to chrome key events
 //! with client-side repeat (`wl_keyboard.repeat_info`).
 
 use std::time::{Duration, Instant};
 
-use optics_ui::{Input, MouseButton};
+use portico_ui::{Input, MouseButton};
 use tessera_primitives::input::{KeyChar, Mods};
 use tessera_wl_client::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyEvent, Scroll, ScrollFrame};
 
@@ -82,7 +82,7 @@ impl Pointer {
         self.cursor
     }
 
-    /// Build this frame's optics-ui input and reset the edges.
+    /// Build this frame's portico-ui input and reset the edges.
     pub fn take_frame(&mut self, size: (f32, f32), dt: f32) -> Input {
         let mut input = Input::new(size, dt);
         let (x, y) = self.cursor.unwrap_or(AWAY);

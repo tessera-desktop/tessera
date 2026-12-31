@@ -10,7 +10,7 @@
 //! [`BatteryAlert::start`] opens or updates the panel;
 //! [`BatteryAlert::cancel`] closes it without a reply.
 
-use optics_ui::{Color, Frame, Input, LayoutOpts, Rect};
+use portico_ui::{Color, Frame, Input, LayoutOpts, Rect};
 
 use tessera_desktop::workspace::WorkspaceSnapshot;
 use tessera_shell::component::{
@@ -208,8 +208,8 @@ impl Chrome for BatteryAlert {
         }
         let display = input.display_size();
         let cursor = input.cursor();
-        let pressed = input.mouse_pressed(optics_ui::MouseButton::Left);
-        let down = pressed || input.mouse_down(optics_ui::MouseButton::Left);
+        let pressed = input.mouse_pressed(portico_ui::MouseButton::Left);
+        let down = pressed || input.mouse_down(portico_ui::MouseButton::Left);
         let design = self.design;
         let layout = AlertLayout::for_display(display, self.modal_reserved);
 
@@ -244,8 +244,8 @@ impl Chrome for BatteryAlert {
                     bg: Color::TRANSPARENT,
                     border: design.colors.application_text,
                     border_width: 2.0,
-                    corner_radii: optics_ui::CornerRadii::uniform(6.0),
-                    padding: optics_ui::Insets::ZERO,
+                    corner_radii: portico_ui::CornerRadii::uniform(6.0),
+                    padding: portico_ui::Insets::ZERO,
                     ..materials::surface_layout()
                 },
             ),
@@ -263,8 +263,8 @@ impl Chrome for BatteryAlert {
                 },
                 LayoutOpts {
                     bg: fill_color,
-                    corner_radii: optics_ui::CornerRadii::uniform(3.0),
-                    padding: optics_ui::Insets::ZERO,
+                    corner_radii: portico_ui::CornerRadii::uniform(3.0),
+                    padding: portico_ui::Insets::ZERO,
                     ..materials::surface_layout()
                 },
             ),
@@ -281,8 +281,8 @@ impl Chrome for BatteryAlert {
                 },
                 LayoutOpts {
                     bg: design.colors.application_text,
-                    corner_radii: optics_ui::CornerRadii::uniform(2.0),
-                    padding: optics_ui::Insets::ZERO,
+                    corner_radii: portico_ui::CornerRadii::uniform(2.0),
+                    padding: portico_ui::Insets::ZERO,
                     ..materials::surface_layout()
                 },
             ),
@@ -300,7 +300,7 @@ impl Chrome for BatteryAlert {
                     .show(|frame| {
                         frame.label_with(
                             &percent,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.hero,
                                 ..Default::default()
                             },
@@ -327,7 +327,7 @@ impl Chrome for BatteryAlert {
                 frame.row().with_opts(&stretch(layout.title)).show(|frame| {
                     frame.label_with(
                         &title,
-                        &optics_ui::LabelOpts {
+                        &portico_ui::LabelOpts {
                             size: design.typography.headline,
                             ..Default::default()
                         },
@@ -352,7 +352,7 @@ impl Chrome for BatteryAlert {
                     .show(|frame| {
                         frame.label_with(
                             &body,
-                            &optics_ui::LabelOpts {
+                            &portico_ui::LabelOpts {
                                 size: design.typography.label,
                                 ..Default::default()
                             },

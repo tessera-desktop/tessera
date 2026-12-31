@@ -1,7 +1,7 @@
 # tessera
 
 `tessera` is the executable composition root for autonomous surface shell, a
-Wayland compositor built on gfx and optics-ui.
+Wayland compositor built on gfx and portico-ui.
 
 ## Responsibilities
 
@@ -54,14 +54,13 @@ tessera workspace switch next
 ## Use
 
 Follow [Local Worktree](../../docs/dev/guides/local-worktree.md) to create
-or locate the linked checkout and configure the local Optics patch. The
+or locate the linked checkout and configure the local graphics patches. The
 [Quick Start](../../README.md#quick-start) covers system dependencies.
 From the root of the linked checkout, run
 
 ```bash
-meson compile -C ../optics/build
 python3 -B scripts/dev.py doctor
-cargo check --locked -p tessera
+./scripts/with-optics.sh cargo check --locked -p tessera
 cargo run --locked -p tessera
 ```
 

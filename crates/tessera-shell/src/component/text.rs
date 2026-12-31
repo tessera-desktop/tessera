@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use optics_ui::Frame;
+use portico_ui::Frame;
 use tessera_desktop::window::Window;
 
 /// Client-supplied breadcrumbs for both window pickers. Malformed parent
@@ -66,7 +66,7 @@ pub fn truncate(text: &str, max_chars: usize) -> String {
 
 /// Fit a single line of user-facing text inside `max_width` logical pixels.
 ///
-/// optics-ui uses proportional fonts, so a character-count limit cannot reliably
+/// portico-ui uses proportional fonts, so a character-count limit cannot reliably
 /// keep CJK text, wide glyphs, and mixed scripts inside the same rectangle.
 /// This helper shapes the text with the active frame font and replaces the
 /// longest overflowing suffix with an ellipsis. If the available width cannot
@@ -125,7 +125,7 @@ fn fit_measured(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use optics_ui::{Input, Ui};
+    use portico_ui::{Input, Ui};
 
     #[test]
     fn plain_titles_borrow_the_current_window_or_localized_fallback() {
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn ellipsis_uses_measured_width_and_never_overflows() {
-        let mut ui = Ui::headless().expect("create headless Optics UI context");
+        let mut ui = Ui::headless().expect("create headless Portico UI context");
         let input = Input::new((800.0, 600.0), 1.0 / 60.0);
 
         ui.frame(&input, |frame| {
