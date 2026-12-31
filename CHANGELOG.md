@@ -14,6 +14,8 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+## [0.0.140] - 2026-12-31
+
 ### Changed
 
 - Updated rendering and text to Optics 0.0.139 and moved widgets and the
