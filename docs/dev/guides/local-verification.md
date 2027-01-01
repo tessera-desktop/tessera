@@ -222,7 +222,7 @@ automated checks. `--timings` writes
 features, or crate boundaries.
 
 In a linked worktree that carries the local Optics and Portico patches (a copied
-`.cargo/optics-local.toml`), resolve the graph once **without** `--locked` and
+`.cargo/local.toml.example`), resolve the graph once **without** `--locked` and
 keep the lockfile unstaged; see
 [Local Worktree](local-worktree.md).
 

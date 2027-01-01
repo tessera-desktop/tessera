@@ -56,7 +56,7 @@ tessera-audit = { path = "crates/tessera-audit" }
 # Portico owns widgets and motion. Its graphics workspace pins this same
 # Optics revision for the shared renderer, native ABI and build helpers.
 # Release builds link both SDKs statically. The linked worktree overrides
-# both sources and uses shared Meson libraries via .cargo/optics-local.toml.
+# both sources and uses shared Meson libraries via .cargo/local.toml.example.
 optics-build = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126" }
 optics-gfx = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }
 optics-gfx-sys = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }

@@ -41,14 +41,14 @@ checkout without one forcing its setup on the other:
 |---------|--------------------|----------------|
 | Rust bindings | Locked Optics and Portico Git sources (`features = ["static"]`) | `[patch]` entries for both crate trees |
 | Native linkage | Static Optics and Portico archives by default (override with `OPTICS_DYNAMIC=1`) | Shared libraries from both build trees via `[env] OPTICS_DYNAMIC = "1"` + `-rpath` |
-| `.cargo/config.toml` | Absent | A copy of `.cargo/optics-local.toml` |
+| `.cargo/config.toml` | Absent | A copy of `.cargo/local.toml.example` |
 | `Cargo.lock` | Canonical and committed | Worktree-local and excluded from commits |
 | `target/` | Primary worktree cache | Linked-worktree cache |
 | Local framework checkouts required | No | Yes |
 | Default launcher profile | `release` | `release-fast` |
 
 The root `Cargo.toml` always records the canonical Git dependencies.
-`.cargo/optics-local.toml` is an explicit, opt-in development override, so an
+`.cargo/local.toml.example` is an explicit, opt-in development override, so an
 independent Tessera checkout never requires a sibling repository. Distribution
 packaging and CI always use the canonical workflow; see the
 [Install Manifest](../../how-to/build-and-run.md#install-manifest).

@@ -71,7 +71,7 @@ def local_checkout():
                 raise
             branch = ""  # Detached CI checkout
         if (branch == "local") != bool(selected):
-            raise ValueError("Only the local branch uses Optics and Portico patches. Check .cargo/optics-local.toml.")
+            raise ValueError("Only the local branch uses Optics and Portico patches. Check .cargo/local.toml.example.")
     env = config_data.get("env", {})
     if not selected:
         for key in env:
@@ -82,7 +82,7 @@ def local_checkout():
     local = {}
     for project, pins in bindings().items():
         patch = selected.get(project, {})
-        error = f"incomplete {project.title()} patch in {config}, see .cargo/optics-local.toml"
+        error = f"incomplete {project.title()} patch in {config}, see .cargo/local.toml.example"
         if not pins or not isinstance(patch, dict):
             raise ValueError(error)
         for name in pins:

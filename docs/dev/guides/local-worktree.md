@@ -1,12 +1,19 @@
 # Local worktree
 
+Keep machine-specific paths in `.cargo/config.toml` in the linked
+worktree. The shared `.cargo/local.toml.example` is a setup template.
+When upgrading, preserve any edits to the old template in the ignored
+copy before pulling. Check `git check-ignore -v .cargo/config.toml`
+and review `git diff --cached -- .cargo Cargo.lock` before promoting changes
+to `main`.
+
 Use one repository with a primary checkout on `main` and a linked checkout on `local`. Both consume the same tracked dependency declarations. The local worktree alone overrides both graphics sources. Keep a separate Cargo target directory in each checkout.
 
 | Component | main | local |
 | --- | --- | --- |
 | Rust bindings | Git commits pinned in Cargo.toml and Cargo.lock | Optics and Portico crates |
 | Native libraries | Verified static installation in the user cache | Shared libraries in both Meson builds |
-| Cargo config | No source overrides | Ignored copy of [the template](../../../.cargo/optics-local.toml) |
+| Cargo config | No source overrides | Ignored copy of [the template](../../../.cargo/local.toml.example) |
 | Cargo.lock | Reviewed release graph | Patched working copy, never staged |
 
 ## Workspace setup
@@ -46,7 +53,7 @@ Setup enables the repository hook for the current worktree only. On local it cre
 
 ## Daily development
 
-Run `python3 -B scripts/dev.py doctor` for read-only graph verification. Session builds use locked metadata. After changing a binding or updating the template, review the ignored config and rerun setup explicitly. Compare it with `git diff --no-index .cargo/optics-local.toml .cargo/config.toml`. Preserve personal settings when updating the patch. Never hide changes with index flags.
+Run `python3 -B scripts/dev.py doctor` for read-only graph verification. Session builds use locked metadata. After changing a binding or updating the template, review the ignored config and rerun setup explicitly. Compare it with `git diff --no-index .cargo/local.toml.example .cargo/config.toml`. Preserve personal settings when updating the patch. Never hide changes with index flags.
 
 Use [the session launchers](setup.md#session-builds) or run:
 

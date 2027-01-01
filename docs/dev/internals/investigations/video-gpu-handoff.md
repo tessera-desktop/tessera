@@ -45,7 +45,7 @@ git rev-parse HEAD
 git -C ../optics status -sb
 git -C ../optics rev-parse HEAD
 git config --get core.hooksPath
-cmp .cargo/optics-local.toml .cargo/config.toml
+cmp .cargo/local.toml.example .cargo/config.toml
 meson compile -C ../optics/build
 ./scripts/run-drm-session.sh --build-only --profile release-fast
 cargo tree -i optics-gfx
