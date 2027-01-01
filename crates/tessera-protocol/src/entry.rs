@@ -162,6 +162,7 @@ impl EntryCall {
                 SettingsAction::SetDisplayTopology { .. } => "display.set_topology",
                 SettingsAction::ConfirmDisplay => "display.confirm",
                 SettingsAction::SetIdle { .. } => "settings.set_power_profiles",
+                SettingsAction::SetShortcuts { .. } => "settings.set_shortcuts",
                 SettingsAction::SetHotZones { .. } => "settings.set_hot_zones",
                 SettingsAction::SetSounds { .. } => "settings.set_sounds",
                 SettingsAction::SetDock { .. } => "settings.set_dock",
@@ -183,6 +184,8 @@ impl EntryCall {
                 Command::System { action } => system_action_risk(action),
                 _ => EntryRisk::Reversible,
             },
+            // Changing session shortcuts can reassign lock and quit.
+            Self::Settings(SettingsAction::SetShortcuts { .. }) => EntryRisk::Sensitive,
             Self::Settings(_) => EntryRisk::Reversible,
         }
     }
@@ -722,6 +725,7 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
         | "display.set_mode"
         | "display.set_topology"
         | "settings.set_power_profiles"
+        | "settings.set_shortcuts"
         | "settings.set_hot_zones"
         | "settings.set_sounds"
         | "settings.set_dock"
@@ -732,6 +736,7 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
                 "display.set_mode" => "SetDisplay",
                 "display.set_topology" => "SetDisplayTopology",
                 "settings.set_power_profiles" => "SetIdle",
+                "settings.set_shortcuts" => "SetShortcuts",
                 "settings.set_hot_zones" => "SetHotZones",
                 "settings.set_sounds" => "SetSounds",
                 "settings.set_dock" => "SetDock",
@@ -742,8 +747,10 @@ pub fn decode_entry(id: &str, params: Value) -> Result<EntryCall, String> {
                 Value::Object(map) => map,
                 _ => return Err(format!("entry '{id}' requires a JSON object payload")),
             };
-            obj.entry("type".to_string())
-                .or_insert_with(|| Value::String(tag.to_string()));
+            if obj.get("type").is_some_and(|value| value != tag) {
+                return Err(format!("settings type does not match entry '{id}'"));
+            }
+            obj.insert("type".into(), Value::String(tag.into()));
             let action: SettingsAction = serde_json::from_value(Value::Object(obj))
                 .map_err(|e| format!("invalid settings payload for '{id}': {e}"))?;
             action.validate().map_err(str::to_owned)?;
@@ -1545,6 +1552,33 @@ pub fn catalog() -> Vec<EntryDescriptor> {
             }),
         ),
         desc(
+            "settings.set_shortcuts",
+            "settings",
+            EntryKind::Action,
+            EntryRisk::Sensitive,
+            cap_session(),
+            "Replace the global keyboard shortcuts. Use the bindings from settings as a starting point.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "bindings": {
+                        "type": "array",
+                        "maxItems": 256,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "mods": {"type":"integer", "description":"Mask of Shift 1, Ctrl 4, Alt 8 and Super 64."},
+                                "keysym": {"type":"integer", "description":"XKB keysym, lowercase for letters."},
+                                "action": {"type":"string"}
+                            },
+                            "required":["mods", "keysym", "action"]
+                        }
+                    }
+                },
+                "required": ["bindings"]
+            }),
+        ),
+        desc(
             "settings.set_hot_zones",
             "settings",
             EntryKind::Action,
@@ -1700,6 +1734,7 @@ pub fn required_actor_capability(id: &str) -> Option<ActorCapability> {
         "settings.set_preferences" => Some(Cap::WriteSettingsPreferences),
         "settings.set_input" => Some(Cap::WriteSettingsInput),
         "settings.set_power_profiles" => Some(Cap::WriteSettingsIdle),
+        "settings.set_shortcuts" => Some(Cap::WriteSettingsShortcuts),
         "settings.set_hot_zones" => Some(Cap::WriteSettingsHotZones),
         "settings.set_sounds" => Some(Cap::WriteSettingsSounds),
         "settings.set_dock" => Some(Cap::WriteSettingsDock),
@@ -1941,6 +1976,9 @@ mod tests {
             }),
             EntryCall::Command(Command::Quit),
             EntryCall::Settings(SettingsAction::ConfirmDisplay),
+            EntryCall::Settings(SettingsAction::SetShortcuts {
+                bindings: SettingsSnapshot::default().shortcuts,
+            }),
         ];
 
         for call in samples {
@@ -1996,5 +2034,12 @@ mod tests {
         }
 
         assert!(decode_entry("unknown.verb", json!({})).is_err());
+        assert!(
+            decode_entry(
+                "settings.set_input",
+                json!({"type": "SetShortcuts", "bindings": []})
+            )
+            .is_err()
+        );
     }
 }

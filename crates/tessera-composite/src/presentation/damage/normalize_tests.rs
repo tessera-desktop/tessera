@@ -15,6 +15,29 @@ fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
     Rect::new(x, y, w, h)
 }
 
+#[test]
+fn one_nonempty_rectangle_reuses_the_input_storage() {
+    let output = r(0, 0, 3072, 1920);
+    for input in [vec![output], vec![r(0, 0, 0, 10), output, r(0, 0, 5, 0)]] {
+        let storage = input.as_ptr();
+        let normalized = normalize_damage_rects(input);
+        assert_eq!(normalized, [output]);
+        assert_eq!(normalized.as_ptr(), storage);
+    }
+}
+
+#[test]
+fn early_overflow_preserves_the_unvisited_tail() {
+    let mut input: Vec<_> = (0..MAX_FRAME_DAMAGE_RECTS * 4 + 1)
+        .map(|i| r(2 * i as i32, 0, 1, 1))
+        .collect();
+    let tail = r(0, 1919, 3072, 1);
+    input.push(tail);
+    let normalized = normalize_damage_rects(input);
+    assert_eq!(normalized.len(), 2);
+    assert_eq!(normalized[1], tail);
+}
+
 /// Rectangles that already are pairwise disjoint are returned unchanged, in
 /// the canonical order. This is the steady state and must never pay for the
 /// ladder below.

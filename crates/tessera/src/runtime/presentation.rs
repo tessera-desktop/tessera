@@ -22,6 +22,24 @@ pub(super) use output_pass::{
 };
 
 impl CompositorRuntime<'_> {
+    /// A KMS cursor update samples no client content. Keep callback-only
+    /// clients paced even while VRR is deferring the next pointer update.
+    fn cursor_outcome(
+        &mut self,
+        deferred_until: Option<std::time::Instant>,
+    ) -> PresentationOutcome {
+        let callbacks_sent = self.presentation.frame_callbacks_allowed()
+            && self.server.frame_callbacks_pending()
+            && self
+                .server
+                .send_frame_callbacks(self.server.monotonic_ms(), PresentedSurfaces::Nothing)
+                > 0;
+        PresentationOutcome::CursorOnly {
+            deferred_until,
+            callbacks_sent,
+        }
+    }
+
     /// All submission paths share one boundary between callback pacing and
     /// display completion. Resolve receipts only for sampled client requests.
     pub(super) fn notify_submission(
@@ -84,21 +102,6 @@ impl CompositorRuntime<'_> {
         }
     }
 
-    /// Land a pointer-motion cursor update on the hardware cursor plane
-    /// without rendering a frame.
-    ///
-    /// This is the out-of-band half of the pointer fast path
-    /// (ADR-0101): the backend's cursor-only atomic commit is independent
-    /// of an in-flight primary-plane flip, so it is issued directly from
-    /// the input path while a composite frame is still owned by KMS. The
-    /// render transaction (`render_and_present`) performs the same commit
-    /// when it reaches presentation with no other damage, which keeps the
-    /// two halves consistent without a shared baseline protocol.
-    ///
-    /// Returns `Ok(false)` when the cursor plane was not updated (software
-    /// cursor, session locked, sprite unavailable, or the plane hidden) —
-    /// callers must not treat that as an error, the composite path repaints
-    /// the software cursor as before.
     /// Compute per-output CRTC-local physical cursor placements through
     /// `OutputGeometry::logical_point_to_physical` (ADR-0273, `[INV-ARCH-169]`).
     fn hardware_cursor_placements(
@@ -340,21 +343,13 @@ impl CompositorRuntime<'_> {
         );
         let mut damage = assessed_damage.output;
         let mut primary_damage = assessed_damage.primary_output;
-        let agent_glow_active = !session_locked
-            && !self.capture.aperture_freeze.active()
-            && self
-                .server
-                .interaction_domain_snapshot()
-                .interaction_domains
-                .iter()
-                .any(|d| {
-                    d.state == tessera_authority::interaction_domain::InteractionDomainState::Active
-                });
         let glow_now = std::time::Instant::now();
         let reduced_motion = self.config.as_ref().is_some_and(|c| c.ui.reduced_motion);
         if self.workspace_glow.advance(
             glow_now,
-            agent_glow_active,
+            !session_locked
+                && !self.capture.aperture_freeze.active()
+                && self.shell.has_active_agent(),
             self.interaction_domains.interaction_domain_damage_sequence,
             reduced_motion,
         ) {
@@ -385,16 +380,14 @@ impl CompositorRuntime<'_> {
         if ink_revision != self.last_ink_revision {
             let current_bounds: Vec<tessera_primitives::Rect> = self
                 .shell
-                .ink_strokes()
-                .iter()
-                .filter_map(|s| s.logical_bounds())
+                .ink_bounds()
                 .filter_map(|r| {
                     tessera_composite::presentation::logical_to_physical(r, scale, physical_size)
                 })
                 .collect();
             let mut stroke_damage_rects =
-                std::mem::replace(&mut self.last_ink_bounds, current_bounds.clone());
-            stroke_damage_rects.extend(current_bounds);
+                std::mem::replace(&mut self.last_ink_bounds, current_bounds);
+            stroke_damage_rects.extend_from_slice(&self.last_ink_bounds);
             self.last_ink_revision = ink_revision;
             if !stroke_damage_rects.is_empty() {
                 let stroke_damage = FrameDamage::from_rects(stroke_damage_rects);
@@ -435,14 +428,17 @@ impl CompositorRuntime<'_> {
             let now = std::time::Instant::now();
             let on_vrr = self.pointer_on_vrr_output();
             let refresh_interval = self.presentation_interval();
+            // Check before touching KMS. A cursor-only NONBLOCK commit
+            // itself requests no page-flip event and cannot own the domain.
+            let pending = self.backend_presentation_pending();
             if let tessera_composite::presentation::CursorCommitDecision::Defer(deadline) = self
                 .bypass
                 .vrr_cursor_throttle
-                .allow_cursor_only_commit(now, on_vrr, false, refresh_interval)
+                .allow_cursor_only_commit(now, on_vrr, pending, refresh_interval)
             {
                 self.drain_shell_chrome_events();
                 return Ok(match deadline {
-                    Some(at) => PresentationOutcome::RetryAt { at },
+                    Some(at) => self.cursor_outcome(Some(at)),
                     None => PresentationOutcome::Retry {
                         wait: RetryWait::BackendEvent,
                     },
@@ -457,14 +453,7 @@ impl CompositorRuntime<'_> {
             match cursor_commit_res {
                 Ok(()) => {
                     self.bypass.vrr_cursor_throttle.note_cursor_commit(now);
-                    self.bypass.last_submission_was_cursor_only = true;
-                    // A cursor-plane commit redraws no client content: it must
-                    // pace clients via `wl_callback.done` without claiming any
-                    // surface was presented.
-                    self.server.send_frame_callbacks(
-                        self.server.monotonic_ms(),
-                        PresentedSurfaces::Nothing,
-                    );
+                    let outcome = self.cursor_outcome(None);
                     self.damage.last_presented_cursor = Some((cursor_shape, cursor_hidden));
                     self.damage.last_presented_client_cursor = client_cursor_key;
                     self.damage.last_presented_cursor_position = Some(cursor_position);
@@ -476,7 +465,7 @@ impl CompositorRuntime<'_> {
                     self.renderer.begin_frame();
                     self.frame_count += 1;
                     self.drain_shell_chrome_events();
-                    return Ok(PresentationOutcome::Submitted);
+                    return Ok(outcome);
                 }
                 Err(HostError::Drm(DrmError::CursorFallback)) => {
                     // The backend disabled the cursor plane. Repaint this

@@ -972,7 +972,7 @@ fn full_sidebar_and_open_menu_submit_in_one_gpu_pass() {
     let surface = optics_gfx::Surface::offscreen(&device, 1080, 760).unwrap();
     let mut canvas = optics_gfx::Canvas::new(&surface).unwrap();
     // SAFETY: the device outlives the UI and all its snapshots.
-    let mut ui = unsafe { portico_ui::Ui::with_device(device.as_raw().cast()) }.unwrap();
+    let mut ui = unsafe { portico_ui::Ui::with_device(device.as_raw()) }.unwrap();
     tessera_design::icons::install(&mut ui).unwrap();
     let mut host = connected();
     let locale = Localizer::new("en-US");
@@ -1000,7 +1000,7 @@ fn full_sidebar_and_open_menu_submit_in_one_gpu_pass() {
         .begin_session(&mut frame, optics_gfx::CanvasPassOptions::default())
         .unwrap();
     // SAFETY: the canvas pass is open on the same device as the snapshot.
-    unsafe { snapshot.submit(pass.as_raw().cast()).unwrap() };
+    unsafe { snapshot.submit(pass.as_raw()).unwrap() };
     pass.end().unwrap();
     frame.submit().unwrap().present().unwrap();
 }
@@ -1716,4 +1716,61 @@ fn privacy_expands_and_confirms_before_revoking() {
     press(PrivacyRevokeAll);
     assert_eq!(press(PrivacyRevokeAll), 0);
     assert_eq!(press(PrivacyRefresh), 0);
+}
+
+#[test]
+fn shortcut_edit_is_local_validated_and_applied_once() {
+    use tessera_desktop::keybind::Action;
+    use tessera_primitives::input::{Mods, XKB_KEY_Left, XKB_KEY_Print};
+    let mut host = connected();
+    assert!(host.navigate("shortcuts"));
+    let locale = Localizer::new("en-US");
+    let size = (1080., 820.);
+    let mut ui = portico_ui::Ui::headless().unwrap();
+    let idle = portico_ui::Input::new(size, 0.016);
+    present(&mut ui, &mut host, &idle, size, &locale);
+    let mut nodes = present(&mut ui, &mut host, &idle, size, &locale);
+    let mut click = |host: &mut SettingsHost, name: &str| {
+        let at = center(
+            nodes
+                .iter()
+                .find(|node| node.role != A11yRole::Label && node.name.as_deref() == Some(name))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "missing {name} in {:?}",
+                        nodes.iter().map(|n| n.name.as_deref()).collect::<Vec<_>>()
+                    )
+                }),
+        );
+        nodes = click_at(&mut ui, host, at, size, &locale);
+    };
+    click(&mut host, "Toggle Ink editing · Super + PrintScreen");
+    click(&mut host, "Super");
+    assert_eq!(
+        host.modules.draft_state(host.selected()),
+        DraftState::Invalid(Message::ShortcutDuplicate)
+    );
+    assert!(!host.has_outbox());
+    click(&mut host, "Ctrl");
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Dirty);
+    click(&mut host, locale.text(Message::WallpaperDefault));
+    assert_eq!(host.modules.draft_state(host.selected()), DraftState::Clean);
+    click(&mut host, "Ctrl");
+    click(&mut host, locale.text(Message::ShortcutKey));
+    click(&mut host, "Left");
+    assert!(!host.has_outbox());
+    click(&mut host, locale.text(Message::SettingsApply));
+    let out = host.take_outbox();
+    let [(Some(1), SettingsAction::SetShortcuts { bindings })] = out.as_slice() else {
+        panic!("unexpected edit {out:?}");
+    };
+    let mut expected = snapshot(1).shortcuts;
+    let ink = expected
+        .iter_mut()
+        .find(|b| b.action == Action::ToggleInk)
+        .unwrap();
+    assert_eq!(ink.keysym, XKB_KEY_Print);
+    ink.mods = Mods::CTRL | Mods::SUPER;
+    ink.keysym = XKB_KEY_Left;
+    assert_eq!(*bindings, expected);
 }

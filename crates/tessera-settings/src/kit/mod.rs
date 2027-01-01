@@ -700,6 +700,10 @@ impl<'k> Group<'_, '_, 'k> {
         (self.kit.width - 2.0 * metrics().row_pad_x).max(1.0)
     }
 
+    pub(crate) fn caption_width(&self, label: &str) -> f32 {
+        self.kit.measure(self.f, label, self.kit.caption_size())
+    }
+
     /// Whether `trailing` px of controls would crowd a row's title, so the
     /// row stacks the controls beneath it.
     fn stacks(&self, trailing: f32) -> bool {

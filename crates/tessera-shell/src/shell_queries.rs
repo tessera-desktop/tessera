@@ -21,6 +21,21 @@ pub(super) fn push_damage(regions: &mut Vec<tessera_primitives::Rect>, rect: por
 }
 
 impl Shell {
+    /// Read the snapshot shared by frame sync, IPC actions and chrome updates.
+    /// Human and secure domains never light the agent activity indicator.
+    pub fn has_active_agent(&self) -> bool {
+        use tessera_authority::interaction_domain::{
+            InteractionDomainKind, InteractionDomainState,
+        };
+        self.interaction_domains
+            .interaction_domains
+            .iter()
+            .any(|domain| {
+                domain.kind == InteractionDomainKind::Agent
+                    && domain.state == InteractionDomainState::Active
+            })
+    }
+
     /// Whether any registered component currently captures keyboard input.
     pub fn captures_keyboard(&self) -> bool {
         self.keyboard_owner().is_some()

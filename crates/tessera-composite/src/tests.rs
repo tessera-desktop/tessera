@@ -69,7 +69,12 @@ impl OffscreenTarget {
     }
 
     pub(super) fn pixels(&self) -> Vec<u8> {
-        let mut pixels = vec![0; (self.size.0 * self.size.1 * 4) as usize];
+        let mut pixels = vec![
+            0;
+            optics_gfx::ReadbackRegion::full(self.size.0, self.size.1)
+                .byte_len()
+                .unwrap()
+        ];
         self.surface.read_pixels(&mut pixels).unwrap();
         pixels
     }
@@ -500,6 +505,36 @@ fn shm_frame<'a>(
         opaque_region: None,
         color: None,
     }
+}
+
+#[test]
+fn empty_passes_leave_the_canvas_clear_and_unlisted_frames_uncached() {
+    let device = optics_gfx::Device::new(true, &[], &[], 2).unwrap();
+    let mut target = OffscreenTarget::new(&device, (4, 2), 1.0, true);
+    let mut hidden = shm_frame(4, 2, Default::default(), &[], true);
+    hidden.pixels = tessera_primitives::SurfaceBytes::Cpu(&[255; 32]);
+    let hidden = std::slice::from_ref(&hidden);
+    let mut frame = target.surface.begin_frame().unwrap();
+    let session = target
+        .canvas
+        .begin_session(
+            &mut frame,
+            optics_gfx::CanvasPassOptions {
+                clear: Some(optics_gfx::rgba(0, 0, 0, 255)),
+                damage: vec![],
+            },
+        )
+        .unwrap();
+    let renderer = &mut target.renderer;
+    renderer.draw_toplevels(&device, &session, &[], (0.0, 0.0));
+    renderer.draw_dmabuf_toplevels(&device, &session, &[], (0.0, 0.0));
+    renderer.draw_surfaces_ordered(&device, &session, &[], hidden, &[]);
+    renderer.draw_surfaces_ordered(&device, &session, &[1], &[], &[]);
+    renderer.draw_surfaces_ordered(&device, &session, &[2], hidden, &[]);
+    assert!(renderer.cache.is_empty());
+    session.end().unwrap();
+    frame.submit().unwrap().present().unwrap();
+    assert_eq!(target.pixels(), [0, 0, 0, 255].repeat(8));
 }
 
 #[test]
@@ -977,7 +1012,12 @@ fn opaque_rounded_preview_three_band_split_matches_unsplit_pixels() {
         renderer.draw_preview_window(&device, &session, &batch, WindowId(1), &map, style);
         session.end().unwrap();
         frame.submit().unwrap().present().unwrap();
-        let mut out = vec![0u8; (surf_w * surf_h * 4) as usize];
+        let mut out = vec![
+            0u8;
+            optics_gfx::ReadbackRegion::full(surf_w, surf_h)
+                .byte_len()
+                .unwrap()
+        ];
         surface.read_pixels(&mut out).unwrap();
         out
     };

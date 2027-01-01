@@ -1142,10 +1142,7 @@ mod tests {
             let w = (360.0 * scale) as u32;
             let h = (140.0 * scale) as u32;
             let mut canvas = optics_gfx::Canvas::new_cpu(w, h, 1.0).unwrap();
-            let clear = u32::from(bg[3]) << 24
-                | u32::from(bg[0]) << 16
-                | u32::from(bg[1]) << 8
-                | u32::from(bg[2]);
+            let clear = optics_gfx::rgba(bg[0], bg[1], bg[2], bg[3]);
             let pass = canvas
                 .begin_session(
                     (),
@@ -1155,10 +1152,7 @@ mod tests {
                     },
                 )
                 .unwrap();
-            // SAFETY: `pass` is an active CPU pass for this headless UI.
-            unsafe {
-                scene.draw(pass.as_raw().cast(), (0.0, 0.0)).unwrap();
-            }
+            scene.draw(&pass, (0.0, 0.0)).unwrap();
             pass.end().unwrap();
             let (_, _, _, pixels) = canvas.read_pixels().unwrap();
 

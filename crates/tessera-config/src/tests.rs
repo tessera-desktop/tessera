@@ -2689,3 +2689,105 @@ remember_size = "{name}"
         assert!(Config::parse(&text.replacen(name, "invalid", 1)).is_err());
     }
 }
+
+#[test]
+fn shortcut_edits_replace_chords_retain_aliases_and_reset_to_defaults() {
+    use tessera_primitives::input::XKB_KEY_Print;
+    let path = temp_config_path("shortcuts");
+    let original = r#"schema_version = 2
+# Keep this customization
+[[keybind]]
+mods = ["win"]
+key = "K"
+action = "togglepivot" # Alias
+
+[ui]
+reduced_motion = true # Keep me
+"#;
+    std::fs::write(&path, original).unwrap();
+    let store = ConfigStore::new(&path);
+    let mut bindings = store
+        .load()
+        .unwrap()
+        .unwrap()
+        .keymap()
+        .0
+        .effective_bindings();
+    let ink = bindings
+        .iter_mut()
+        .find(|b| b.action == Action::ToggleInk)
+        .unwrap();
+    ink.mods = M::CTRL | M::ALT;
+    ink.keysym = b'i' as u32;
+    store
+        .apply(ConfigEdit::SetShortcuts {
+            bindings: bindings.clone(),
+        })
+        .unwrap();
+    let config = store.load().unwrap().unwrap();
+    assert!(!config.keybind_defaults);
+    let (map, diagnostics) = config.keymap();
+    assert!(diagnostics.is_empty());
+    assert_eq!(map.effective_bindings(), bindings);
+    assert_eq!(map.match_key(M::SUPER, XKB_KEY_Print), None);
+    assert_eq!(
+        map.match_key(M::NONE, XKB_KEY_Print),
+        Some(Action::Aperture)
+    );
+    assert_eq!(
+        map.match_key(M::CTRL | M::ALT, b'i' as u32),
+        Some(Action::ToggleInk)
+    );
+    assert_eq!(
+        map.match_key(M::SUPER, b'k' as u32),
+        Some(Action::TogglePivot)
+    );
+    let edited = std::fs::read_to_string(&path).unwrap();
+    assert!(edited.contains("# Alias"));
+    assert!(edited.contains("# Keep me"));
+
+    let defaults = Keymap::defaults().effective_bindings();
+    store
+        .apply(ConfigEdit::SetShortcuts {
+            bindings: defaults.clone(),
+        })
+        .unwrap();
+    let config = store.load().unwrap().unwrap();
+    assert!(config.keybind_defaults);
+    assert!(config.keybinds.is_empty());
+    assert_eq!(config.keymap().0.effective_bindings(), defaults);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Keep me")
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn shortcut_edits_refuse_invalid_bindings_without_changing_the_file() {
+    let path = temp_config_path("invalid-shortcuts");
+    let store = ConfigStore::new(&path);
+    let defaults = Keymap::defaults().effective_bindings();
+    let invalid = "schema_version = 2\n[[keybind]]\nkey = 'unknown'\naction = 'pivot'\n";
+    std::fs::write(&path, invalid).unwrap();
+    assert!(
+        store
+            .apply(ConfigEdit::SetShortcuts {
+                bindings: defaults.clone()
+            })
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+    let valid = "schema_version = 2\n";
+    std::fs::write(&path, valid).unwrap();
+    assert!(
+        store
+            .apply(ConfigEdit::SetShortcuts {
+                bindings: vec![defaults[0]; 2]
+            })
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), valid);
+    let _ = std::fs::remove_file(path);
+}

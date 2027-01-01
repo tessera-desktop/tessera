@@ -5,7 +5,7 @@ use mpris::{MediaSnapshot, Request};
 use tessera_design::icons::Glyph;
 use tessera_mpris::Loop;
 
-fn player_icon(icons: &IconSet, player: &mpris::MediaSnapshot) -> Option<*mut c_void> {
+fn player_icon<'a>(icons: &'a IconSet, player: &mpris::MediaSnapshot) -> Option<&'a IconTexture> {
     [&player.desktop_entry, &player.identity, &player.player]
         .into_iter()
         .filter(|key| !key.is_empty())
@@ -74,14 +74,14 @@ impl Dial {
                     .cross(Align::Center)
                     .show(|f| {
                         if let Some(cover) = &self.cover {
-                            // SAFETY: the panel owns this upload through the frame.
-                            unsafe {
-                                f.image_rounded(cover.as_raw().cast(), MEDIA_ART, MEDIA_ART, 10.0)
-                            };
-                        } else if let Some(icon) = player_icon(&self.icons, snapshot) {
-                            // SAFETY: the current app catalog owns this texture until
-                            // a new catalog is delivered between frames.
-                            unsafe { f.image(icon.cast(), MEDIA_ART, MEDIA_ART) };
+                            f.picture(cover)
+                                .size(MEDIA_ART, MEDIA_ART)
+                                .corner_radius(10.0)
+                                .show();
+                        } else if let Some(image) =
+                            player_icon(&self.icons, snapshot).and_then(IconTexture::image)
+                        {
+                            f.picture(image).size(MEDIA_ART, MEDIA_ART).show();
                         } else {
                             f.centered(MEDIA_ART, MEDIA_ART, |f| {
                                 f.icon(Glyph::Headphones.id(), 28.0)
@@ -526,23 +526,27 @@ impl Controls<'_> {
 }
 #[test]
 fn desktop_entry_takes_priority_over_player_name_and_generic_icon() {
-    let app = std::ptr::dangling_mut::<u8>().cast();
-    let name = std::ptr::dangling_mut::<u16>().cast();
-    let fallback = std::ptr::dangling_mut::<u32>().cast();
-    let icons = IconSet::from_raw_with_default(
-        [("google-chrome".into(), app), ("chrome".into(), name)].into(),
-        Some(fallback),
+    let app = IconTexture::stub(1);
+    let name = IconTexture::stub(2);
+    let fallback = IconTexture::stub(3);
+    let icons = IconSet::with_default(
+        [
+            ("google-chrome".into(), app.clone()),
+            ("chrome".into(), name.clone()),
+        ]
+        .into(),
+        Some(fallback.clone()),
     );
     let mut player = mpris::MediaSnapshot {
         desktop_entry: "Google-Chrome.desktop".into(),
         identity: "Chrome".into(),
         ..Default::default()
     };
-    assert_eq!(player_icon(&icons, &player), Some(app));
+    assert_eq!(player_icon(&icons, &player), Some(&app));
     player.desktop_entry.clear();
-    assert_eq!(player_icon(&icons, &player), Some(name));
-    let chrome_only = IconSet::from_raw([("google-chrome".into(), app)].into());
-    assert_eq!(player_icon(&chrome_only, &player), Some(app));
+    assert_eq!(player_icon(&icons, &player), Some(&name));
+    let chrome_only = IconSet::new([("google-chrome".into(), app.clone())].into());
+    assert_eq!(player_icon(&chrome_only, &player), Some(&app));
     player.identity.clear();
-    assert_eq!(player_icon(&icons, &player), Some(fallback));
+    assert_eq!(player_icon(&icons, &player), Some(&fallback));
 }

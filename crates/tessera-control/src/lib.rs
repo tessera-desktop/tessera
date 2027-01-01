@@ -1909,6 +1909,44 @@ struct DoctorReport {
     host: sys_metrics::HostMetricsSnapshot,
 }
 
+fn watchdog_finding(
+    frame: &tessera_protocol::FrameStatsSnapshot,
+) -> Option<tessera_telemetry::Finding> {
+    use tessera_telemetry::{Finding, Severity};
+
+    if frame.stall_frames == 0 {
+        return None;
+    }
+    // The stall count is cumulative. max_us only describes the rolling
+    // window, and each retained stall carries its own watchdog threshold.
+    let over_budget = frame.watchdog_budget_us != 0 && frame.max_us > frame.watchdog_budget_us;
+    let mut detail = format!("{} stalls since startup.", frame.stall_frames);
+    if let Some(last) = frame.recent_slow_frames.last() {
+        detail.push_str(&format!(
+            " Latest recorded stall at +{:.2}s took {:.2} ms (budget {:.2} ms, path {}).",
+            last.since_start_ms as f64 / 1000.0,
+            last.total_us as f64 / 1000.0,
+            last.budget_us as f64 / 1000.0,
+            last.path,
+        ));
+    }
+    Some(Finding {
+        code: "compositor.watchdog_stalls".into(),
+        severity: if over_budget {
+            Severity::Critical
+        } else {
+            Severity::Warning
+        },
+        title: if over_budget {
+            "Rolling frame maximum exceeds the watchdog budget"
+        } else {
+            "Compositor has a history of watchdog stalls"
+        }
+        .into(),
+        detail,
+    })
+}
+
 fn dispatch_doctor(socket: &Path, json: bool) -> Result<String, CliError> {
     let mut client = owner_client(socket, query_caps()).map_err(connect_err)?;
     let mut sampler = sys_metrics::HostMetricsSampler::new();
@@ -1916,19 +1954,7 @@ fn dispatch_doctor(socket: &Path, json: bool) -> Result<String, CliError> {
     let host = sampler.sample(frame.compositor_pid);
 
     let mut findings = Vec::new();
-    if frame.stall_frames > 0 {
-        findings.push(tessera_telemetry::Finding {
-            code: "compositor.watchdog_stalls".into(),
-            severity: tessera_telemetry::Severity::Critical,
-            title: "Compositor frame watchdog stalls recorded".into(),
-            detail: format!(
-                "{} stall frame(s) exceeded {:.1} ms budget (worst {:.2} ms).",
-                frame.stall_frames,
-                frame.watchdog_budget_us as f64 / 1000.0,
-                frame.max_us as f64 / 1000.0,
-            ),
-        });
-    }
+    findings.extend(watchdog_finding(&frame));
     if frame.max_retry_streak >= 4 {
         findings.push(tessera_telemetry::Finding {
             code: "drm.retry_streak".into(),
@@ -1964,7 +1990,7 @@ fn dispatch_doctor(socket: &Path, json: bool) -> Result<String, CliError> {
             code: "sched.not_realtime".into(),
             severity: tessera_telemetry::Severity::Warning,
             title: "Compositor frame thread is not running realtime".into(),
-            detail: "Frame thread policy is SCHED_OTHER; check RLIMIT_RTPRIO drop-in.".into(),
+            detail: "Frame thread uses SCHED_OTHER. Check the session log for SIGXCPU demotion or a failed realtime scheduling request.".into(),
         });
     }
 
@@ -1981,9 +2007,12 @@ fn dispatch_doctor(socket: &Path, json: bool) -> Result<String, CliError> {
     };
     Ok(render(&report, json, |r| {
         let mut s = format!(
-            "Tessera Doctor [{}] — {} frames (path: {}, p99 {:.2}ms, max {:.2}ms, stalls {}, retries {})\n",
+            "Tessera Doctor [{}] — {} frames since startup (stalls {}, retries {}), last {} frames (path: {}, p99 {:.2}ms, max {:.2}ms)\n",
             r.overall.label(),
             r.frame.total_frames,
+            r.frame.stall_frames,
+            r.frame.retry_frames,
+            r.frame.window_frames,
             if r.frame.last_path.is_empty() {
                 "unknown"
             } else {
@@ -1991,8 +2020,6 @@ fn dispatch_doctor(socket: &Path, json: bool) -> Result<String, CliError> {
             },
             r.frame.p99_us as f64 / 1000.0,
             r.frame.max_us as f64 / 1000.0,
-            r.frame.stall_frames,
-            r.frame.retry_frames,
         );
         if r.findings.is_empty() {
             s.push_str("  verdict: Session looks healthy. Use `tessera diagnose` for live multi-facet capture.");
@@ -2641,6 +2668,35 @@ mod tests {
         assert!(rendered.contains("recent slow frames:"));
         assert!(rendered.contains("DP-1 (CRTC 42) | flip #5 | commit-to-flip 2.00ms"));
         assert!(rendered.contains("commit=130.0"));
+    }
+
+    #[test]
+    fn doctor_separates_watchdog_history_from_rolling_maximum() {
+        let mut frame = tessera_protocol::FrameStatsSnapshot {
+            window_frames: 256,
+            watchdog_budget_us: 100_000,
+            max_us: 1_500,
+            ..Default::default()
+        };
+        assert!(watchdog_finding(&frame).is_none());
+        frame.stall_frames = 248;
+        frame
+            .recent_slow_frames
+            .push(tessera_protocol::SlowFrameEntry {
+                total_us: 140_000,
+                budget_us: 90_000,
+                path: "composited".into(),
+                ..Default::default()
+            });
+        let history = watchdog_finding(&frame).unwrap();
+        assert_eq!(history.severity, tessera_telemetry::Severity::Warning);
+        assert!(history.detail.contains("140.00 ms (budget 90.00 ms"));
+        assert!(!history.detail.contains("1.50 ms"));
+        frame.max_us = 140_000;
+        assert_eq!(
+            watchdog_finding(&frame).unwrap().severity,
+            tessera_telemetry::Severity::Critical
+        );
     }
 
     #[test]

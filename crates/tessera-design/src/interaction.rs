@@ -2,7 +2,7 @@
 //! clock. Portico owns retained values, focus traversal and interpolation.
 //! Components supply hit tests, stable identities and semantic state.
 
-use portico_ui::{Color, CursorHint, Frame, Response, Style, Ui};
+use portico_ui::{Color, CursorHint, Frame, Response, Style, UiContext};
 use tessera_theme::Semantic;
 
 use crate::colors::opaque;
@@ -71,7 +71,7 @@ impl From<CursorHint> for CursorShape {
 
 /// Apply once when the preference changes. Never reset a running caret on
 /// every frame. The same setting also snaps Frame::approach animations.
-pub fn configure_motion(ui: &mut Ui, reduced: bool) {
+pub fn configure_motion(ui: &mut UiContext<'_>, reduced: bool) {
     if ui.reduced_motion() != reduced {
         ui.set_reduced_motion(reduced);
         ui.set_caret_blink(if reduced {
@@ -350,10 +350,10 @@ impl crate::DialColors {
 mod tests {
     use super::*;
     use crate::{Design, DialColors};
-    use portico_ui::{Input, LayoutOpts, MouseButton};
+    use portico_ui::{Input, LayoutOpts, MouseButton, Ui};
 
     #[test]
-    fn manual_feedback_tracks_optics_and_releases_the_frame_clock() {
+    fn manual_feedback_tracks_portico_and_releases_the_frame_clock() {
         let mut ui = Ui::headless().unwrap();
         let policy = Design::light().interaction;
         let mut input = Input::new((128., 128.), 1. / 60.);

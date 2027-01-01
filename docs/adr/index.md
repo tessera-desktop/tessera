@@ -371,3 +371,5 @@ fit together, see [Architecture](../explanation/architecture.md).
 | [0362](0362-dock-edge-and-hot-zone.md) | One edge for the Dock and its hot zone | Accepted |
 | [0363](0363-mpris-controller.md) | MPRIS controller ownership and Dial media controls (extends [0349](0349-modular-shell-chrome-crates-and-component-previews.md)) | Accepted |
 | [0364](0364-on-demand-wireless-discovery-and-event-driven-radio-services.md) | On-demand wireless discovery, orthogonal scan state, and zero-polling radio services (amends [0162](0162-wireless-network-subsystem-and-iwd-bridge.md), [0175](0175-bluetooth-peripheral-subsystem-and-bluez-bridge.md), [0242](0242-networkmanager-owns-station-networking-behind-a-neutral-service.md), [0339](0339-out-of-process-bluetooth-service.md)) | Accepted |
+| [0365](0365-desktop-ink-and-keyboard-bindings.md) | Desktop Ink and editable keyboard bindings | Draft |
+| [0366](0366-ink-component-and-rendering.md) | Ink component and shared stroke rendering (amends [0349](0349-modular-shell-chrome-crates-and-component-previews.md)) | Draft |

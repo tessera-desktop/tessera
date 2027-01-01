@@ -63,7 +63,7 @@ test must fail instead of falling back to DRM if that environment is missing.
 A successful start opens a `tessera` window and logs both roles:
 
 ```text
-optics_gfx: native runtime 0.0.139; portico_ui: 0.0.2; device created for nested backend; ...
+optics_gfx: native runtime 0.0.143; portico_ui: 0.0.8; device created for nested backend; ...
 server: listening on WAYLAND_DISPLAY=wayland-N
 ```
 

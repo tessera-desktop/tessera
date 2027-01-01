@@ -682,8 +682,11 @@ impl SoundConfig {
 
 /// Coherent persistent-settings snapshot. `revision` changes after every
 /// accepted mutation and lets clients reject stale drafts.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct SettingsSnapshot {
+    /// Active keyboard bindings after resolving config overrides.
+    #[serde(default = "default_shortcuts")]
+    pub shortcuts: Vec<crate::keybind::Keybind>,
     /// Live platform inputs. These can change without a settings revision.
     #[serde(default)]
     pub power: crate::system::PowerState,
@@ -710,6 +713,31 @@ pub struct SettingsSnapshot {
     pub material: Option<ResolvedMaterial>,
 }
 
+fn default_shortcuts() -> Vec<crate::keybind::Keybind> {
+    crate::keybind::Keymap::defaults().effective_bindings()
+}
+
+impl Default for SettingsSnapshot {
+    fn default() -> Self {
+        Self {
+            shortcuts: default_shortcuts(),
+            power: Default::default(),
+            battery: None,
+            hot_zones: Default::default(),
+            revision: 0,
+            input: Default::default(),
+            display: Default::default(),
+            preferences: Default::default(),
+            color_theme: None,
+            idle: Default::default(),
+            sounds: Default::default(),
+            dock: Default::default(),
+            wallpaper: Default::default(),
+            material: None,
+        }
+    }
+}
+
 /// One typed persistent-settings transaction.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type")]
@@ -731,6 +759,10 @@ pub enum SettingsAction {
     },
     SetIdle {
         settings: crate::power::PowerProfiles,
+    },
+    /// Replace all active chords. Sending the built-in map restores defaults.
+    SetShortcuts {
+        bindings: Vec<crate::keybind::Keybind>,
     },
     /// Replace only the perimeter bindings, retaining dwell and proximity.
     SetHotZones {
@@ -791,6 +823,7 @@ impl SettingsAction {
             Self::SetDesktopPreferences { preferences } => preferences.validate(),
             Self::SetSounds { settings } => settings.validate(),
             Self::SetIdle { settings } => settings.validate(),
+            Self::SetShortcuts { bindings } => crate::keybind::Keymap::validate_bindings(bindings),
             Self::SetHotZones {
                 bindings: Some(bindings),
             } => crate::hot_zone::HotZonePolicy::validate_bindings(bindings)

@@ -319,7 +319,6 @@ pub(super) fn draw_client_scene(
         owned_frames = PreparedDesktopFrames::collect(server);
         (&owned_frames.shm, &owned_frames.dmabuf, &owned_frames.order)
     };
-    renderer.gc(server.live_surface_ids());
     if let Some(slide) = server.workspace_slide_presentation() {
         let output = slide.output;
         let animated_windows = slide
@@ -434,113 +433,6 @@ pub(super) fn draw_shell_panel(
     canvas.restore();
 }
 
-/// Render vector strokes, highlighters, arrows, and rectangles from the screen
-/// annotation glass (`ChromeLayer::Ink`, ADR-0316) natively onto the
-/// Primary canvas with smooth GPU-antialiased paths.
-pub(super) fn draw_ink_strokes(
-    canvas: &optics_gfx::CanvasCommands<'_>,
-    strokes: &[tessera_shell_compositor::InkStroke],
-    scale: f32,
-) {
-    if strokes.is_empty() {
-        return;
-    }
-    let Ok(arena) = optics_gfx::Arena::with_capacity(64 * 1024) else {
-        return;
-    };
-    canvas.save();
-    if scale != 1.0 {
-        canvas.scale(scale, scale);
-    }
-    for stroke in strokes {
-        if stroke.points.is_empty() {
-            continue;
-        }
-        let color = optics_gfx::rgba(
-            stroke.color[0],
-            stroke.color[1],
-            stroke.color[2],
-            stroke.color[3],
-        );
-        let brush = optics_gfx::Brush::solid(color);
-        let style = optics_gfx::StrokeStyle {
-            width: stroke.width,
-            cap: optics_gfx::LineCap::Round,
-            join: optics_gfx::LineJoin::Round,
-            ..Default::default()
-        };
-        match stroke.tool {
-            tessera_shell_compositor::InkTool::Pen
-            | tessera_shell_compositor::InkTool::Highlighter => {
-                let Ok(path) = optics_gfx::Path::new(&arena) else {
-                    continue;
-                };
-                let pts = &stroke.points;
-                path.move_to(pts[0].0, pts[0].1);
-                if pts.len() == 1 {
-                    path.line_to(pts[0].0 + 0.1, pts[0].1 + 0.1);
-                } else if pts.len() == 2 {
-                    path.line_to(pts[1].0, pts[1].1);
-                } else {
-                    for i in 1..(pts.len() - 1) {
-                        let mid_x = (pts[i].0 + pts[i + 1].0) * 0.5;
-                        let mid_y = (pts[i].1 + pts[i + 1].1) * 0.5;
-                        path.quad_to(pts[i].0, pts[i].1, mid_x, mid_y);
-                    }
-                    let last = pts[pts.len() - 1];
-                    path.line_to(last.0, last.1);
-                }
-                canvas.stroke_path(&path, style, &brush);
-            }
-            tessera_shell_compositor::InkTool::Arrow => {
-                if stroke.points.len() < 2 {
-                    continue;
-                }
-                let (x0, y0) = stroke.points[0];
-                let (x1, y1) = stroke.points[1];
-                let Ok(path) = optics_gfx::Path::new(&arena) else {
-                    continue;
-                };
-                path.move_to(x0, y0);
-                path.line_to(x1, y1);
-                let dx = x1 - x0;
-                let dy = y1 - y0;
-                let len = (dx * dx + dy * dy).sqrt();
-                if len > 4.0 {
-                    let head = (len * 0.25).clamp(10.0, 22.0);
-                    let ux = dx / len;
-                    let uy = dy / len;
-                    let px = -uy;
-                    let py = ux;
-                    let back_x = x1 - ux * head;
-                    let back_y = y1 - uy * head;
-                    let wing = head * 0.55;
-                    path.move_to(back_x + px * wing, back_y + py * wing);
-                    path.line_to(x1, y1);
-                    path.line_to(back_x - px * wing, back_y - py * wing);
-                }
-                canvas.stroke_path(&path, style, &brush);
-            }
-            tessera_shell_compositor::InkTool::Rect => {
-                if stroke.points.len() < 2 {
-                    continue;
-                }
-                let (x0, y0) = stroke.points[0];
-                let (x1, y1) = stroke.points[1];
-                let rx = x0.min(x1);
-                let ry = y0.min(y1);
-                let rw = (x1 - x0).abs();
-                let rh = (y1 - y0).abs();
-                if rw > 1.0 && rh > 1.0 {
-                    canvas.stroke_rrect(rx, ry, rw, rh, 6.0, 6.0, color, stroke.width);
-                }
-            }
-            tessera_shell_compositor::InkTool::Text => {}
-        }
-    }
-    canvas.restore();
-}
-
 /// Input-method popups, drag icons, and client cursor surfaces are protocol
 /// overlays, not ordinary client content. Draw them after compositor chrome
 /// so a Dock or status bar cannot cover the candidate panel or cursor.
@@ -598,7 +490,6 @@ pub(super) fn draw_lock_scene(
     }
     let shm = server.lock_frames();
     let dmabuf = server.lock_dmabuf_frames();
-    renderer.gc(server.live_surface_ids());
     renderer.draw_toplevels(device, canvas, &shm, (0.0, 0.0));
     renderer.draw_dmabuf_toplevels(device, canvas, &dmabuf, (0.0, 0.0));
     canvas.restore();

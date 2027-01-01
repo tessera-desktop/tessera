@@ -7,6 +7,12 @@ impl DrmBackend {
     const HARDWARE_CURSOR_RETRY_BASE: Duration = Duration::from_secs(5);
     const HARDWARE_CURSOR_RETRY_MAX: Duration = Duration::from_secs(300);
 
+    /// A deferred or rejected atomic commit can leave a staged sprite or
+    /// position that differs from the last successfully presented cursor.
+    pub fn cursor_update_pending(&self) -> bool {
+        self.cursor_dirty
+    }
+
     pub fn hardware_cursor_supported(&self) -> bool {
         !self.hardware_cursor_failed
             && !self.displays.outputs.is_empty()

@@ -62,6 +62,11 @@ pub struct Config {
     /// [`SUPPORTED_SCHEMA_VERSION`]. Missing or mismatched versions are
     /// reported as diagnostics, never silently accepted.
     pub schema_version: u32,
+    /// Hand-written entries extend and shadow the built-ins by default.
+    /// Settings saves an explicit list to allow moving individual chords.
+    #[serde(default = "default_true")]
+    pub keybind_defaults: bool,
+
     /// Global key bindings, an array-of-tables written `[[keybind]]` in the
     /// file. The TOML key is `keybind` (the array-of-tables convention); the
     /// Rust field is `keybinds` for readability. Resolved against the

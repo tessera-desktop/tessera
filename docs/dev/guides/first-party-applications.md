@@ -35,9 +35,9 @@ Do not add the application crate as a `tessera` Rust dependency. Shared
 schemas and models belong in library crates such as `tessera-desktop`,
 `tessera-protocol`, and `tessera-primitives`. Ordinary desktop chrome belongs in
 its own `tessera-shell-<name>` component crate hosted by the supervised
-`tessera-shell-client` process (ADR-0297, ADR-0349); only trusted or
-scene-coupled overlays live in `tessera-shell-compositor` and render in-process
-in the compositor.
+`tessera-shell-client` process (ADR-0297, ADR-0349). Trusted or scene-coupled
+overlays in `tessera-shell-compositor` and `tessera-shell-ink` render in the
+compositor process.
 
 An application that needs privileged IPC claims a built-in scope bound to its
 installed executable path (ADR-0128), never ambient privilege: Settings claims

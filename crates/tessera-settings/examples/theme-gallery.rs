@@ -1,6 +1,6 @@
 //! Render the actual Appearance page to PNG on a CPU canvas, without a session.
 //! cargo run -p tessera-settings --example theme-gallery -- /tmp/themes zh-CN
-use optics_gfx::{Canvas, CanvasPassOptions};
+use optics_gfx::{Canvas, CanvasPassOptions, ReadbackRegion};
 use portico_ui::{Input, Ui};
 use tessera_desktop::settings::{ColorScheme, Contrast, SettingsSnapshot};
 use tessera_i18n::Localizer;
@@ -35,11 +35,11 @@ fn page(snapshot: SettingsSnapshot, locale: &Localizer) -> Result<RgbaImage> {
     )?;
     // SAFETY: the CPU canvas session remains active until submit completes.
     unsafe {
-        frame.submit(session.as_raw().cast())?;
+        frame.submit(session.as_raw())?;
     }
     session.end()?;
     let (_, _, stride, bytes) = canvas.read_pixels().ok_or("CPU readback failed")?;
-    if stride != w * 4 {
+    if Some(stride as usize) != ReadbackRegion::full(w, h).row_bytes() {
         return Err("unexpected pixel stride".into());
     }
     let mut page = RgbaImage::from_raw(w, h, bytes).ok_or("invalid canvas dimensions")?;

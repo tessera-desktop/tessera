@@ -14,6 +14,44 @@ project cuts a tagged release.
 
 ## [Unreleased]
 
+## [0.0.141] - 2027-01-02
+
+### Added
+
+- [Settings → Shortcuts](docs/reference/settings.md#shortcuts) edits global
+  key combinations, checks for conflicts and restores defaults. Native IPC
+  54 adds `SetShortcuts` and the effective keymap to Settings.
+- During an approved desktop handoff, agents can use
+  [`desktop_ink`](docs/reference/tessera-mcp.md#desktop-ink) to draw temporary
+  annotations on the primary output with native IPC 54.
+
+### Changed
+
+- Updated rendering and text to Optics `0.0.143` (pinned at `e54b6cdd`) and
+  widgets and window pacing to Portico `0.0.8` (pinned at `f7b83ffc`), and
+  removed the retired `optics-window-pacing` Cargo feature alias from
+  `tessera-tests`.
+- [`tessera-shell-ink`](crates/tessera-shell-ink/README.md) owns the Ink
+  component and its vector renderer. Run `cargo run --example ink-preview -- --demo`
+  to try the desktop drawing tools and export a dark/light PNG.
+- Ink now uses a compact icon toolbar with localized tooltips. Press
+  `Super+PrintScreen` to toggle Ink and `PrintScreen` alone for Aperture.
+  Reassign Ink in Settings to keep the former `Super+Shift+A` combination.
+  Upgrade the compositor, Settings and MCP bridge together.
+- Hardware cursor-only KMS updates now stay off the content page-flip clock
+  with an independent wake deadline when throttled
+  ([ADR-0077](docs/adr/0077-presentation-domain-redraw-state-machine.md)).
+- An empty pinned Ink canvas retains undo history while releasing hardware
+  plane bypasses ([ADR-0316](docs/adr/0316-live-screen-annotation-glass.md)),
+  and workspace glow blocks bypasses only while visible for an active agent
+  or its fade-out.
+- `tessera doctor` now separates historical watchdog stalls (warning) from
+  an active rolling-window maximum exceeding the current watchdog budget
+  (critical).
+- Renamed the local worktree Cargo override template from
+  `.cargo/optics-local.toml` to `.cargo/local.toml.example` and kept local
+  Cargo overrides ignored in shared worktrees.
+
 ## [0.0.140] - 2026-12-31
 
 ### Changed

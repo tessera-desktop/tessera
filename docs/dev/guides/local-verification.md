@@ -352,7 +352,7 @@ RUST_LOG=warn TESSERA_LOG_FORMAT=json cargo run --locked -p tessera
 A healthy nested start logs both roles:
 
 ```text
-optics_gfx: native runtime 0.0.139; portico_ui: 0.0.2; device created for nested backend; ...
+optics_gfx: native runtime 0.0.143; portico_ui: 0.0.8; device created for nested backend; ...
 server: listening on WAYLAND_DISPLAY=wayland-N
 dmabuf: v4 main device is Vulkan render node 226:128
 ```

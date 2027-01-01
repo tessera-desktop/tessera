@@ -142,8 +142,7 @@ cargo nextest run --locked -p tessera -p tessera-platform -p tessera-composite -
 
 ### Portico application integration
 
-The probe runs Optics graphics inside a Portico application. The previous
-`optics-window-pacing` flag remains an alias for `portico-window-pacing`.
+The probe runs Optics graphics inside a Portico application.
 
 The optional toolkit regressions check application-side motion onset and
 verify that the same window receives changes between compositor and client

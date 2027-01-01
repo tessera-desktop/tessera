@@ -3,24 +3,27 @@
 //!
 //! `tessera-shell` is a component-agnostic chrome host. This extension trait
 //! provides the typed surface operations the `tessera` compositor runtime uses
-//! to drive the components registered from `tessera-shell-compositor`.
+//! to drive the components registered by the compositor.
 
 use std::sync::Arc;
 
 use tessera_desktop::hot_zone::{HotZonePlace, HotZoneTarget};
+use tessera_desktop::ink::InkMark;
 use tessera_desktop::window::{Window, WindowId};
 use tessera_desktop::workspace::WorkspaceId;
 use tessera_primitives::{Point, Rect, input::KeyChar};
 use tessera_shell::Shell;
-use tessera_shell::component::Input;
+use tessera_shell::component::{Chrome, Input};
 use tessera_shell_compositor::layout::vista::VistaLayout;
 use tessera_shell_compositor::{
     AgentActivity, AgentFeedback, Aperture, AppPickParams, AppPicker, AuthEvent, AuthPromptParams,
     AuthUpdate, CapabilityPickParams, CapabilityPickResult, CapabilityPrompt, ConfirmAnswer,
-    ConfirmPickParams, ConfirmPrompt, ControlledWindowGuard, HotZones, Ink, InkAction, InkStroke,
-    InteractionDomainIntent, MirrorMove, PickerMode, Reel, ReelPresentation, SecretPrompt,
-    SecretPromptParams, Vista, VistaPickMode,
+    ConfirmPickParams, ConfirmPrompt, ControlledWindowGuard, HotZones, InteractionDomainIntent,
+    MirrorMove, PickerMode, Reel, ReelPresentation, SecretPrompt, SecretPromptParams, Vista,
+    VistaPickMode,
 };
+
+use tessera_shell_ink::{Ink, InkAction};
 
 pub(super) trait CompositorChrome {
     // ── Vista ───────────────────────────────────────────────────────────
@@ -67,9 +70,12 @@ pub(super) trait CompositorChrome {
     fn toggle_ink(&mut self);
     fn clear_ink(&mut self);
     fn destroy_ink(&mut self);
-    fn ink_active(&self) -> bool;
+    fn set_agent_ink(&mut self, marks: Vec<InkMark>, bounds: Rect) -> Result<(), &'static str>;
+    fn clear_agent_ink(&mut self);
+    fn ink_requires_composition(&self) -> bool;
     fn ink_revision(&self) -> u64;
-    fn ink_strokes(&self) -> Vec<InkStroke>;
+    fn draw_ink(&self, canvas: &optics_gfx::CanvasCommands<'_>, scale: f32);
+    fn ink_bounds(&self) -> impl Iterator<Item = Rect>;
 
     // ── Trusted Prompts ─────────────────────────────────────────────────
     fn start_app_pick(&mut self, params: AppPickParams);
@@ -268,18 +274,35 @@ impl CompositorChrome for Shell {
         self.with_component_mut::<Ink, _>(|ink| ink.apply(InkAction::Destroy));
     }
 
-    fn ink_active(&self) -> bool {
-        self.component::<Ink>().is_some_and(Ink::is_active)
+    fn set_agent_ink(&mut self, marks: Vec<InkMark>, bounds: Rect) -> Result<(), &'static str> {
+        self.with_component_mut::<Ink, _>(|ink| ink.set_agent_marks(marks, bounds))
+            .ok_or("Ink is unavailable")?
+    }
+
+    fn clear_agent_ink(&mut self) {
+        self.with_component_mut::<Ink, _>(Ink::clear_agent_marks);
+    }
+
+    fn ink_requires_composition(&self) -> bool {
+        self.component::<Ink>()
+            .is_some_and(Chrome::requires_composition)
     }
 
     fn ink_revision(&self) -> u64 {
         self.component::<Ink>().map_or(0, Ink::revision)
     }
 
-    fn ink_strokes(&self) -> Vec<InkStroke> {
+    fn draw_ink(&self, canvas: &optics_gfx::CanvasCommands<'_>, scale: f32) {
+        if let Some(ink) = self.component::<Ink>() {
+            ink.draw_strokes(canvas, scale);
+        }
+    }
+
+    fn ink_bounds(&self) -> impl Iterator<Item = Rect> {
         self.component::<Ink>()
-            .map(Ink::visible_strokes)
-            .unwrap_or_default()
+            .into_iter()
+            .flat_map(Ink::visible_strokes)
+            .filter_map(|stroke| stroke.logical_bounds())
     }
 
     fn start_app_pick(&mut self, params: AppPickParams) {

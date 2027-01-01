@@ -34,6 +34,8 @@ inspection share a pairing without claiming the domain recovery lock.
   `desktop_control` requests a temporary handoff. Use `desktop_observe`,
   `desktop_capture` and `desktop_act` while active. Hardware input pauses
   control. Start and resume always require a fresh local confirmation.
+  Native IPC 54 adds [`desktop_ink`](../../docs/reference/tessera-mcp.md#desktop-ink)
+  for click-through annotations during a handoff.
 
 The bridge is a protocol edge over the compositor's native capability
 broker. It borrows capabilities through first-run pairing, persists an

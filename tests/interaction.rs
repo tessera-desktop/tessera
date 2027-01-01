@@ -17,17 +17,13 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 // their respective bindgen headers, including in a patched worktree.
 #[test]
 fn graphics_runtimes_match_their_bindings() {
-    use optics_gfx::sys as gfx;
     use portico_ui::sys as ui;
 
     assert!(
-        optics_gfx::version_check(
-            gfx::OPTICS_GFX_VERSION_MAJOR,
-            gfx::OPTICS_GFX_VERSION_MINOR,
-            gfx::OPTICS_GFX_VERSION_PATCH,
-        ),
-        "loaded optics-gfx {}",
-        optics_gfx::version()
+        optics_gfx::version_matches_headers(),
+        "loaded optics-gfx {} does not match headers {:?}",
+        optics_gfx::version(),
+        optics_gfx::HEADER_VERSION
     );
     assert!(
         portico_ui::version_check(
@@ -115,7 +111,7 @@ fn settings(design: Design) -> TestResult {
             },
         )?;
         // SAFETY: the CPU session remains live until submission completes.
-        unsafe { snap.submit(pass.as_raw().cast())? };
+        unsafe { snap.submit(pass.as_raw())? };
         pass.end()?;
         sample(
             &mut canvas,
@@ -187,8 +183,7 @@ fn pivot(design: Design) -> TestResult {
                 ..Default::default()
             },
         )?;
-        // SAFETY: the CPU session remains live until submission completes.
-        unsafe { shell.submit(pass.as_raw().cast())? };
+        shell.submit(&pass)?;
         pass.end()?;
         sample(&mut canvas, size.0 as u32, 316, [160, 204])
     };

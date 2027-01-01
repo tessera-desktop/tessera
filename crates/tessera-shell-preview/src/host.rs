@@ -52,18 +52,13 @@ impl HostState {
         Ok(Self::from_shell(shell, dark, scale))
     }
 
-    /// Create a GPU-backed mock host bound to the caller's live `optics_gfx_device`.
-    ///
-    /// # Safety
-    /// `device` must be a valid, non-null `optics_gfx_device` pointer that outlives
-    /// the returned `HostState`.
-    pub unsafe fn with_device(
-        device: *mut std::ffi::c_void,
+    /// Create a GPU-backed mock host bound to the caller's live `optics_gfx::Device`.
+    pub fn with_device(
+        device: &optics_gfx::Device,
         dark: bool,
         scale: f32,
     ) -> Result<Self, String> {
-        // SAFETY: caller upholds live GPU device lifetime contract.
-        let shell = unsafe { Shell::new(device) }.map_err(|e| format!("shell gpu init: {e}"))?;
+        let shell = Shell::new(device).map_err(|e| format!("shell gpu init: {e}"))?;
         Ok(Self::from_shell(shell, dark, scale))
     }
 

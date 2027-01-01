@@ -44,9 +44,7 @@ pub struct TrayProjection {
 }
 
 impl TrayProjection {
-    /// Wrap a borrowed gfx device and the shared tray handle. The caller must
-    /// keep the underlying device alive past the projection; see the
-    /// composition root's drop order.
+    /// Bind a retained gfx device and the shared tray handle.
     pub fn new(device: optics_gfx::Device, handle: TrayHandle) -> Self {
         TrayProjection {
             device,

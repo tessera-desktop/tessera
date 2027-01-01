@@ -131,8 +131,17 @@ fn keybinding_invocation_keeps_the_trigger_edge_modifier_state() {
     );
     let end_of_batch_mods = tessera_primitives::input::Mods::NONE;
 
-    assert!(invocation.super_held);
+    assert_eq!(invocation.mods, Mods::SUPER);
     assert!(!end_of_batch_mods.has(tessera_primitives::input::Mods::SUPER));
+}
+
+#[test]
+fn reel_tracks_the_configured_modifier_and_allows_direction_changes() {
+    assert_eq!(reel_hold_mods(Mods::NONE), Mods::NONE);
+    assert_eq!(reel_hold_mods(Mods::SUPER | Mods::SHIFT), Mods::SUPER);
+    assert_eq!(reel_hold_mods(Mods::ALT | Mods::SHIFT), Mods::ALT);
+    assert_eq!(reel_hold_mods(Mods::CTRL), Mods::CTRL);
+    assert_eq!(reel_hold_mods(Mods::SHIFT), Mods::SHIFT);
 }
 
 #[test]

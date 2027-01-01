@@ -17,7 +17,6 @@
 //! arrive through the `Chrome` trait; intents leave through `ChromeEvents` and
 //! the shared tray command channel.
 
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
@@ -28,8 +27,8 @@ use tessera_design::{AvatarRole, Design, DialColors, SurfaceRole, materials, the
 use tessera_desktop::hot_zone::{SheetAnchor, SheetAnchors};
 use tessera_desktop::notify::NotificationQueue;
 use tessera_shell::component::{
-    Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, IconSet, Localizer, Message, PopupSide,
-    Reserved, SystemAction, SystemStatus, ellipsize, place_popup_side, truncate,
+    Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, IconSet, IconTexture, Localizer, Message,
+    PopupSide, Reserved, SystemAction, SystemStatus, ellipsize, place_popup_side, truncate,
 };
 use tessera_shell::sheet::{HEADER_BUTTON, SheetLayout, display_label, sheet_layout};
 use tessera_shell::widgets::motion::Spring;
@@ -163,13 +162,13 @@ pub(crate) struct SniCell {
 
 /// The per-cell visuals for the tray row, distilled before the layout
 /// closures so they borrow no `self` state.
-struct TrayCellVisual {
+struct TrayCellVisual<'a> {
     key: String,
     title: String,
     has_menu: bool,
     item_is_menu: bool,
-    texture: Option<*mut portico_ui::sys::optics_gfx_image>,
-    fallback: Option<*mut portico_ui::sys::optics_gfx_image>,
+    texture: Option<&'a optics_gfx::Image>,
+    fallback: Option<&'a optics_gfx::Image>,
 }
 
 /// Render-side cache of the shared dbusmenu tree, tagged with the worker's
@@ -230,7 +229,7 @@ pub struct Dial {
     /// User photo or built-in silhouette. Initials cover texture upload failure.
     avatar: Option<Portrait>,
     portrait_config: PortraitConfig,
-    /// Non-owning view of the compositor device, used only on the render
+    /// Retained handle to the compositor device, used only on the render
     /// thread to upload player art and rebuild portraits.
     device: Option<optics_gfx::Device>,
     /// Filesystem observation is notification-only; decode and GPU work stay
@@ -300,10 +299,9 @@ pub struct Dial {
 }
 
 impl Dial {
-    /// Construct Dial. The gfx device is borrowed (non-owning,
-    /// like [`tessera_shell::Shell::new`]) to upload tray pixmaps and the portrait; the
-    /// caller keeps it alive past the panel. The tray handle comes from the
-    /// composition root's single `crate::tray::spawn()`.
+    /// Construct Dial, retaining its own reference to `device` to upload tray
+    /// pixmaps and portraits. The tray handle comes from the composition root's
+    /// single `crate::tray::spawn()`.
     pub fn new(
         device: &optics_gfx::Device,
         tray: Option<TrayHandle>,
@@ -319,13 +317,7 @@ impl Dial {
         notifications: Arc<Mutex<NotificationQueue>>,
         wake: impl Fn() + Send + 'static,
     ) -> Dial {
-        let tray = tray.map(|handle| {
-            // SAFETY: the composition root declares its gfx device before the
-            // shell and drops it after; the panel touches it on the render
-            // thread only.
-            let device = unsafe { optics_gfx::Device::borrow_raw(device.as_raw()) };
-            TrayProjection::new(device, handle)
-        });
+        let tray = tray.map(|handle| TrayProjection::new(device.retain(), handle));
         let profile = Profile::current().unwrap_or_else(|_| Profile::fallback());
         let mut panel = Self::bare(notifications, profile);
         let portrait_config = PortraitConfig::current();
@@ -336,8 +328,7 @@ impl Dial {
                 None
             }
         };
-        // SAFETY: as above.
-        let device = unsafe { optics_gfx::Device::borrow_raw(device.as_raw()) };
+        let device = device.retain();
         let avatar_watcher = match PortraitWatcher::new(&portrait_config) {
             Ok(watcher) => Some(watcher),
             Err(error) => {
@@ -1066,7 +1057,7 @@ impl Dial {
         }
     }
 
-    fn themed_icon(&self, name: &str) -> Option<*mut c_void> {
+    fn themed_icon(&self, name: &str) -> Option<&IconTexture> {
         self.icons.get(&format!("tessera-hud:{name}"))
     }
 

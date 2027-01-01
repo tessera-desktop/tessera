@@ -440,6 +440,7 @@ impl Handler for TestHandler {
                 snapshot.preferences = preferences;
             }
             SettingsAction::SetIdle { settings } => snapshot.idle = settings,
+            SettingsAction::SetShortcuts { bindings } => snapshot.shortcuts = bindings,
             SettingsAction::SetHotZones { bindings } => snapshot.hot_zones.bindings = bindings,
             SettingsAction::SetSounds { settings } => snapshot.sounds = settings,
             SettingsAction::SetDock { settings } => snapshot.dock = settings,

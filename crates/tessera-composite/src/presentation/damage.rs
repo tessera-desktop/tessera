@@ -8,9 +8,8 @@ use tessera_primitives::SurfacePixels;
 
 /// Hard bound for one frame's damage set. Wayland surface commits are
 /// independently capped upstream, but combining many surfaces could otherwise
-/// grow this Vec without bound. Above the cap we conservatively fall back to
-/// one bounding box; the engine turns an over-capacity delta into its explicit
-/// full verdict.
+/// grow this Vec without bound. Above the cap we coalesce damage into row
+/// bands to avoid forcing a full-output repaint.
 const MAX_FRAME_DAMAGE_RECTS: usize = 64;
 
 /// Output-level damage for one presentation frame.
@@ -77,31 +76,20 @@ impl FrameDamage {
     }
 }
 
-fn normalize_damage_rects(rects: Vec<Rect>) -> Vec<Rect> {
-    // Both fallbacks below cover the *whole input*, not the processed prefix.
-    // The decomposition can stop early, and the rectangles it has not visited
-    // yet must still be covered, or a modular overflow would silently strand
-    // changed pixels. `original` is what the fallbacks read; `disjoint` only
-    // ever holds a partial decomposition.
-    let original: Vec<Rect> = rects
-        .iter()
-        .copied()
-        .filter(|rect| !rect.is_empty())
-        .collect();
-    let all_bbox = original.iter().copied().fold(None, |bbox, rect| {
-        let mut bbox = bbox;
-        union_bbox(&mut bbox, rect);
-        bbox
-    });
+fn normalize_damage_rects(mut rects: Vec<Rect>) -> Vec<Rect> {
+    rects.retain(|rect| !rect.is_empty());
+    // A single client update (often a fullscreen buffer) is already disjoint.
+    if rects.len() <= 1 {
+        return rects;
+    }
+
+    // Keep the entire filtered input for both fallbacks. Decomposition may
+    // stop before the last changed rectangle has been visited.
     let mut disjoint: Vec<Rect> = Vec::with_capacity(rects.len());
     let mut pending: Vec<Rect> = Vec::new();
     let mut next: Vec<Rect> = Vec::new();
-    let mut overflow = false;
 
-    for rect in rects {
-        if rect.is_empty() {
-            continue;
-        }
+    for &rect in &rects {
         pending.clear();
         pending.push(rect);
 
@@ -145,13 +133,8 @@ fn normalize_damage_rects(rects: Vec<Rect>) -> Vec<Rect> {
             }
             std::mem::swap(&mut pending, &mut next);
             if disjoint.len() + pending.len() > MAX_FRAME_DAMAGE_RECTS * 4 {
-                overflow = true;
-                break;
+                return coalesce_rows(rects);
             }
-        }
-
-        if overflow {
-            return coalesce_rows(&original, all_bbox);
         }
         disjoint.append(&mut pending);
     }
@@ -164,7 +147,7 @@ fn normalize_damage_rects(rects: Vec<Rect>) -> Vec<Rect> {
         // output. Coalesce into row bands instead — every input pixel stays
         // covered, the set fits the capacity, and a scattered set costs a few
         // strips rather than a full repaint.
-        coalesce_rows(&original, all_bbox)
+        coalesce_rows(rects)
     } else {
         disjoint
             .sort_unstable_by_key(|rect| (rect.origin.y, rect.origin.x, rect.size.h, rect.size.w));
@@ -184,15 +167,7 @@ fn normalize_damage_rects(rects: Vec<Rect>) -> Vec<Rect> {
 /// Rows are bucketed only when the natural count exceeds the capacity: two
 /// damage rects on the same row join one band, and a band is exactly the union
 /// of the rects assigned to it, so coverage is exact by construction.
-fn coalesce_rows(input: &[Rect], all_bbox: Option<Rect>) -> Vec<Rect> {
-    let mut rects: Vec<Rect> = input
-        .iter()
-        .copied()
-        .filter(|rect| !rect.is_empty())
-        .collect();
-    if rects.is_empty() {
-        return all_bbox.into_iter().collect();
-    }
+fn coalesce_rows(mut rects: Vec<Rect>) -> Vec<Rect> {
     // One band per distinct row span. Bucketing merges rows that merely
     // overlap, which is what confines the result to the capacity without
     // collapsing distinct *areas* together.
@@ -785,7 +760,7 @@ pub fn offscreen_damage_to_target(
 ///
 /// Vulkan's dynamic `renderArea` must be fully inside the attachment: both gfx
 /// backends reject a scope naming no pixel of the target, and canvas.c degrades a
-/// set above `optics_gfx::OPTICS_GFX_DAMAGE_CAPACITY` to a full-extent pass. A damage rect
+/// set above `optics_gfx::sys::OPTICS_GFX_DAMAGE_CAPACITY` to a full-extent pass. A damage rect
 /// reaching the output pass is usually clamped already, but three sources can
 /// still hand out a rect that is not:
 ///

@@ -722,6 +722,7 @@ pub const XKB_KEY_NoSymbol: u32 = 0;
 /// fills this from `KeyOutcome.depressed`; the keybind matcher compares
 /// against these bits. Indices: Shift=0, Control=2, Mod1(Alt)=3, Mod4(Super)=6.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mods(pub u32);
 
 impl Mods {

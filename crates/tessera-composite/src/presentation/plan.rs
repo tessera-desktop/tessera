@@ -69,7 +69,7 @@ pub struct OutputSceneBlockers {
     pub reel_active: bool,
     pub mirror_present: bool,
     pub workspace_glow_active: bool,
-    pub ink_active: bool,
+    pub ink_requires_composition: bool,
 }
 
 impl OutputSceneBlockers {
@@ -90,7 +90,7 @@ impl OutputSceneBlockers {
             Some(SceneBlocker::Reel)
         } else if self.workspace_glow_active {
             Some(SceneBlocker::WorkspaceGlow)
-        } else if self.ink_active {
+        } else if self.ink_requires_composition {
             Some(SceneBlocker::Ink)
         } else {
             None

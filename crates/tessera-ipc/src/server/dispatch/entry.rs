@@ -66,7 +66,9 @@ pub(super) fn list_entries<H: Handler>(
     let entries = tessera_protocol::entry_catalog()
         .into_iter()
         .filter(|entry| {
-            caps_satisfied(ctx.granted, entry.required_caps)
+            tessera_protocol::entry_required_actor_capability(&entry.id)
+                .is_none_or(|cap| capability_decodable(cap, ctx.negotiated_version))
+                && caps_satisfied(ctx.granted, entry.required_caps)
                 && scope_permits_entry(scope, principal, entry)
         })
         .collect();

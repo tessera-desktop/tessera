@@ -477,6 +477,13 @@ impl Handler for MockCompositorHandler {
                     outputs: vec![],
                 })
             }
+            Op::Ink { marks, .. } => {
+                tessera_desktop::ink::validate_marks(
+                    &marks,
+                    tessera_primitives::Rect::new(0, 0, 800, 600),
+                )?;
+                actions_dispatched = 1;
+            }
             Op::Act { actions, .. } => {
                 assert!(actions[0].pointer_position().unwrap().x < 0);
                 actions_dispatched = actions.len();
@@ -1640,6 +1647,7 @@ fn private_workspace_launch_events_and_targeted_input() {
         "desktop_snapshot",
         "desktop_control",
         "desktop_act",
+        "desktop_ink",
         "desktop_capture",
         "desktop_observe",
     ] {
@@ -1817,6 +1825,7 @@ fn desktop_lease_authorizes_pixels_only_between_start_and_pause() {
         "desktop_capture",
         "desktop_observe",
         "desktop_act",
+        "desktop_ink",
     ] {
         assert!(
             list["result"]["tools"]
@@ -1841,6 +1850,18 @@ fn desktop_lease_authorizes_pixels_only_between_start_and_pause() {
     let desktop_path = std::path::Path::new(capture["image_path"].as_str().unwrap());
     assert!(desktop_path.exists());
     let view = tool_json(&ai.call_tool("desktop_observe", json!({})));
+    let ink = json!({
+        "observation_token":view["observation"]["observation_token"],
+        "marks":[
+            {"tool":"arrow","points":[{"x":12,"y":24},{"x":80,"y":96}],"color":"red"},
+            {"tool":"text","at":{"x":88,"y":96},"text":"这里","color":"white"}
+        ]
+    });
+    assert_eq!(
+        tool_json(&ai.call_tool("desktop_ink", ink.clone()))["actions_dispatched"],
+        1
+    );
+    let view = tool_json(&ai.call_tool("desktop_observe", json!({})));
     let args = json!({"target_window_id":1,"coordinate_space":"desktop_global","observation_token":view["observation"]["observation_token"],"actions":[{"type":"pointer_move","x":-1,"y":50}]});
     assert_eq!(
         tool_json(&ai.call_tool("desktop_act", args.clone()))["actions_dispatched"],
@@ -1853,6 +1874,7 @@ fn desktop_lease_authorizes_pixels_only_between_start_and_pause() {
         true
     );
     assert_eq!(ai.call_tool("desktop_act", args)["result"]["isError"], true);
+    assert_eq!(ai.call_tool("desktop_ink", ink)["result"]["isError"], true);
     assert_eq!(control(&mut ai, "resume"), "active");
     tool_json(&ai.call_tool("desktop_capture", json!({})));
     assert!(desktop_path.exists());

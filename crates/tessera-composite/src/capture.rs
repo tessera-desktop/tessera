@@ -129,7 +129,15 @@ pub fn read_captured_pixels_owned(
     surface: &optics_gfx::Surface,
     pending: PendingReadback,
 ) -> Result<CapturedPixels, String> {
-    let mut full_rgba = vec![0u8; pending.width as usize * pending.height as usize * 4];
+    let byte_len = optics_gfx::ReadbackRegion::full(pending.width, pending.height)
+        .byte_len()
+        .ok_or_else(|| {
+            format!(
+                "detach shot dimensions {}x{} overflow address space",
+                pending.width, pending.height
+            )
+        })?;
+    let mut full_rgba = vec![0u8; byte_len];
     surface
         .read_pixels(&mut full_rgba)
         .map_err(|error| format!("detach shot readback: {error}"))?;
@@ -156,7 +164,12 @@ pub fn encode_capture(capture: CapturedPixels) -> Result<(u32, u32, Vec<u8>), St
     } = capture;
     let mut full_rgba = match pixels {
         CapturedPixelsSource::Readback(readback) => {
-            let mut full_rgba = vec![0u8; width as usize * height as usize * 4];
+            let byte_len = optics_gfx::ReadbackRegion::full(width, height)
+                .byte_len()
+                .ok_or_else(|| {
+                    format!("shot dimensions {width}x{height} overflow address space")
+                })?;
+            let mut full_rgba = vec![0u8; byte_len];
             readback
                 .read_pixels(&mut full_rgba)
                 .map_err(|error| format!("shot pixel copy: {error}"))?;
@@ -308,16 +321,13 @@ pub fn read_picked_pixel(capture: CapturedPixels) -> Result<[u8; 3], String> {
     if width == 0 || height == 0 {
         return Err(format!("picked-pixel capture is empty ({width}x{height})"));
     }
-    let width_usize = usize::try_from(width)
-        .map_err(|_| format!("picked-pixel width {width} overflows address space"))?;
-    let height_usize = usize::try_from(height)
-        .map_err(|_| format!("picked-pixel height {height} overflows address space"))?;
-    let expected = width_usize
-        .checked_mul(height_usize)
-        .and_then(|pixels| pixels.checked_mul(4))
-        .ok_or_else(|| {
-            format!("picked-pixel dimensions {width}x{height} overflow address space")
-        })?;
+    let region = optics_gfx::ReadbackRegion::full(width, height);
+    let expected = region.byte_len().ok_or_else(|| {
+        format!("picked-pixel dimensions {width}x{height} overflow address space")
+    })?;
+    let row_bytes = region
+        .row_bytes()
+        .ok_or_else(|| format!("picked-pixel width {width} overflows address space"))?;
     let mut full_rgba = match pixels {
         CapturedPixelsSource::Readback(readback) => {
             let mut full_rgba = vec![0u8; expected];
@@ -345,7 +355,7 @@ pub fn read_picked_pixel(capture: CapturedPixels) -> Result<[u8; 3], String> {
             i64::from(crop.origin.y).clamp(0, max_y) as usize,
         )
     });
-    let at = (y * width_usize + x) * 4;
+    let at = y * row_bytes + x * 4;
     let pixel = full_rgba
         .get_mut(at..at + 4)
         .ok_or_else(|| format!("picked-pixel offset {at} out of bounds"))?;
@@ -435,7 +445,12 @@ pub fn stream_pixels(capture: CapturedPixels) -> Result<StreamPixels, String> {
     } = capture;
     let mut rgba = match pixels {
         CapturedPixelsSource::Readback(readback) => {
-            let mut rgba = vec![0u8; width as usize * height as usize * 4];
+            let byte_len = optics_gfx::ReadbackRegion::full(width, height)
+                .byte_len()
+                .ok_or_else(|| {
+                    format!("stream dimensions {width}x{height} overflow address space")
+                })?;
+            let mut rgba = vec![0u8; byte_len];
             readback
                 .read_pixels(&mut rgba)
                 .map_err(|error| format!("stream pixel copy: {error}"))?;
@@ -460,8 +475,6 @@ pub fn stream_pixels(capture: CapturedPixels) -> Result<StreamPixels, String> {
     })
 }
 
-/// gfx's thread-local diagnostic for the most recent error, formatted for
-/// logs; empty when the call carried no detail.
 #[cfg(test)]
 mod tests {
     use super::*;

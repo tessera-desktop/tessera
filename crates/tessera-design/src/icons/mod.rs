@@ -20,7 +20,7 @@ mod glyphs;
 use std::sync::OnceLock;
 
 use portico_ui::sys::portico_ui_icon_id;
-use portico_ui::{IconId, IconPath, Ui, VectorIcon};
+use portico_ui::{IconId, IconPath, UiContext, VectorIcon};
 
 /// A Tessera chrome glyph. Declaration order is registration order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,11 +93,19 @@ pub enum Glyph {
     WindowRestore,
     WindowMaximize,
     WindowMinimize,
+    Pencil,
+    Highlighter,
+    ArrowUpRight,
+    Rectangle,
+    Type,
+    Undo,
+    Trash,
+    Pin,
 }
 
 impl Glyph {
     /// Every glyph, in registration order.
-    pub const ALL: [Glyph; 57] = [
+    pub const ALL: [Glyph; 65] = [
         Glyph::AlertTriangle,
         Glyph::BatteryCharging,
         Glyph::Bell,
@@ -155,6 +163,14 @@ impl Glyph {
         Glyph::WindowRestore,
         Glyph::WindowMaximize,
         Glyph::WindowMinimize,
+        Glyph::Pencil,
+        Glyph::Highlighter,
+        Glyph::ArrowUpRight,
+        Glyph::Rectangle,
+        Glyph::Type,
+        Glyph::Undo,
+        Glyph::Trash,
+        Glyph::Pin,
     ];
 
     /// The Bluetooth glyph for a radio that is on (`true`) or off.
@@ -231,6 +247,14 @@ impl Glyph {
             Glyph::WindowMaximize => glyphs::WINDOW_MAXIMIZE,
             Glyph::WindowRestore => glyphs::WINDOW_RESTORE,
             Glyph::Keyboard => glyphs::KEYBOARD,
+            Glyph::Pencil => glyphs::PENCIL,
+            Glyph::Highlighter => glyphs::HIGHLIGHTER,
+            Glyph::ArrowUpRight => glyphs::ARROW_UP_RIGHT,
+            Glyph::Rectangle => glyphs::RECTANGLE,
+            Glyph::Type => glyphs::TYPE,
+            Glyph::Undo => glyphs::UNDO,
+            Glyph::Trash => glyphs::TRASH,
+            Glyph::Pin => glyphs::PIN,
             Glyph::ChargingBolt | Glyph::ChargingBoltHalo => glyphs::CHARGING_BOLT,
         }
     }
@@ -342,6 +366,13 @@ fn vector_icon(glyph: Glyph) -> VectorIcon {
             .fill(build_path(commands))
             .stroke(IconPath::new().circle(12.0, 12.0, 9.0)),
         Glyph::HotCorners
+        | Glyph::Pencil
+        | Glyph::Highlighter
+        | Glyph::ArrowUpRight
+        | Glyph::Type
+        | Glyph::Undo
+        | Glyph::Trash
+        | Glyph::Pin
         | Glyph::Keyboard
         | Glyph::Dock
         | Glyph::Users
@@ -376,7 +407,7 @@ fn vector_icon(glyph: Glyph) -> VectorIcon {
 /// Register every [`Glyph`] on a freshly created `ui` context.
 ///
 /// Call it once per context, before anything else registers an icon there.
-pub fn install(ui: &mut Ui) -> Result<(), InstallError> {
+pub fn install(ui: &mut UiContext<'_>) -> Result<(), InstallError> {
     let mut ids = [IconId::NONE; Glyph::ALL.len()];
     for glyph in Glyph::ALL {
         ids[glyph as usize] = ui

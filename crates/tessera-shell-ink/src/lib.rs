@@ -10,7 +10,8 @@
 //!   with a floating minimalist toolbar at the bottom edge.
 //! - [`InkMode::Pinned`]: exits editing while keeping every stroke and
 //!   text note visible on the glass; toolbar hides and all pointer/keyboard input
-//!   passes strictly through to underlying windows (`click-through`).
+//!   passes strictly through to underlying windows (`click-through`). A blank
+//!   pinned canvas keeps its history without blocking hardware planes.
 //!
 //! Clearing the canvas (`InkAction::Clear`) removes all strokes and text
 //! notes while keeping the canvas alive in its current active mode (and is
@@ -21,6 +22,7 @@ use portico_ui::{
     Align, Color, CornerRadii, Frame, Input, Insets, LayoutOpts, Rect as UiRect, TextSpan,
 };
 use tessera_design::{Design, materials};
+use tessera_desktop::ink::{InkColor, InkMark, validate_marks};
 use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
 use tessera_i18n::Localizer;
@@ -30,12 +32,9 @@ use tessera_primitives::{Point, Rect, Size};
 use tessera_shell::component::{Chrome, ChromeEvents, ChromeLayer, ChromeUpdate, CursorShape};
 use tessera_shell::widgets::text_field::{TextEdit, TextField};
 
-const TOOLBAR_HEIGHT: f32 = 44.0;
-const TOOLBAR_BOTTOM_MARGIN: f32 = 24.0;
-const TOOLBAR_PAD_X: f32 = 14.0;
-const TOOLBAR_GAP: f32 = 6.0;
-const SWATCH_SIZE: f32 = 18.0;
-const SWATCH_GAP: f32 = 8.0;
+mod render;
+mod toolbar;
+
 const MIN_POINT_DISTANCE_SQ: f32 = 4.0; // 2.0 logical px decimation
 
 /// High-contrast presentation color palette (RGBA).
@@ -46,6 +45,23 @@ const PALETTE: [[u8; 4]; 5] = [
     [52, 211, 153, 255],  // Mint
     [56, 189, 248, 255],  // Sky
 ];
+
+fn agent_color(color: InkColor) -> [u8; 4] {
+    PALETTE[match color {
+        InkColor::White => 0,
+        InkColor::Red => 1,
+        InkColor::Amber => 2,
+        InkColor::Mint => 3,
+        InkColor::Sky => 4,
+    }]
+}
+
+fn tool_color(mut rgba: [u8; 4], tool: InkTool) -> [u8; 4] {
+    if tool == InkTool::Highlighter {
+        rgba[3] = 104;
+    }
+    rgba
+}
 
 /// Lifecycle state of Ink (ADR-0316).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -71,24 +87,6 @@ pub enum InkTool {
 }
 
 impl InkTool {
-    const ALL: [Self; 5] = [
-        Self::Pen,
-        Self::Highlighter,
-        Self::Arrow,
-        Self::Rect,
-        Self::Text,
-    ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Pen => "Pen",
-            Self::Highlighter => "Mark",
-            Self::Arrow => "Arrow",
-            Self::Rect => "Rect",
-            Self::Text => "Text",
-        }
-    }
-
     const fn stroke_width(self) -> f32 {
         match self {
             Self::Pen => 3.0,
@@ -122,6 +120,20 @@ pub struct InkStroke {
 }
 
 impl InkStroke {
+    // A single point can draw a pen dot. Arrows and rectangles require
+    // a second endpoint, and very narrow rectangles paint no interior.
+    fn drawable(&self) -> bool {
+        match self.tool {
+            InkTool::Pen | InkTool::Highlighter => !self.points.is_empty(),
+            InkTool::Arrow => self.points.len() >= 2,
+            InkTool::Rect => matches!(
+                self.points.as_slice(),
+                [(x0, y0), (x1, y1), ..] if (x1 - x0).abs() > 1. && (y1 - y0).abs() > 1.
+            ),
+            InkTool::Text => false,
+        }
+    }
+
     /// Conservative logical bounding rectangle covering the stroke, its width,
     /// anti-aliasing fringe, and any arrowhead wings.
     #[must_use]
@@ -181,7 +193,10 @@ enum UndoEntry {
 
 /// Ink — compositor-owned screen annotation glass (`ChromeLayer::Ink`).
 pub struct Ink {
+    // Manual lifecycle, independent of the ephemeral desktop lease.
     mode: InkMode,
+    agent_strokes: Vec<InkStroke>,
+    agent_texts: Vec<InkText>,
     tool: InkTool,
     color_index: usize,
     strokes: Vec<InkStroke>,
@@ -192,7 +207,6 @@ pub struct Ink {
     redo_strokes: Vec<InkStroke>,
     redo_texts: Vec<InkText>,
     prev_mouse_down: bool,
-    toolbar_rect: UiRect,
     design: Design,
     stroke_revision: u64,
 }
@@ -208,6 +222,8 @@ impl Ink {
     pub fn new() -> Self {
         Self {
             mode: InkMode::Destroyed,
+            agent_strokes: Vec::new(),
+            agent_texts: Vec::new(),
             tool: InkTool::Pen,
             color_index: 0,
             strokes: Vec::new(),
@@ -218,36 +234,97 @@ impl Ink {
             redo_strokes: Vec::new(),
             redo_texts: Vec::new(),
             prev_mouse_down: false,
-            toolbar_rect: UiRect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
             design: Design::dark(),
             stroke_revision: 0,
         }
     }
 
     pub fn mode(&self) -> InkMode {
-        self.mode
+        if self.mode == InkMode::Destroyed && self.has_agent_marks() {
+            InkMode::Pinned
+        } else {
+            self.mode
+        }
     }
 
-    pub fn stroke_revision(&self) -> u64 {
-        self.stroke_revision
+    fn has_agent_marks(&self) -> bool {
+        !self.agent_strokes.is_empty() || !self.agent_texts.is_empty()
     }
 
-    /// Snapshot of all committed strokes plus any in-progress stroke for
-    /// compositor vector rendering.
-    pub fn visible_strokes(&self) -> Vec<InkStroke> {
-        if self.mode == InkMode::Destroyed {
-            return Vec::new();
+    /// Replace only the active desktop lease's marks. These are always
+    /// click-through and cannot appear in user undo or redo history.
+    pub fn set_agent_marks(
+        &mut self,
+        marks: Vec<InkMark>,
+        bounds: Rect,
+    ) -> Result<(), &'static str> {
+        if self.mode == InkMode::Editing && !marks.is_empty() {
+            return Err("Ink is being edited");
         }
-        let mut out = self.strokes.clone();
-        if let Some(live) = &self.active_stroke {
-            out.push(live.clone());
+        validate_marks(&marks, bounds)?;
+        self.agent_strokes.clear();
+        self.agent_texts.clear();
+        let xy = |p: Point| (p.x as f32, p.y as f32);
+        for mark in marks {
+            let (tool, color, points) = match mark {
+                InkMark::Text { at, color, text } => {
+                    self.agent_texts.push(InkText {
+                        position: xy(at),
+                        color: agent_color(color),
+                        text,
+                    });
+                    continue;
+                }
+                InkMark::Arrow { color, points } => (InkTool::Arrow, color, points.to_vec()),
+                InkMark::Rect { color, points } => (InkTool::Rect, color, points.to_vec()),
+                InkMark::Pen { color, points } => (InkTool::Pen, color, points),
+                InkMark::Highlighter { color, points } => (InkTool::Highlighter, color, points),
+            };
+            self.agent_strokes.push(InkStroke {
+                tool,
+                color: tool_color(agent_color(color), tool),
+                width: tool.stroke_width(),
+                points: points.into_iter().map(xy).collect(),
+            });
         }
-        out
+        self.bump_strokes();
+        Ok(())
+    }
+
+    /// Copy the visible canvas for rendering in another shell or theme.
+    /// Exclude undo history, input state and uncommitted IME composition.
+    #[must_use]
+    pub fn snapshot(&self) -> Self {
+        let mut copy = Self {
+            mode: self.mode,
+            tool: self.tool,
+            color_index: self.color_index,
+            strokes: self.strokes.clone(),
+            texts: self.texts.clone(),
+            active_stroke: self.active_stroke.clone(),
+            agent_strokes: self.agent_strokes.clone(),
+            agent_texts: self.agent_texts.clone(),
+            stroke_revision: self.stroke_revision,
+            ..Self::new()
+        };
+        if let Some(draft) = &self.active_text {
+            copy.texts.push(InkText {
+                position: draft.position,
+                color: draft.color,
+                text: draft.field.text().to_owned(),
+            });
+        }
+        copy
+    }
+
+    /// Borrow the same ordered paths for drawing and damage tracking.
+    pub fn visible_strokes(&self) -> impl Iterator<Item = &InkStroke> {
+        // Committed paths have already passed finish_active_stroke or
+        // validate_marks. A live shape may still lack its second corner.
+        self.strokes
+            .iter()
+            .chain(&self.agent_strokes)
+            .chain(self.active_stroke.as_ref().filter(|path| path.drawable()))
     }
 
     fn bump_strokes(&mut self) {
@@ -255,11 +332,7 @@ impl Ink {
     }
 
     fn current_color(&self) -> [u8; 4] {
-        let mut rgba = PALETTE[self.color_index % PALETTE.len()];
-        if self.tool == InkTool::Highlighter {
-            rgba[3] = 104;
-        }
-        rgba
+        tool_color(PALETTE[self.color_index % PALETTE.len()], self.tool)
     }
 
     fn commit_active_text(&mut self) {
@@ -280,7 +353,7 @@ impl Ink {
 
     fn finish_active_stroke(&mut self) {
         if let Some(stroke) = self.active_stroke.take()
-            && !stroke.points.is_empty()
+            && stroke.drawable()
         {
             self.strokes.push(stroke);
             self.undo_stack.push(UndoEntry::Stroke);
@@ -290,7 +363,16 @@ impl Ink {
         }
     }
 
+    pub fn clear_agent_marks(&mut self) {
+        if self.has_agent_marks() {
+            self.agent_strokes.clear();
+            self.agent_texts.clear();
+            self.bump_strokes();
+        }
+    }
+
     fn clear_canvas(&mut self) {
+        self.clear_agent_marks();
         self.commit_active_text();
         self.finish_active_stroke();
         if self.strokes.is_empty() && self.texts.is_empty() {
@@ -311,6 +393,7 @@ impl Ink {
     }
 
     fn destroy_canvas(&mut self) {
+        self.clear_agent_marks();
         if self.mode == InkMode::Destroyed {
             return;
         }
@@ -372,10 +455,11 @@ impl Ink {
         self.apply_action(action);
     }
 
-    /// Whether Ink is active (`Editing` or `Pinned`).
+    /// Whether a canvas is alive (`Editing` or `Pinned`). Use
+    /// [`Chrome::requires_composition`] for presentation decisions.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.mode != InkMode::Destroyed
+        self.mode() != InkMode::Destroyed
     }
 
     /// Monotonic stroke revision bumped on every stroke mutation.
@@ -399,7 +483,7 @@ impl Ink {
                 }
             },
             InkAction::Clear => {
-                if self.mode != InkMode::Destroyed {
+                if self.is_active() {
                     self.clear_canvas();
                 }
             }
@@ -413,8 +497,9 @@ impl Ink {
         x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
     }
 
-    fn point_in_toolbar(&self, x: f32, y: f32) -> bool {
-        self.mode == InkMode::Editing && Self::rect_contains(self.toolbar_rect, x, y)
+    fn point_in_toolbar(&self, x: f32, y: f32, display: (f32, f32)) -> bool {
+        self.mode == InkMode::Editing
+            && Self::rect_contains(toolbar::Toolbar::new(display).bounds, x, y)
     }
 
     fn handle_pointer(&mut self, input: &Input) {
@@ -424,12 +509,20 @@ impl Ink {
         }
         let (x, y) = input.cursor();
         let down = input.mouse_down(portico_ui::MouseButton::Left);
-        let just_pressed = down && !self.prev_mouse_down;
-        let just_released = !down && self.prev_mouse_down;
+        let just_pressed =
+            !self.prev_mouse_down && (down || input.mouse_pressed(portico_ui::MouseButton::Left));
+        let just_released = !down && (self.prev_mouse_down || just_pressed);
         self.prev_mouse_down = down;
 
+        let (w, h) = input.display_size();
+        if !(0.0..w).contains(&x) || !(0.0..h).contains(&y) {
+            if just_released {
+                self.finish_active_stroke();
+            }
+            return;
+        }
         if just_pressed {
-            if self.point_in_toolbar(x, y) {
+            if self.point_in_toolbar(x, y, input.display_size()) {
                 return;
             }
             if self.tool == InkTool::Text {
@@ -449,7 +542,8 @@ impl Ink {
                 });
                 self.bump_strokes();
             }
-        } else if down {
+        } else if down || just_released {
+            // The final motion and button release can arrive in the same frame.
             if let Some(stroke) = self.active_stroke.as_mut() {
                 match stroke.tool {
                     InkTool::Pen | InkTool::Highlighter => {
@@ -464,281 +558,113 @@ impl Ink {
                         }
                     }
                     InkTool::Arrow | InkTool::Rect => {
-                        if stroke.points.len() < 2 {
-                            stroke.points.push((x, y));
-                        } else {
-                            stroke.points[1] = (x, y);
+                        // A held button also produces frames without motion.
+                        if stroke.points.get(1) != Some(&(x, y)) {
+                            if stroke.points.len() < 2 {
+                                stroke.points.push((x, y));
+                            } else {
+                                stroke.points[1] = (x, y);
+                            }
+                            self.bump_strokes();
                         }
-                        self.bump_strokes();
                     }
                     InkTool::Text => {}
                 }
             }
-        } else if just_released {
+        }
+        if just_released {
             self.finish_active_stroke();
         }
     }
 
-    fn render_texts(&self, frame: &mut Frame) {
+    fn render_texts(&self, frame: &mut Frame, display: (f32, f32)) {
+        const FONT: f32 = 18.;
+        const PAD_X: f32 = 10.;
+        const PAD_Y: f32 = 6.;
+
+        if self.texts.is_empty() && self.agent_texts.is_empty() && self.active_text.is_none() {
+            return;
+        }
+        // Every palette color is bright, including white. Preserve that ink
+        // against an opaque dark backing even in light chrome and over video.
+        let background = Design::dark().colors.application_surface;
         let original_theme = frame.theme();
-        for (idx, note) in self.texts.iter().enumerate() {
-            self.render_one_text(
-                frame,
+        let mut place = |id: &str,
+                         (x, y): (f32, f32),
+                         [r, g, b, a]: [u8; 4],
+                         text: &str,
+                         draft: Option<&[TextSpan<'_>]>| {
+            let metrics = frame.measure_text(text, FONT);
+            let w = (metrics.width + 2. * PAD_X).max(36.).min(display.0);
+            let h = (metrics.height + 2. * PAD_Y).max(30.);
+            let rect = UiRect {
+                x: x.min(display.0 - w).max(0.),
+                y: y.min(display.1 - h).max(0.),
+                w,
+                h,
+            };
+            let fg = Color::rgba(r, g, b, a);
+            let opts = LayoutOpts {
+                bg: background,
+                border: if draft.is_some() {
+                    fg
+                } else {
+                    fg.with_alpha(96)
+                },
+                border_width: self.design.strokes.hairline,
+                corner_radii: CornerRadii::uniform(self.design.radii.control),
+                padding: Insets::xy(PAD_X, PAD_Y),
+                align: Align::Center,
+                ..Default::default()
+            };
+            frame.set_theme(original_theme.with_fg(fg));
+            frame.place(id, &materials::chrome_place(rect, opts), |frame| {
+                let label = match draft {
+                    Some(spans) => frame.rich_text(spans),
+                    None => frame.text(text),
+                };
+                label
+                    .size(FONT)
+                    .max_width((display.0 - 2. * PAD_X).max(1.))
+                    .ellipsis()
+                    .show();
+            });
+        };
+        for (idx, note) in self.texts.iter().chain(&self.agent_texts).enumerate() {
+            place(
                 &format!("tessera-ink-text-{idx}"),
                 note.position,
                 note.color,
                 &note.text,
+                None,
             );
         }
         if let Some(draft) = &self.active_text {
-            self.render_active_draft(frame, draft);
-        }
-        frame.set_theme(original_theme);
-    }
-
-    fn render_active_draft(&self, frame: &mut Frame, draft: &ActiveTextDraft) {
-        let full = draft.field.text();
-        let raw_cursor = draft.field.cursor_byte().min(full.len());
-        let cursor = if full.is_char_boundary(raw_cursor) {
-            raw_cursor
-        } else {
-            full.len()
-        };
-        let preedit = draft.field.preedit_text();
-        let before = &full[..cursor];
-        let after = &full[cursor..];
-        let measure_str = match preedit {
-            Some(pre) => format!("{before}{pre}{after}|"),
-            None => format!("{before}|{after}"),
-        };
-        let font_size = 18.0;
-        let metrics = frame.measure_text(&measure_str, font_size);
-        let pad_x = 10.0;
-        let pad_y = 6.0;
-        let rect = UiRect {
-            x: draft.position.0,
-            y: draft.position.1,
-            w: (metrics.width + pad_x * 2.0).max(36.0),
-            h: (metrics.height + pad_y * 2.0).max(30.0),
-        };
-        let fg = Color::rgba(
-            draft.color[0],
-            draft.color[1],
-            draft.color[2],
-            draft.color[3],
-        );
-        let opts = LayoutOpts {
-            bg: self.design.colors.application_surface.with_alpha(215),
-            border: self.design.colors.application_text.with_alpha(210),
-            border_width: 1.0,
-            corner_radii: CornerRadii::uniform(8.0),
-            ..materials::surface_layout()
-        };
-        frame.set_theme(frame.theme().with_fg(fg));
-        frame.place(
-            "tessera-ink-text-draft",
-            &materials::chrome_place(rect, opts),
-            |frame| {
-                frame
-                    .row()
-                    .with_opts(&LayoutOpts {
-                        width: rect.w,
-                        height: rect.h,
-                        padding: Insets::xy(pad_x, pad_y),
-                        cross: Align::Center,
-                        ..Default::default()
-                    })
-                    .show(|frame| {
-                        let mut spans = Vec::with_capacity(4);
-                        if !before.is_empty() {
-                            spans.push(TextSpan::new(before));
-                        }
-                        if let Some(pre) = preedit {
-                            spans.push(TextSpan::new(pre).underline());
-                        }
-                        spans.push(TextSpan::new("|"));
-                        if !after.is_empty() {
-                            spans.push(TextSpan::new(after));
-                        }
-                        frame.rich_text(&spans).size(font_size).show();
-                    });
-            },
-        );
-    }
-
-    fn render_one_text(
-        &self,
-        frame: &mut Frame,
-        id: &str,
-        position: (f32, f32),
-        color: [u8; 4],
-        text: &str,
-    ) {
-        let font_size = 18.0;
-        let metrics = frame.measure_text(text, font_size);
-        let pad_x = 10.0;
-        let pad_y = 6.0;
-        let rect = UiRect {
-            x: position.0,
-            y: position.1,
-            w: (metrics.width + pad_x * 2.0).max(36.0),
-            h: (metrics.height + pad_y * 2.0).max(30.0),
-        };
-        let fg = Color::rgba(color[0], color[1], color[2], color[3]);
-        let bg = self.design.colors.application_surface.with_alpha(175);
-        let border = Color::rgba(color[0], color[1], color[2], 120);
-        let opts = LayoutOpts {
-            bg,
-            border,
-            border_width: 1.0,
-            corner_radii: CornerRadii::uniform(8.0),
-            ..materials::surface_layout()
-        };
-        frame.set_theme(frame.theme().with_fg(fg));
-        frame.place(id, &materials::chrome_place(rect, opts), |frame| {
-            frame
-                .row()
-                .with_opts(&LayoutOpts {
-                    width: rect.w,
-                    height: rect.h,
-                    padding: Insets::xy(pad_x, pad_y),
-                    cross: Align::Center,
-                    ..Default::default()
-                })
-                .show(|frame| {
-                    frame.label_with(
-                        text,
-                        &portico_ui::LabelOpts {
-                            size: font_size,
-                            ..Default::default()
-                        },
-                    );
-                });
-        });
-    }
-
-    fn render_toolbar(&mut self, frame: &mut Frame, display: (f32, f32)) {
-        // Swatch strip occupies a dedicated right-aligned pill band beside the
-        // tool and action buttons so 5 colors never crowd or overflow text buttons.
-        let swatches_total_w =
-            PALETTE.len() as f32 * SWATCH_SIZE + (PALETTE.len() - 1) as f32 * SWATCH_GAP;
-        let buttons_band_w = 620.0;
-        let toolbar_w = (buttons_band_w + swatches_total_w + TOOLBAR_PAD_X * 3.0)
-            .min((display.0 - 24.0).max(360.0));
-        let rect = UiRect {
-            x: ((display.0 - toolbar_w) * 0.5).round(),
-            y: (display.1 - TOOLBAR_HEIGHT - TOOLBAR_BOTTOM_MARGIN).max(8.0),
-            w: toolbar_w,
-            h: TOOLBAR_HEIGHT,
-        };
-        self.toolbar_rect = rect;
-
-        let panel_opts = LayoutOpts {
-            bg: self.design.colors.application_surface.with_alpha(228),
-            border: self.design.colors.application_text.with_alpha(72),
-            border_width: 1.0,
-            corner_radii: CornerRadii::uniform(TOOLBAR_HEIGHT * 0.5),
-            ..materials::surface_layout()
-        };
-
-        let mut next_tool = self.tool;
-        let mut next_color = self.color_index;
-        let mut do_undo = false;
-        let mut do_clear = false;
-        let mut do_pin = false;
-        let mut do_destroy = false;
-
-        let original_theme = frame.theme();
-        frame.set_theme(original_theme.with_fg(self.design.floating_foreground.primary));
-        frame.place(
-            "tessera-ink-toolbar",
-            &materials::chrome_place(rect, panel_opts),
-            |frame| {
-                frame
-                    .row()
-                    .with_opts(&LayoutOpts {
-                        width: rect.w,
-                        height: rect.h,
-                        padding: Insets::xy(TOOLBAR_PAD_X, 6.0),
-                        gap: TOOLBAR_GAP,
-                        cross: Align::Center,
-                        ..Default::default()
-                    })
-                    .show(|frame| {
-                        for tool in InkTool::ALL {
-                            let label = if self.tool == tool {
-                                format!("[{}]", tool.label())
-                            } else {
-                                tool.label().to_owned()
-                            };
-                            if frame.button(&label) {
-                                next_tool = tool;
-                            }
-                        }
-                        for (idx, rgba) in PALETTE.iter().enumerate() {
-                            let selected = self.color_index == idx;
-                            let swatch_col = Color::rgba(rgba[0], rgba[1], rgba[2], rgba[3]);
-                            let swatch_style = tessera_design::interaction::swatch(swatch_col)
-                                .with_border(if selected {
-                                    self.design.colors.application_text.with_alpha(245)
-                                } else {
-                                    self.design.colors.application_text.with_alpha(64)
-                                })
-                                .with_border_width(if selected { 2.0 } else { 1.0 })
-                                .with_corner_radius(SWATCH_SIZE * 0.5)
-                                .with_padding(0.0);
-                            if frame
-                                .action(&format!("##ink-swatch-{idx}"))
-                                .width(SWATCH_SIZE)
-                                .height(SWATCH_SIZE)
-                                .style(swatch_style)
-                                .active(selected)
-                                .show()
-                                .clicked
-                            {
-                                next_color = idx;
-                            }
-                        }
-                        if frame.button("Undo") {
-                            do_undo = true;
-                        }
-                        if frame.button("Clear") {
-                            do_clear = true;
-                        }
-                        if frame.button("Pin") {
-                            do_pin = true;
-                        }
-                        if frame.button("Close") {
-                            do_destroy = true;
-                        }
-                    });
-            },
-        );
-        frame.set_theme(original_theme);
-
-        if next_tool != self.tool {
-            self.commit_active_text();
-            self.tool = next_tool;
-        }
-        if next_color != self.color_index {
-            self.color_index = next_color;
-            let color = self.current_color();
-            if let Some(draft) = self.active_text.as_mut() {
-                draft.color = color;
+            let full = draft.field.text();
+            let (before, after) = full
+                .split_at_checked(draft.field.cursor_byte())
+                .unwrap_or((full, ""));
+            let preedit = draft.field.preedit_text().unwrap_or_default();
+            let mut spans = Vec::with_capacity(4);
+            if !before.is_empty() {
+                spans.push(TextSpan::new(before));
             }
+            if !preedit.is_empty() {
+                spans.push(TextSpan::new(preedit).underline());
+            }
+            spans.push(TextSpan::new("|"));
+            if !after.is_empty() {
+                spans.push(TextSpan::new(after));
+            }
+            place(
+                "tessera-ink-text-draft",
+                draft.position,
+                draft.color,
+                &format!("{before}{preedit}|{after}"),
+                Some(&spans),
+            );
         }
-        if do_undo {
-            self.undo();
-        }
-        if do_clear {
-            self.clear_canvas();
-        }
-        if do_pin {
-            self.apply_action(InkAction::Toggle);
-        }
-        if do_destroy {
-            self.destroy_canvas();
-        }
+        frame.set_theme(original_theme);
     }
 }
 
@@ -748,11 +674,16 @@ impl Chrome for Ink {
     }
 
     fn requires_composition(&self) -> bool {
-        self.mode != InkMode::Destroyed
+        // Editing always paints the toolbar. Pinning commits any in-progress
+        // draft or path, so only committed marks can paint outside editing.
+        self.mode == InkMode::Editing
+            || !self.strokes.is_empty()
+            || !self.texts.is_empty()
+            || self.has_agent_marks()
     }
 
     fn persistent_decoration(&self) -> bool {
-        self.mode == InkMode::Pinned
+        self.mode != InkMode::Editing && self.requires_composition()
     }
 
     fn captures_pointer(
@@ -791,14 +722,14 @@ impl Chrome for Ink {
         &self,
         x: f32,
         y: f32,
-        _display: (f32, f32),
+        display: (f32, f32),
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
     ) -> Option<CursorShape> {
         if self.mode != InkMode::Editing {
             return None;
         }
-        if self.point_in_toolbar(x, y) {
+        if self.point_in_toolbar(x, y, display) {
             return Some(CursorShape::Default);
         }
         Some(match self.tool {
@@ -846,7 +777,16 @@ impl Chrome for Ink {
 
         let ctrl = kc.mods.has(Mods::CTRL);
         let shift = kc.mods.has(Mods::SHIFT);
-        match kc.ch.map(|c| c.to_ascii_lowercase()) {
+        // XKB can deliver a control byte instead of a printable character
+        // for Ctrl+Z, Ctrl+Y and Ctrl+L. The letter keysym is still available.
+        let key = if ctrl {
+            char::from_u32(kc.keysym)
+                .filter(char::is_ascii_alphabetic)
+                .or(kc.ch)
+        } else {
+            kc.ch
+        };
+        match key.map(|c| c.to_ascii_lowercase()) {
             Some('1') if !ctrl => {
                 self.tool = InkTool::Pen;
                 out.scene_changed = true;
@@ -893,149 +833,19 @@ impl Chrome for Ink {
         input: &Input,
         _windows: &[Window],
         _workspaces: &WorkspaceSnapshot,
-        _i18n: &Localizer,
-        _out: &mut ChromeEvents,
+        i18n: &Localizer,
+        out: &mut ChromeEvents,
     ) {
-        if self.mode == InkMode::Destroyed {
+        if !self.requires_composition() {
             return;
         }
         self.handle_pointer(input);
-        self.render_texts(frame);
+        self.render_texts(frame, input.display_size());
         if self.mode == InkMode::Editing {
-            self.render_toolbar(frame, input.display_size());
+            self.render_toolbar(frame, input.display_size(), i18n, out);
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn three_state_lifecycle_preserves_marks_in_pinned_and_clear_keeps_canvas_alive() {
-        let mut ann = Ink::new();
-        let mut events = ChromeEvents::default();
-        assert_eq!(ann.mode(), InkMode::Destroyed);
-        assert!(!ann.requires_composition());
-        assert!(!ann.captures_keyboard());
-
-        // 1. Toggle creates and enters Editing mode.
-        ann.apply(InkAction::Toggle);
-        assert_eq!(ann.mode(), InkMode::Editing);
-        assert!(ann.requires_composition());
-        assert!(ann.captures_keyboard());
-
-        // Add a stroke and a text note.
-        ann.strokes.push(InkStroke {
-            tool: InkTool::Pen,
-            color: [245, 250, 255, 255],
-            width: 3.0,
-            points: vec![(10.0, 10.0), (50.0, 40.0)],
-        });
-        ann.bump_strokes();
-        let rev_after_stroke = ann.stroke_revision();
-        ann.texts.push(InkText {
-            position: (100.0, 100.0),
-            color: [245, 250, 255, 255],
-            text: "Key point".into(),
-        });
-
-        // 2. Escape exits editing into Pinned (passthrough) — marks stay visible,
-        //    input passes completely through to underlying windows.
-        ann.key_char(
-            &KeyChar {
-                keysym: XKB_KEY_Escape,
-                ch: None,
-                mods: Mods::NONE,
-            },
-            &mut events,
-        );
-        assert_eq!(ann.mode(), InkMode::Pinned);
-        assert!(ann.requires_composition());
-        assert!(!ann.captures_keyboard());
-        let workspaces = tessera_desktop::workspace::WorkspaceModel::new().snapshot();
-        assert!(!ann.captures_pointer(200.0, 200.0, (1920.0, 1080.0), &[], &workspaces));
-        assert_eq!(ann.visible_strokes().len(), 1);
-        assert_eq!(ann.texts.len(), 1);
-
-        // 3. Clear empties canvas content, bumps stroke_revision for damage,
-        //    and does NOT destroy the canvas.
-        ann.apply(InkAction::Clear);
-        assert_eq!(ann.mode(), InkMode::Pinned);
-        assert!(ann.requires_composition());
-        assert!(ann.visible_strokes().is_empty());
-        assert!(ann.texts.is_empty());
-        assert_ne!(ann.stroke_revision(), rev_after_stroke);
-
-        // 4. Undo after Clear restores the cleared content and bumps revision.
-        let rev_after_clear = ann.stroke_revision();
-        ann.undo();
-        assert_eq!(ann.visible_strokes().len(), 1);
-        assert_eq!(ann.texts.len(), 1);
-        assert_ne!(ann.stroke_revision(), rev_after_clear);
-
-        // 5. Destroy tears down the canvas completely and bumps revision so
-        //    compositor damage clears the final stroke pixels.
-        let rev_before_destroy = ann.stroke_revision();
-        ann.apply(InkAction::Destroy);
-        assert_eq!(ann.mode(), InkMode::Destroyed);
-        assert!(!ann.requires_composition());
-        assert!(ann.visible_strokes().is_empty());
-        assert!(ann.texts.is_empty());
-        assert_ne!(ann.stroke_revision(), rev_before_destroy);
-    }
-
-    #[test]
-    fn text_tool_supports_ime_preedit_and_cjk_commit() {
-        let mut ann = Ink::new();
-        let mut events = ChromeEvents::default();
-        ann.apply(InkAction::Toggle);
-        ann.tool = InkTool::Text;
-        ann.active_text = Some(ActiveTextDraft {
-            position: (120.0, 200.0),
-            color: PALETTE[0],
-            field: TextField::default(),
-        });
-
-        // IME is enabled while an inline text draft is open.
-        assert!(ann.text_input_state().is_some());
-
-        // Commit CJK text through IME edit_text.
-        ann.edit_text(
-            TextEdit {
-                commit: Some("架构重点".to_owned()),
-                ..Default::default()
-            },
-            &mut events,
-        );
-        assert!(events.scene_changed);
-
-        // Return commits the draft into persistent texts and disables IME.
-        ann.key_char(
-            &KeyChar {
-                keysym: XKB_KEY_Return,
-                ch: None,
-                mods: Mods::NONE,
-            },
-            &mut events,
-        );
-        assert!(ann.text_input_state().is_none());
-        assert_eq!(ann.texts.len(), 1);
-        assert_eq!(ann.texts[0].text, "架构重点");
-    }
-
-    #[test]
-    fn stroke_logical_bounds_encloses_arrow_and_pen_extents() {
-        let arrow = InkStroke {
-            tool: InkTool::Arrow,
-            color: PALETTE[1],
-            width: 3.0,
-            points: vec![(100.0, 200.0), (300.0, 250.0)],
-        };
-        let bounds = arrow.logical_bounds().expect("arrow bounds");
-        assert!(bounds.origin.x <= 75);
-        assert!(bounds.origin.y <= 175);
-        assert!(bounds.origin.x + bounds.size.w >= 325);
-        assert!(bounds.origin.y + bounds.size.h >= 275);
-    }
-}
+mod tests;

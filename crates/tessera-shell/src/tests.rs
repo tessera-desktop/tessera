@@ -886,8 +886,7 @@ fn a_built_scene_presents_once_and_is_retained_until_it_does() {
     };
     let surface = optics_gfx::Surface::offscreen(&device, 128, 64).unwrap();
     let mut canvas = optics_gfx::Canvas::new(&surface).unwrap();
-    // SAFETY: the shell and its snapshots are dropped before device and canvas.
-    let mut shell = unsafe { Shell::new(device.as_raw().cast()) }.unwrap();
+    let mut shell = Shell::new(&device).unwrap();
     shell.add(Box::new(CaretField::new()));
     shell.prepare_frame(&Input::default());
     assert!(shell.has_pending_scene());
@@ -914,11 +913,11 @@ fn a_built_scene_presents_once_and_is_retained_until_it_does() {
     // pass must draw the same scene.
     unsafe {
         optics_gfx::sys::optics_gfx_canvas_save_layer(pass.as_raw(), &layer);
-        assert!(shell.submit(pass.as_raw().cast()).is_err());
-        assert!(shell.has_pending_scene());
-        pass.restore();
-        shell.submit(pass.as_raw().cast()).unwrap();
     }
+    assert!(shell.submit(&pass).is_err());
+    assert!(shell.has_pending_scene());
+    pass.restore();
+    shell.submit(&pass).unwrap();
     assert!(!shell.has_pending_scene());
     pass.end().unwrap();
     frame.submit().unwrap().present().unwrap();

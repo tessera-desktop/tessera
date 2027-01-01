@@ -8,6 +8,10 @@ use super::*;
 /// representation without exposing it to the System Settings application.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConfigEdit {
+    /// Replace all keyboard shortcuts, including alternate chords.
+    SetShortcuts {
+        bindings: Vec<Keybind>,
+    },
     /// Change the perimeter mapping without changing trigger timing.
     SetHotZones {
         bindings: Option<Vec<tessera_desktop::hot_zone::HotZoneBinding>>,
@@ -143,6 +147,23 @@ impl ConfigStore {
         };
         let mut document = editable_document(&self.path)?;
         match edit {
+            ConfigEdit::SetShortcuts { bindings } => {
+                // Never overwrite an unresolved manual binding. It could not
+                // have been shown to the user in the effective list.
+                let (current, diagnostics) = validate(&document.to_string())?.resolve_keybinds();
+                if !diagnostics.is_empty() {
+                    return Err(LoadError::Invalid {
+                        path: self.path.clone(),
+                        diagnostics,
+                    });
+                }
+                apply_shortcuts(&mut document, &current, &bindings).map_err(|reason| {
+                    LoadError::Invalid {
+                        path: self.path.clone(),
+                        diagnostics: vec![Diagnostic::new(Some("keybind".into()), reason)],
+                    }
+                })?;
+            }
             ConfigEdit::SetHotZones { bindings } => {
                 // Replacing the list could silently erase invalid bindings
                 // from a manual edit that the live reload rejected.
@@ -215,6 +236,63 @@ impl ConfigStore {
         let config = validate(&contents)?;
         Ok((config, contents))
     }
+}
+
+fn apply_shortcuts(
+    document: &mut DocumentMut,
+    current: &[Keybind],
+    bindings: &[Keybind],
+) -> Result<(), &'static str> {
+    use toml_edit::{Array, ArrayOfTables, Item, Table, value};
+
+    Keymap::validate_bindings(bindings)?;
+    if bindings == Keymap::defaults().effective_bindings() {
+        document.remove("keybind_defaults");
+        document.remove("keybind");
+        return Ok(());
+    }
+    document["keybind_defaults"] = value(false);
+    let previous = document.remove("keybind");
+    if bindings.is_empty() {
+        return Ok(());
+    }
+    let mut rows = ArrayOfTables::new();
+    for (index, binding) in bindings.iter().enumerate() {
+        // Preserve untouched handwritten rows, including comments and aliases.
+        let mut row = Table::new();
+        if let Some(previous_row) = previous
+            .as_ref()
+            .and_then(Item::as_array_of_tables)
+            .and_then(|tables| tables.get(index))
+        {
+            if current.get(index) == Some(binding) {
+                rows.push(previous_row.clone());
+                continue;
+            }
+            row.set_position(previous_row.position());
+            *row.decor_mut() = previous_row.decor().clone();
+        }
+        let mut mods = Array::new();
+        for (bit, name) in [
+            (Mods::SUPER, "super"),
+            (Mods::CTRL, "ctrl"),
+            (Mods::ALT, "alt"),
+            (Mods::SHIFT, "shift"),
+        ] {
+            if binding.mods.has(bit) {
+                mods.push(name);
+            }
+        }
+        row["mods"] = value(mods);
+        row["key"] = value(
+            tessera_desktop::keybind::keysym_name(binding.keysym)
+                .ok_or("Unsupported shortcut key")?,
+        );
+        row["action"] = value(binding.action.name());
+        rows.push(row);
+    }
+    document["keybind"] = Item::ArrayOfTables(rows);
+    Ok(())
 }
 
 /// Single-edge moves need not replace the rest of the user's bindings.

@@ -178,9 +178,7 @@ pub fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     };
     wl_surface.commit();
 
-    // SAFETY: the device is owned by `graphics`, which the App drops after
-    // the shell (field order).
-    let mut shell = unsafe { Shell::new(graphics.device().as_raw().cast()) }?;
+    let mut shell = Shell::new(graphics.device())?;
     let notifications = Arc::new(Mutex::new(NotificationQueue::new(MIRROR_TTL_MS)));
     // Registration order is paint order: the Dock first, transient readings
     // above it, Pivot and Dial sheet above those, the battery

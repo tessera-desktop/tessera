@@ -409,7 +409,7 @@ impl CompositorRuntime<'_> {
     /// - Multi-group DRM sessions stay pending while every group in
     ///   `vblank_wait_groups` (or every physical group when unset) still has an
     ///   in-flight flip, unblocking immediately when any group becomes ready.
-    fn backend_presentation_pending(&mut self) -> bool {
+    pub(super) fn backend_presentation_pending(&mut self) -> bool {
         if self.host.name() != "drm" {
             return self.host.presentation_pending();
         }
@@ -539,15 +539,10 @@ impl CompositorRuntime<'_> {
                     continue;
                 }
             };
-            // Pointer-motion fast path (ADR-0101): land the cursor on its
-            // KMS plane out-of-band only while a previous primary-plane flip
-            // is still in flight (`!self.presentation.can_redraw()`). When the
-            // scheduler gate is open, `render_and_present` immediately below
-            // executes either the `cursor_only_eligible` commit or a combined
-            // primary+cursor atomic commit; issuing a separate NONBLOCK
-            // cursor commit right before `render_and_present` would occupy the
-            // CRTC's non-blocking commit slot and force the primary flip into
-            // a spurious `EBUSY` retry.
+            // Pointer classification describes input alone. A Wayland
+            // commit can arrive in the same dispatch, so only the damage
+            // assessment in render_and_present may decide to throttle a
+            // cursor-only commit.
             let is_cursor_fast_path = frame.cursor_fast_path;
             let has_external_activity =
                 !is_cursor_fast_path && (frame.had_input || self.server.frame_callbacks_pending());
@@ -606,7 +601,6 @@ impl CompositorRuntime<'_> {
             let frame_interval = render_at.saturating_duration_since(self.previous_render_at);
             frame.set_dt(frame_dt);
 
-            self.bypass.last_submission_was_cursor_only = false;
             self.active_frame_profile = tessera_composite::presentation::FrameProfile::default();
             self.active_frame_profile.stages.dispatch_to_render_us =
                 tessera_composite::presentation::duration_to_us(
@@ -636,13 +630,12 @@ impl CompositorRuntime<'_> {
                 drm.track_flips_since(&baseline, &mut self.secure_presentation.flips);
             }
             self.workspace_feedback(
-                matches!(outcome, PresentationOutcome::Submitted)
-                    && !self.bypass.last_submission_was_cursor_only,
+                matches!(outcome, PresentationOutcome::Submitted),
                 refresh_interval,
             );
             self.update_animation_state();
-            if matches!(outcome, PresentationOutcome::Submitted)
-                || (matches!(outcome, PresentationOutcome::NoDamage { .. })
+            if outcome.is_submission()
+                || (!matches!(outcome, PresentationOutcome::Retry { .. })
                     && (was_animating || self.animating))
             {
                 self.previous_render_at = render_at;
@@ -660,20 +653,23 @@ impl CompositorRuntime<'_> {
                     .insert(tessera_composite::presentation::FrameFlags::ANIMATING);
             }
             match outcome {
-                PresentationOutcome::NoDamage { .. } => {
+                PresentationOutcome::NoDamage { .. }
+                | PresentationOutcome::CursorOnly {
+                    deferred_until: Some(_),
+                    ..
+                } => {
                     self.active_frame_profile.path =
                         tessera_composite::presentation::FramePath::NoDamage;
                 }
-                PresentationOutcome::Retry { .. } | PresentationOutcome::RetryAt { .. } => {
+                PresentationOutcome::Retry { .. } => {
                     self.active_frame_profile.path =
                         tessera_composite::presentation::FramePath::Retry;
                 }
-                PresentationOutcome::Submitted => {
-                    if self.bypass.last_submission_was_cursor_only {
-                        self.active_frame_profile.path =
-                            tessera_composite::presentation::FramePath::CursorOnly;
-                    }
+                PresentationOutcome::CursorOnly { .. } => {
+                    self.active_frame_profile.path =
+                        tessera_composite::presentation::FramePath::CursorOnly;
                 }
+                PresentationOutcome::Submitted => {}
             }
 
             if tessera_telemetry::is_enabled(tessera_telemetry::Facet::RENDER) {
@@ -689,7 +685,7 @@ impl CompositorRuntime<'_> {
 
             let refresh_budget_us =
                 tessera_composite::presentation::duration_to_us(refresh_interval);
-            if matches!(outcome, PresentationOutcome::Submitted)
+            if outcome.is_submission()
                 && log::log_enabled!(target: "tessera::cpu_frame", log::Level::Trace)
             {
                 let p = &self.active_frame_profile;
@@ -714,7 +710,7 @@ impl CompositorRuntime<'_> {
             // Record every real presented frame, plus any stalled NoDamage/Retry
             // iteration so normal 0.05 ms early-exits never dilute percentiles
             // or inflate frame counts while stalls remain 100% visible.
-            let slow_record = if matches!(outcome, PresentationOutcome::Submitted) || is_stall {
+            let slow_record = if outcome.is_submission() || is_stall {
                 self.frame_telemetry.record(
                     self.active_frame_profile,
                     refresh_budget_us,
@@ -728,8 +724,7 @@ impl CompositorRuntime<'_> {
             // 16th frame (non-blocking `try_write`), keeping normal frames
             // free of allocation and lock contention.
             if slow_record.is_some()
-                || (matches!(outcome, PresentationOutcome::Submitted)
-                    && self.frame_count.is_multiple_of(16))
+                || (outcome.is_submission() && self.frame_count.is_multiple_of(16))
             {
                 let summary = self
                     .frame_telemetry
@@ -765,19 +760,19 @@ impl CompositorRuntime<'_> {
                 }
             }
 
+            if outcome.is_submission()
+                && tessera_telemetry::is_enabled(tessera_telemetry::Facet::SCANOUT)
+            {
+                tessera_telemetry::record(tessera_telemetry::FlightEvent::frame_submitted(
+                    tessera_wayland::monotonic_ns() / 1_000,
+                    u64::from(self.active_frame_profile.total_us),
+                    u64::from(self.active_frame_profile.interval_us),
+                    flight_path(self.active_frame_profile.path),
+                ));
+            }
             match outcome {
                 PresentationOutcome::Submitted => {
-                    if tessera_telemetry::is_enabled(tessera_telemetry::Facet::SCANOUT) {
-                        tessera_telemetry::record(tessera_telemetry::FlightEvent::frame_submitted(
-                            tessera_wayland::monotonic_ns() / 1_000,
-                            u64::from(self.active_frame_profile.total_us),
-                            u64::from(self.active_frame_profile.interval_us),
-                            flight_path(self.active_frame_profile.path),
-                        ));
-                    }
-                    if !self.bypass.last_submission_was_cursor_only {
-                        self.bypass.vrr_cursor_throttle.note_content_present(now);
-                    }
+                    self.bypass.vrr_cursor_throttle.note_content_present(now);
                     let presentation_pending = self.backend_presentation_pending();
                     let pacing_anchor =
                         submission_pacing_anchor(presentation_pending, render_at, now);
@@ -786,6 +781,19 @@ impl CompositorRuntime<'_> {
                         presentation_pending,
                         self.animating,
                         pacing_anchor,
+                        refresh_interval,
+                    );
+                }
+                PresentationOutcome::CursorOnly {
+                    deferred_until,
+                    callbacks_sent,
+                } => {
+                    self.presentation.cursor_only(
+                        render_tx,
+                        deferred_until,
+                        callbacks_sent,
+                        self.animating,
+                        render_at,
                         refresh_interval,
                     );
                 }
@@ -834,11 +842,6 @@ impl CompositorRuntime<'_> {
                             downgraded,
                         ));
                     }
-                }
-                PresentationOutcome::RetryAt { at } => {
-                    self.live.record_retry(0);
-                    self.presentation
-                        .retry_at(render_tx, at, RetryWait::Deadline);
                 }
             }
         }
@@ -1133,5 +1136,45 @@ mod tests {
             submission_pacing_anchor(true, render_started_at, submitted_at),
             submitted_at
         );
+    }
+
+    #[test]
+    fn high_rate_pointer_motion_cannot_accelerate_callbacks_or_cursor_commits() {
+        use std::time::{Duration, Instant};
+        use tessera_composite::presentation::{CursorCommitDecision, VrrCursorThrottle};
+
+        let start = Instant::now();
+        let period = Duration::from_nanos(1_000_000_000 / 120);
+        for vrr in [false, true] {
+            let mut scheduler = PresentationScheduler::new();
+            let mut throttle = VrrCursorThrottle::default();
+            let mut commits = 0;
+            let mut callbacks = 0;
+            for report in 0..32 {
+                let now = start + Duration::from_micros(report * 250);
+                assert!(!scheduler.tick(now));
+                scheduler.queue_redraw();
+                let tx = scheduler.begin_redraw().unwrap();
+                let deferred_until =
+                    match throttle.allow_cursor_only_commit(now, vrr, false, period) {
+                        CursorCommitDecision::CommitNow => {
+                            throttle.note_cursor_commit(now);
+                            None
+                        }
+                        CursorCommitDecision::Defer(at) => Some(at.unwrap()),
+                    };
+                let callbacks_sent = scheduler.frame_callbacks_allowed();
+                let outcome = PresentationOutcome::CursorOnly {
+                    deferred_until,
+                    callbacks_sent,
+                };
+                commits += usize::from(outcome.is_submission());
+                callbacks += usize::from(callbacks_sent);
+                scheduler.cursor_only(tx, deferred_until, callbacks_sent, false, now, period);
+                assert_eq!(scheduler.wait_timeout(period, now), start + period - now);
+            }
+            assert_eq!(commits, 1);
+            assert_eq!(callbacks, 1);
+        }
     }
 }

@@ -28,7 +28,7 @@ cargo run --example settings-preview -- \
 - `--mode`: `live` (default), `read-only`, `reject-stale`, `reject-locked`, `disconnected`
 - `--size WIDTHxHEIGHT`: fixed initial logical size (e.g. `540x720`, `960x680`, `1440x900`)
 - `--ready-fd FD`: writes one byte (`1`) after the first presented frame
-- `[PAGE]`: optional deep-link target (`display`, `input`, `power`, `appearance`, `sound`, `dock`, `hot-zones`, `accessibility`, `privacy`, `users`, `about`)
+- `[PAGE]`: optional deep-link target (`display`, `input`, `power`, `appearance`, `sound`, `dock`, `hot-zones`, `shortcuts`, `accessibility`, `privacy`, `users`, `about`)
 
 ## Window and pending changes
 
@@ -48,6 +48,14 @@ cargo run --example settings-preview -- \
    the footer disappears. Edit again and Apply. Verify the new scheme
    stays selected and the sidebar dot clears. Check that Close exits the preview.
 
+## Shortcuts
+
+Run `cargo run --example settings-preview -- shortcuts`. Check that Aperture
+shows PrintScreen and Ink shows Super + PrintScreen. Remove Super from Ink
+and check that the conflict identifies Aperture and blocks Apply. Choose
+Super + Shift + A, apply and reopen the page. Restore defaults and apply.
+Repeat at compact width in English and Chinese.
+
 ## Slider rows
 
 1. Run `cargo run --example settings-preview -- sound`. Check that Effect
@@ -65,7 +73,7 @@ cargo run --example settings-preview -- \
 ## Manual checks
 
 Launch without a page argument. Appearance should be selected. At
-1080 × 760, check all eleven sidebar labels and symbols. Expect a larger
+1080 × 760, check all twelve sidebar labels and symbols. Expect a larger
 gap before Display and Accessibility, with no headings or divider lines.
 The page title stays text-only. Open the Material menu while the whole
 sidebar is visible. Check for a complete frame, intact icons, and a

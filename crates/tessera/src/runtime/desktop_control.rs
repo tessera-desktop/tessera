@@ -27,12 +27,34 @@ pub(super) struct DesktopConsent {
 #[derive(Default)]
 pub(super) struct DesktopRuntime {
     observation: Option<Evidence>,
+    ink_generation: Option<u64>,
     indicator: bool,
     consent_epoch: u64,
     escape_down: bool,
 }
 
 impl DesktopRuntime {
+    /// Both input and Ink spend the same single-use observation.
+    fn take_observation(
+        &mut self,
+        generation: u64,
+        observation_token: ObservationToken,
+        now: Instant,
+        workspace: u64,
+        outputs: u64,
+    ) -> Result<Evidence, String> {
+        let evidence = self.observation.take().ok_or("observe the desktop first")?;
+        if evidence.generation != generation
+            || evidence.token != observation_token
+            || now >= evidence.until
+            || workspace != evidence.workspace
+            || outputs != evidence.outputs
+        {
+            return Err("stale desktop observation".into());
+        }
+        Ok(evidence)
+    }
+
     // Only the frame thread may issue or redeem a confirmation. A round trip
     // through a parked IPC handler must never outlive intervening user input.
     pub(super) fn advance_consent_epoch(&mut self) -> u64 {
@@ -120,7 +142,7 @@ impl CompositorRuntime<'_> {
         if end || pause {
             self.desktop.advance_consent_epoch();
         }
-        let active = {
+        let generation = {
             let mut lease = self
                 .live
                 .desktop_lease
@@ -132,8 +154,14 @@ impl CompositorRuntime<'_> {
             } else if pause {
                 lease.pause();
             }
-            lease.generation(now).is_some()
+            lease.generation(now)
         };
+        if self.desktop.ink_generation.is_some() && self.desktop.ink_generation != generation {
+            self.shell.clear_agent_ink();
+            self.desktop.ink_generation = None;
+            self.damage.mark_chrome_dirty();
+        }
+        let active = generation.is_some();
         if !active {
             self.desktop.observation = None;
         }
@@ -241,25 +269,54 @@ impl CompositorRuntime<'_> {
                     outputs: tessera_protocol::OutputInfo::project(self.server.output_infos()),
                 });
             }
+            DesktopAction::Ink {
+                observation_token,
+                marks,
+            } => {
+                let generation = approved_generation()?;
+                let evidence = self.desktop.take_observation(
+                    generation,
+                    observation_token,
+                    now,
+                    self.server.workspace_signature(),
+                    self.server.outputs_revision(),
+                )?;
+                if self.server.derive_visible_windows(None).signature != evidence.signature {
+                    return Err("desktop scene changed".into());
+                }
+                let size = self
+                    .server
+                    .output_infos()
+                    .first()
+                    .ok_or("primary output unavailable")?
+                    .geometry
+                    .logical_size();
+                let bounds = tessera_primitives::Rect::new(0, 0, size.w, size.h);
+                if lease.generation(Instant::now()) != Some(generation)
+                    || Instant::now() >= deadline
+                {
+                    return Err("desktop control expired".into());
+                }
+                let has_marks = !marks.is_empty();
+                self.shell.set_agent_ink(marks, bounds)?;
+                self.desktop.ink_generation = has_marks.then_some(generation);
+                self.damage.mark_chrome_dirty();
+                // One atomic layer replacement, including the empty (clear) case.
+                actions_dispatched = 1;
+            }
             DesktopAction::Act {
                 target_window_id,
                 observation_token,
                 actions,
             } => {
                 let generation = approved_generation()?;
-                let evidence = self
-                    .desktop
-                    .observation
-                    .take()
-                    .ok_or("observe the desktop first")?;
-                if evidence.generation != generation
-                    || evidence.token != observation_token
-                    || now >= evidence.until
-                    || self.server.workspace_signature() != evidence.workspace
-                    || self.server.outputs_revision() != evidence.outputs
-                {
-                    return Err("stale desktop observation".into());
-                }
+                let evidence = self.desktop.take_observation(
+                    generation,
+                    observation_token,
+                    now,
+                    self.server.workspace_signature(),
+                    self.server.outputs_revision(),
+                )?;
                 let scene = self.server.derive_visible_windows(None);
                 if scene.signature != evidence.signature
                     || !evidence.revisions.contains_key(&target_window_id)
@@ -437,6 +494,46 @@ mod tests {
             Size { w: 400, h: 300 },
             focused,
         )
+    }
+
+    #[test]
+    fn ink_and_input_require_a_fresh_single_use_observation() {
+        let now = Instant::now();
+        let token = ObservationToken("observed".into());
+        for (generation, value, elapsed, workspace, outputs, valid) in [
+            (1, "observed", 0, 2, 3, true),
+            (2, "observed", 0, 2, 3, false),
+            (1, "wrong", 0, 2, 3, false),
+            (1, "observed", 15, 2, 3, false),
+            (1, "observed", 0, 4, 3, false),
+            (1, "observed", 0, 2, 4, false),
+        ] {
+            let mut desktop = DesktopRuntime {
+                observation: Some(Evidence {
+                    generation: 1,
+                    token: token.clone(),
+                    until: now + OBSERVATION_TTL,
+                    workspace: 2,
+                    outputs: 3,
+                    signature: Default::default(),
+                    revisions: Default::default(),
+                }),
+                ..Default::default()
+            };
+            let result = desktop.take_observation(
+                generation,
+                ObservationToken(value.into()),
+                now + Duration::from_secs(elapsed),
+                workspace,
+                outputs,
+            );
+            assert_eq!(result.is_ok(), valid);
+            assert!(
+                desktop
+                    .take_observation(1, token.clone(), now, 2, 3)
+                    .is_err()
+            );
+        }
     }
 
     #[test]

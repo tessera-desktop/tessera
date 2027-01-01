@@ -12,11 +12,9 @@
 //! bounded number of textures per frame and is installed only once every one of
 //! them exists. Two rules make it correct rather than merely slower:
 //!
-//! 1. **A published texture is never freed while chrome may point at it.** The
-//!    in-flight plan owns its own partially built cache; the live cache is
-//!    replaced only when the plan is complete. Uploading into the live cache and
-//!    swapping at the end would leave components holding handles whose backing
-//!    image the plan had already dropped.
+//! 1. **A published set is swapped atomically once complete.** The in-flight
+//!    plan owns its own partially built cache; the live cache is replaced only
+//!    when every icon in the batch is resident, avoiding partial icon flashes.
 //! 2. **The catalog is published with the textures, not before them.** Chrome
 //!    draws from the most recently pushed `AppCatalog`, so the catalog and its
 //!    `IconSet` must reach the shell in the same call.

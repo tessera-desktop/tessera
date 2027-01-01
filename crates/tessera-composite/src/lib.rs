@@ -981,22 +981,13 @@ impl Renderer {
         dmabuf: &[SurfaceDmabuf],
         options: OrderedSurfaceOptions<'_>,
     ) {
+        if order.is_empty() || (shm.is_empty() && dmabuf.is_empty()) {
+            return;
+        }
         let map = options.map;
         let mapped_style = options.mapped_style;
-        // One upload batch per composite: every SHM texture refresh and
-        // recreation recorded in this pass reaches the queue through a
-        // single vkQueueSubmit instead of one submit (plus command-pool
-        // recycle) per surface. See `Device::uploads_begin`.
-        let _uploads = device.uploads_begin();
         let shm_ids = shm.iter().map(|frame| frame.id).collect::<Vec<_>>();
         let dmabuf_ids = dmabuf.iter().map(|frame| frame.id).collect::<Vec<_>>();
-        let windows = options.windows.map(|windows| {
-            windows
-                .iter()
-                .map(|window| (window.id, window))
-                .collect::<HashMap<_, _>>()
-        });
-        let mut shadowed = HashSet::new();
         let surfaces = ordered_window_surfaces(
             ordered_surface_sources(order, &shm_ids, &dmabuf_ids),
             |source| match source {
@@ -1011,6 +1002,19 @@ impl Renderer {
                     .map(OrderedSurfaceSource::Dmabuf)
             }),
         );
+        if surfaces.is_empty() {
+            return;
+        }
+        let windows = options.windows.map(|windows| {
+            windows
+                .iter()
+                .map(|window| (window.id, window))
+                .collect::<HashMap<_, _>>()
+        });
+        let mut shadowed = HashSet::new();
+        // Batch all SHM texture refreshes in a single submission. Opening
+        // even an empty batch sweeps pending uploads and takes a device lock.
+        let _uploads = device.uploads_begin();
         for OrderedWindowSurface {
             source,
             window: window_id,
@@ -1458,6 +1462,9 @@ impl Renderer {
         >,
         mapped_style: Option<MappedSurfaceStyle>,
     ) {
+        if frames.is_empty() {
+            return;
+        }
         // One upload batch per composite; see `draw_surfaces_ordered_impl`.
         let _uploads = device.uploads_begin();
         for f in frames.iter() {
@@ -1561,6 +1568,9 @@ impl Renderer {
         >,
         mapped_style: Option<MappedSurfaceStyle>,
     ) {
+        if frames.is_empty() {
+            return;
+        }
         // One upload batch per composite; see `draw_surfaces_ordered_impl`.
         let _uploads = device.uploads_begin();
         for f in frames.iter() {

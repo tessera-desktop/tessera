@@ -209,25 +209,3 @@ pub(super) fn target_namespace(connector: &str) -> u64 {
     }
     hash
 }
-
-pub(super) fn last_hotspot(
-    cache: &mut cursor::CursorCache,
-    device: &optics_gfx::Device,
-    shape: u32,
-    scale: f32,
-) -> (u32, u32) {
-    cache
-        .get(device, shape, scale)
-        .map_or((0, 0), |cursor| (cursor.xhot as u32, cursor.yhot as u32))
-}
-
-pub(super) fn last_sprite(
-    cache: &mut cursor::CursorCache,
-    device: &optics_gfx::Device,
-    shape: u32,
-    scale: f32,
-) -> (u32, u32) {
-    cache
-        .get(device, shape, scale)
-        .map_or((0, 0), |cursor| (cursor.width as u32, cursor.height as u32))
-}

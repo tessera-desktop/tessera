@@ -2,7 +2,8 @@
 
 use portico_ui::{Input, MouseButton};
 use tessera_wl_client::{
-    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyEvent, Keysym, Modifiers, Scroll, ScrollFrame,
+    BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, KeyEvent, Keysym, Modifiers, Scroll,
+    ScrollFrame,
 };
 
 /// Accumulated seat state between two frames. Levels (cursor, held buttons,
@@ -11,9 +12,9 @@ use tessera_wl_client::{
 #[derive(Default)]
 pub struct InputState {
     cursor: Option<(f32, f32)>,
-    down: [bool; 3],
-    pressed: [bool; 3],
-    released: [bool; 3],
+    down: [bool; 5],
+    pressed: [bool; 5],
+    released: [bool; 5],
     pub(super) scroll_frame: ScrollFrame,
     steps: (f32, f32),
     pixels: (f32, f32),
@@ -27,11 +28,19 @@ fn button_index(button: u32) -> Option<usize> {
         BTN_LEFT => Some(0),
         BTN_RIGHT => Some(1),
         BTN_MIDDLE => Some(2),
+        BTN_SIDE => Some(3),
+        BTN_EXTRA => Some(4),
         _ => None,
     }
 }
 
-const BUTTONS: [MouseButton; 3] = [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+const BUTTONS: [MouseButton; 5] = [
+    MouseButton::Left,
+    MouseButton::Right,
+    MouseButton::Middle,
+    MouseButton::Back,
+    MouseButton::Forward,
+];
 
 impl InputState {
     pub(super) fn primary_down(&self) -> bool {
@@ -48,7 +57,7 @@ impl InputState {
         self.steps = (0., 0.);
         self.pixels = (0., 0.);
         // A button held across the window edge must not stay latched.
-        for index in 0..3 {
+        for index in 0..BUTTONS.len() {
             if self.down[index] {
                 self.down[index] = false;
                 self.released[index] = true;
@@ -143,8 +152,8 @@ impl InputState {
             input.push_key(key, pressed, repeat);
         }
         input.set_mods(self.mods);
-        self.pressed = [false; 3];
-        self.released = [false; 3];
+        self.pressed = [false; 5];
+        self.released = [false; 5];
         self.steps = (0., 0.);
         self.pixels = (0., 0.);
         self.text.clear();
@@ -249,6 +258,27 @@ mod tests {
         state.pointer_left();
         let third = state.take_frame((100.0, 100.0), 1.0 / 60.0);
         assert!(!third.as_raw().mouse_down[0]);
+    }
+
+    #[test]
+    fn extended_mouse_buttons_track_levels_edges_and_leave_releases() {
+        let mut state = InputState::default();
+        for (raw, button) in [
+            (BTN_SIDE, MouseButton::Back),
+            (BTN_EXTRA, MouseButton::Forward),
+        ] {
+            state.button(raw, true);
+            let frame = state.take_frame((100.0, 100.0), 1.0 / 60.0);
+            assert!(frame.mouse_down(button));
+            assert!(frame.mouse_pressed(button));
+            assert!(!frame.mouse_released(button));
+        }
+        state.pointer_left();
+        let released = state.take_frame((100.0, 100.0), 1.0 / 60.0);
+        for button in [MouseButton::Back, MouseButton::Forward] {
+            assert!(!released.mouse_down(button));
+            assert!(released.mouse_released(button));
+        }
     }
 
     #[test]

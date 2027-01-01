@@ -412,12 +412,17 @@ impl Config {
         (binds, errs)
     }
 
-    /// Build the active [`Keymap`]: built-in defaults overridden by the
-    /// configured entries, plus the diagnostics from resolution. Callers log
+    /// Build the active [`Keymap`] from configured entries and optional
+    /// built-in defaults, plus diagnostics from resolution. Callers log
     /// the diagnostics and install the returned keymap.
     pub fn keymap(&self) -> (Keymap, Vec<Diagnostic>) {
         let (overrides, errs) = self.resolve_keybinds();
-        (Keymap::defaults().with_overrides(overrides), errs)
+        let base = if self.keybind_defaults {
+            Keymap::defaults()
+        } else {
+            Keymap::default()
+        };
+        (base.with_overrides(overrides), errs)
     }
 
     /// Resolve the configured swipe bindings into

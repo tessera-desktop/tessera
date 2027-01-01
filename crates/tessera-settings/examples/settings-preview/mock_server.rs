@@ -342,6 +342,7 @@ fn apply_action(state: &mut State, action: SettingsAction) -> Result<(), String>
         SettingsAction::SetIdle { settings } => {
             state.snapshot.idle = settings;
         }
+        SettingsAction::SetShortcuts { bindings } => state.snapshot.shortcuts = bindings,
         SettingsAction::SetHotZones { bindings } => state.snapshot.hot_zones.bindings = bindings,
         SettingsAction::SetDock { settings } => {
             state.snapshot.dock = settings;
@@ -518,6 +519,7 @@ fn snapshot_desktop() -> SettingsSnapshot {
             ..DisplayStatus::default()
         },
         hot_zones: Default::default(),
+        shortcuts: tessera_desktop::keybind::Keymap::defaults().effective_bindings(),
         material: Some(resolve_material(preferences.material, [])),
         preferences,
         idle: Default::default(),
@@ -628,6 +630,7 @@ fn snapshot_laptop() -> SettingsSnapshot {
             ..DisplayStatus::default()
         },
         hot_zones: Default::default(),
+        shortcuts: tessera_desktop::keybind::Keymap::defaults().effective_bindings(),
         power: tessera_desktop::system::PowerState {
             has_battery: true,
             on_battery: true,
@@ -677,6 +680,7 @@ fn snapshot_minimal() -> SettingsSnapshot {
             ..DisplayStatus::default()
         },
         hot_zones: Default::default(),
+        shortcuts: tessera_desktop::keybind::Keymap::defaults().effective_bindings(),
         material: Some(resolve_material(preferences.material, [])),
         preferences,
         idle: Default::default(),
@@ -768,6 +772,44 @@ mod tests {
         );
         assert!(stale.is_err());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shortcuts_round_trip_through_the_settings_scope() {
+        use tessera_desktop::keybind::Action;
+        use tessera_primitives::input::{Mods, XKB_KEY_Print};
+        let (dir, sock) = temp_socket("shortcuts");
+        let (_handler, _server) =
+            MockSettingsHandler::start(&sock, Preset::Desktop, FaultMode::Live).unwrap();
+        let mut client = connect_settings(&sock).unwrap();
+        let initial = client.settings().unwrap();
+        let mut bindings = initial.shortcuts.clone();
+        let ink = bindings
+            .iter_mut()
+            .find(|b| b.action == Action::ToggleInk)
+            .unwrap();
+        assert_eq!((ink.mods, ink.keysym), (Mods::SUPER, XKB_KEY_Print));
+        ink.mods |= Mods::SHIFT;
+        ink.keysym = u32::from(b'a');
+        let receipt = client
+            .apply_settings(
+                Some(initial.revision),
+                SettingsAction::SetShortcuts {
+                    bindings: bindings.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(client.settings().unwrap().shortcuts, bindings);
+        client
+            .apply_settings(
+                Some(receipt.revision),
+                SettingsAction::SetShortcuts {
+                    bindings: initial.shortcuts.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(client.settings().unwrap().shortcuts, initial.shortcuts);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

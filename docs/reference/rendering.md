@@ -43,7 +43,7 @@ uploaded into every output target and presented through the target's own KMS
 slot; it is not scanned as a union swapchain. Overview, Reel, live
 previews, soft shadows, and workspace slides render per output.
 The union path is also the fallback when a target cannot be built. Every composite image carries a lease
-([Optics ADR-0168](https://github.com/ming2k/optics/blob/v0.0.88/docs/adr/0168-exported-dmabuf-image-leases.md): exported dma-buf image leases);
+([Optics ADR-0168](https://github.com/formastack/optics/blob/v0.0.88/docs/adr/0168-exported-dmabuf-image-leases.md): exported dma-buf image leases);
 gfx refuses to reuse a ring slot while a target still samples or scans it.
 Outputs that must share a scene generation form a presentation group (mirrors,
 touching same-refresh outputs, and outputs touched by one spanning window).
@@ -165,15 +165,20 @@ Telemetry is driven by state changes, so a steady game or video writes nothing:
 Ordinary desktop states with no candidate never log above debug. To watch the
 decision live, run `journalctl --user -f -g 'direct scanout'`.
 
-Every `Chrome` component must implement `requires_composition` explicitly;
-the trait has no default. The compositor-chrome tests in
-`tessera-shell-compositor` (`idle_compositor_chrome_never_blocks_direct_scanout`,
+Every `Chrome` component must implement `requires_composition` explicitly.
+The compositor tests in `tessera-shell-compositor`
+(`idle_compositor_chrome_never_blocks_direct_scanout`,
 `fullscreen_client_leaves_no_compositor_chrome_requirement`) and the ordinary
-shell-chrome tests in `tessera-shell-client`
+shell tests in `tessera-shell-client`
 (`idle_shell_client_chrome_never_blocks_direct_scanout`,
-`fullscreen_client_leaves_no_shell_client_composition_requirement`) register each
-process's chrome stack and assert that it stands down. Add a new component to
-the matching fixture when you register it in either host.
+`fullscreen_client_leaves_no_shell_client_composition_requirement`) check
+that idle components stand down. The `tessera-shell-ink` test
+`ink_returns_to_idle_after_pinning_and_destruction` checks the annotation
+lifecycle. Editing and pinned marks require composition. An empty pinned
+canvas retains undo history and allows plane bypass. The workspace glow
+blocks bypass while visible for an active agent or its fade-out. A human
+desktop alone never activates it.
+Add new components to the matching fixture.
 
 ## Client Buffer Release
 

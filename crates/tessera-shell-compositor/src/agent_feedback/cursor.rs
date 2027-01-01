@@ -176,18 +176,12 @@ pub(super) fn render_agent_glyph(
     painted.push(centered_rect(pos, CURSOR_SIZE));
     if let Some(image) = cursor_set.and_then(|set| set.get(activity.cursor_shape, action)) {
         let rect = centered_rect(pos, size);
-        f.place(
-            &id,
-            &chrome_place(rect, LayoutOpts::default()),
-            |f| unsafe {
-                f.image_tinted(
-                    image.as_raw(),
-                    rect.w,
-                    rect.h,
-                    tessera_design::colors::image_opacity(alpha),
-                );
-            },
-        );
+        f.place(&id, &chrome_place(rect, LayoutOpts::default()), |f| {
+            f.picture(image)
+                .size(rect.w, rect.h)
+                .tint(tessera_design::colors::image_opacity(alpha))
+                .show();
+        });
     } else {
         // Headless previews and failed uploads still mark a clear landing area.
         render_shape(

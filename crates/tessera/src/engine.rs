@@ -4,7 +4,6 @@
 //! them out or outlive the engine. The engine controls teardown order, including
 //! the nested host's Vulkan surface and the device that created it.
 
-use std::sync::Arc;
 use tessera_composite::Renderer;
 use tessera_platform::Backend;
 use tessera_platform::host::Host;
@@ -19,7 +18,7 @@ pub struct Engine {
     renderer: Renderer,
     server: Server,
     host: Host,
-    device: Arc<optics_gfx::Device>,
+    device: optics_gfx::Device,
 }
 
 /// Exclusive, disjoint resource borrows for the session's frame loop.
@@ -30,7 +29,7 @@ pub struct EngineSession<'a> {
     pub renderer: &'a mut Renderer,
     pub server: &'a mut Server,
     pub host: &'a mut Host,
-    pub device: &'a Arc<optics_gfx::Device>,
+    pub device: &'a optics_gfx::Device,
 }
 
 impl Engine {
@@ -38,7 +37,7 @@ impl Engine {
     /// Product configuration, process environment, and UI are supplied by the
     /// session after construction; the engine never resolves them itself.
     pub fn new(host: Host) -> Result<Self, Box<dyn std::error::Error>> {
-        let device = Arc::new(host.create_device()?);
+        let device = host.create_device()?;
         // This binding must follow `device`: failure paths also drop the host
         // before the instance backing it.
         let mut host = host;

@@ -76,7 +76,7 @@ presentation-epoch edges and capture requests rather than replaying them
 after device authority returns. Resume and output recreation force a full
 redraw.
 
-A successful submission completes pending `wl_surface.frame` callbacks and
+A successful content submission completes pending `wl_surface.frame` callbacks and
 then waits for the backend boundary before accepting another frame. A
 no-damage assessment submits nothing. It completes callbacks at most once per
 estimated refresh cycle, while real newly damaged content may render before
@@ -86,6 +86,12 @@ completed from real page-flip metadata. (Amended by
 [ADR-0196](0196-compositor-side-presentation-time-feedback.md): the global is
 now advertised, feedback is tied to the surface commit and completed from the
 presented frame, and the page-flip-metadata refinement remains follow-up.)
+
+A hardware cursor-only update requests no KMS page-flip event. It follows
+the no-damage callback clock and never claims a full refresh interval for
+content. A throttled cursor keeps its own wake deadline so the last motion
+lands even when input stops. A new content frame can carry that position
+before the deadline. A real pending flip still owns the presentation domain.
 
 The estimated interval follows the presentation domain. With a multi-CRTC
 atomic batch, the slowest active CRTC bounds retirement. Nested mode follows

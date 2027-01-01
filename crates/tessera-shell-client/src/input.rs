@@ -6,9 +6,17 @@ use std::time::{Duration, Instant};
 
 use portico_ui::{Input, MouseButton};
 use tessera_primitives::input::{KeyChar, Mods};
-use tessera_wl_client::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyEvent, Scroll, ScrollFrame};
+use tessera_wl_client::{
+    BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, KeyEvent, Scroll, ScrollFrame,
+};
 
-const BUTTONS: [MouseButton; 3] = [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+const BUTTONS: [MouseButton; 5] = [
+    MouseButton::Left,
+    MouseButton::Right,
+    MouseButton::Middle,
+    MouseButton::Back,
+    MouseButton::Forward,
+];
 /// Where the cursor is reported while it is not over the panel's input
 /// region, so no widget is hovered.
 const AWAY: (f32, f32) = (-10_000.0, -10_000.0);
@@ -18,6 +26,8 @@ fn button_index(button: u32) -> Option<usize> {
         BTN_LEFT => Some(0),
         BTN_RIGHT => Some(1),
         BTN_MIDDLE => Some(2),
+        BTN_SIDE => Some(3),
+        BTN_EXTRA => Some(4),
         _ => None,
     }
 }
@@ -27,9 +37,9 @@ fn button_index(button: u32) -> Option<usize> {
 #[derive(Default)]
 pub struct Pointer {
     cursor: Option<(f32, f32)>,
-    down: [bool; 3],
-    pressed: [bool; 3],
-    released: [bool; 3],
+    down: [bool; 5],
+    pressed: [bool; 5],
+    released: [bool; 5],
     pub(super) scroll_frame: ScrollFrame,
     steps: (f32, f32),
     pixels: (f32, f32),
@@ -48,7 +58,7 @@ impl Pointer {
         self.steps = (0., 0.);
         self.pixels = (0., 0.);
         // A button held across the region edge must not stay latched.
-        for index in 0..3 {
+        for index in 0..BUTTONS.len() {
             if self.down[index] {
                 self.down[index] = false;
                 self.released[index] = true;
@@ -94,8 +104,8 @@ impl Pointer {
         }
         input.set_scroll(self.steps.0, self.steps.1);
         input.set_scroll_pixels(self.pixels.0, self.pixels.1);
-        self.pressed = [false; 3];
-        self.released = [false; 3];
+        self.pressed = [false; 5];
+        self.released = [false; 5];
         self.steps = (0., 0.);
         self.pixels = (0., 0.);
         input
@@ -305,5 +315,23 @@ mod tests {
         pointer.button(BTN_LEFT, true);
         pointer.button(BTN_LEFT, false);
         assert!(!pointer.left(), "a real release preceding leave is a drop");
+    }
+
+    #[test]
+    fn side_and_extra_buttons_map_to_back_and_forward() {
+        let mut pointer = Pointer::default();
+        for (raw, button) in [
+            (BTN_SIDE, MouseButton::Back),
+            (BTN_EXTRA, MouseButton::Forward),
+        ] {
+            pointer.button(raw, true);
+            let pressed = pointer.take_frame((100.0, 100.0), 0.0);
+            assert!(pressed.mouse_down(button));
+            assert!(pressed.mouse_pressed(button));
+            pointer.button(raw, false);
+            let released = pointer.take_frame((100.0, 100.0), 0.0);
+            assert!(!released.mouse_down(button));
+            assert!(released.mouse_released(button));
+        }
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use tessera_primitives::input::Mods;
 
 mod capture_queue;
 mod cursor;
@@ -33,7 +34,17 @@ struct KeybindingInvocation {
     /// backend batch. A batch may contain both Tab and the following Super
     /// release; collapsing those edges would turn a preview step into an
     /// immediate focus change.
-    super_held: bool,
+    mods: Mods,
+}
+
+/// Shift changes cycle direction without committing the preview. For a
+/// Shift-only shortcut, Shift itself is the held modifier.
+fn reel_hold_mods(mods: Mods) -> Mods {
+    if mods == Mods::SHIFT {
+        mods
+    } else {
+        Mods(mods.0 & !Mods::SHIFT.0)
+    }
 }
 
 const VISTA_TRAVEL: f32 = 240.0;
@@ -55,7 +66,7 @@ fn keybinding_invocation(
     KeybindingInvocation {
         action,
         cursor,
-        super_held: key.mods.has(tessera_primitives::input::Mods::SUPER),
+        mods: key.mods,
     }
 }
 
@@ -504,7 +515,7 @@ impl CompositorRuntime<'_> {
         let KeybindingInvocation {
             action,
             cursor,
-            super_held,
+            mods,
         } = invocation;
         let ts = self.start.elapsed().as_millis() as u64;
         let origin = tessera_protocol::Origin::Keybinding;
@@ -554,35 +565,18 @@ impl CompositorRuntime<'_> {
                     );
                 }
             }
-            Action::CycleFocus => {
-                if super_held {
+            Action::CycleFocus | Action::CycleFocusBack => {
+                if mods != Mods::NONE {
                     if self.server.start_reel() {
+                        self.reel_hold_mods = reel_hold_mods(mods);
                         self.shell.start_reel();
                     } else if self.shell.reel_active() {
                         self.shell.finish_reel();
                     }
                 }
-                let cmd = tessera_protocol::Command::Cycle { forward: true };
-                apply_command_and_journal(
-                    self.server,
-                    &self.notif_queue,
-                    &mut self.quit_requested,
-                    cmd,
-                    &self.ipc,
-                    &self.journal,
-                    ts,
-                    origin,
-                );
-            }
-            Action::CycleFocusBack => {
-                if super_held {
-                    if self.server.start_reel() {
-                        self.shell.start_reel();
-                    } else if self.shell.reel_active() {
-                        self.shell.finish_reel();
-                    }
-                }
-                let cmd = tessera_protocol::Command::Cycle { forward: false };
+                let cmd = tessera_protocol::Command::Cycle {
+                    forward: action == Action::CycleFocus,
+                };
                 apply_command_and_journal(
                     self.server,
                     &self.notif_queue,
@@ -738,10 +732,7 @@ impl CompositorRuntime<'_> {
         let actions = self
             .server
             .forward_prepared_input(forwarded, forwarded_keys, &self.keymap);
-        let fallback_super_held = self
-            .server
-            .depressed_modifiers()
-            .has(tessera_primitives::input::Mods::SUPER);
+        let fallback_mods = self.server.depressed_modifiers();
         let mut candidate_at = 0;
         for action in actions {
             let invocation = candidates[candidate_at..]
@@ -754,7 +745,7 @@ impl CompositorRuntime<'_> {
                 .unwrap_or(KeybindingInvocation {
                     action,
                     cursor: self.input_acc.cursor,
-                    super_held: fallback_super_held,
+                    mods: fallback_mods,
                 });
             self.dispatch_keybinding(invocation, session_locked);
         }
@@ -763,16 +754,16 @@ impl CompositorRuntime<'_> {
         candidates.clear();
     }
 
-    fn finish_keyboard_reel_if_released(&mut self, super_held: bool) {
+    fn finish_keyboard_reel(&mut self) {
         // Swipe-driven switching has no held modifier and commits on
         // SwipeEnd instead.
         if self.swipe.as_ref().is_none_or(|swipe| !swipe.reel)
             && (self.shell.reel_active() || self.server.reel_active())
-            && !super_held
         {
             self.shell.finish_reel();
             self.server.finish_reel();
         }
+        self.reel_hold_mods = Mods::NONE;
     }
 
     pub(super) fn process_input(
@@ -794,6 +785,7 @@ impl CompositorRuntime<'_> {
         self.server.filter_physical_keys(&mut events);
         let session_locked = self.server.session_locked();
         if session_locked {
+            self.reel_hold_mods = Mods::NONE;
             self.shell.finish_reel();
             self.server.cancel_reel();
         }

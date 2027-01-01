@@ -167,11 +167,13 @@ fn edit_config(
             durability_warning: None,
         })
     } else {
-        // Whole-list hot-zone edits include a Dock drag derived from a
-        // snapshot. Never overwrite an external change awaiting reload.
+        // Whole-list edits are derived from a snapshot. Never overwrite
+        // an external change awaiting reload.
         let commit = if matches!(mode, EditMode::Confirm)
-            || matches!(&edit, ConfigEdit::SetHotZones { .. })
-        {
+            || matches!(
+                &edit,
+                ConfigEdit::SetHotZones { .. } | ConfigEdit::SetShortcuts { .. }
+            ) {
             store.confirm_snapshot(edit, watcher)
         } else {
             store.apply_snapshot(edit)

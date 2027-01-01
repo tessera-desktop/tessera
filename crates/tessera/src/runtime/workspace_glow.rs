@@ -109,7 +109,9 @@ impl WorkspaceGlowState {
             || (self.pulse - prev_pulse).abs() > f32::EPSILON;
         self.was_visible = visible_now;
 
-        if !visible_now {
+        // The first animated frame has zero elapsed time. Retain its
+        // timestamp so the next wake can start the fade from zero.
+        if !visible_now && !agent_active {
             self.last_tick = None;
         }
 
@@ -128,11 +130,7 @@ impl WorkspaceGlowState {
     /// settled so quiescent frames stay at zero wakeups.
     #[inline]
     pub(super) fn needs_animation_tick(&self, reduced_motion: bool) -> bool {
-        if reduced_motion {
-            false
-        } else {
-            self.is_visible()
-        }
+        !reduced_motion && self.last_tick.is_some()
     }
 
     /// Physical band thickness scaled for the output DPI.
@@ -295,6 +293,53 @@ mod tests {
         assert!(glow.advance(t0 + Duration::from_millis(48), false, 1, true));
         assert!(!glow.is_visible());
         assert!(!glow.advance(t0 + Duration::from_millis(64), false, 1, true));
+    }
+
+    #[test]
+    fn only_active_agents_start_the_glow_and_fade_returns_to_idle() {
+        use tessera_authority::interaction_domain::{InteractionDomainModel, SeatCapabilities};
+
+        let t = Instant::now();
+        let mut glow = WorkspaceGlowState::new(t);
+        let mut shell = tessera_shell::Shell::headless().unwrap();
+        let mut model = InteractionDomainModel::new();
+        shell.set_interaction_domains(model.snapshot());
+        assert!(!glow.advance(t, shell.has_active_agent(), 0, true));
+        assert!(!glow.is_visible());
+        assert!(!glow.advance(t, shell.has_active_agent(), 0, false));
+        assert!(!glow.needs_animation_tick(false));
+
+        let agent =
+            model.create_agent_interaction_domain("test", SeatCapabilities::POINTER_KEYBOARD);
+        shell.set_interaction_domains(model.snapshot());
+        glow.advance(t, shell.has_active_agent(), 0, false);
+        assert!(glow.needs_animation_tick(false));
+        assert!(glow.advance(
+            t + Duration::from_millis(16),
+            shell.has_active_agent(),
+            0,
+            false
+        ));
+        assert!(glow.is_visible());
+
+        model
+            .pause_interaction_domain(agent.interaction_domain)
+            .unwrap();
+        shell.set_interaction_domains(model.snapshot());
+        assert!(glow.advance(
+            t + Duration::from_millis(116),
+            shell.has_active_agent(),
+            0,
+            false
+        ));
+        assert!(!glow.is_visible());
+        assert!(!glow.needs_animation_tick(false));
+        assert!(!glow.advance(
+            t + Duration::from_millis(132),
+            shell.has_active_agent(),
+            0,
+            false
+        ));
     }
 
     #[test]

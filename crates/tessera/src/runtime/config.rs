@@ -481,27 +481,18 @@ pub(super) fn output_geometry_from_host(
     }
 }
 
-/// Build the active keymap from the config file's `[[keybind]]` entries,
-/// layered over the built-in defaults.
+/// Startup and live reload both use the same resolution as Settings.
 pub(super) fn build_keymap(
     config: Option<&tessera_config::Config>,
 ) -> tessera_desktop::keybind::Keymap {
-    let mut overrides: Vec<tessera_desktop::keybind::Keybind> = Vec::new();
-
-    if let Some(cfg) = config {
-        let (cfg_binds, errs) = cfg.resolve_keybinds();
-        for e in &errs {
-            log::warn!("config: {e}");
-        }
-        overrides.extend(cfg_binds);
+    let Some(config) = config else {
+        return tessera_desktop::keybind::Keymap::defaults();
+    };
+    let (keymap, diagnostics) = config.keymap();
+    for diagnostic in diagnostics {
+        log::warn!("config: {diagnostic}");
     }
-
-    if !overrides.is_empty() {
-        log::debug!("keybinds: {} override(s) applied", overrides.len());
-    }
-    // Bindings that address shell surfaces are always compositor-owned; the
-    // shell process decides whether it presents the surface (ADR-0297).
-    tessera_desktop::keybind::Keymap::defaults().with_overrides(overrides)
+    keymap
 }
 
 /// Build the active gesture map from the config file's `[[gesture]]`

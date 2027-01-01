@@ -6,7 +6,6 @@
 //! live in separate component crates and plug in through [`Chrome`].
 
 use std::any::Any;
-use std::os::raw::c_void;
 
 pub use crate::component::{
     AppCatalog, Chrome, ChromeCommand, ChromeEvents, ChromeExclusivity, ChromeLayer, ChromeUpdate,
@@ -151,20 +150,15 @@ struct CaretBlink {
 impl Shell {
     /// Bind to the host's gfx device. Starts with no chrome registered; add
     /// components with [`Shell::add`].
-    ///
-    /// # Safety
-    /// `device` must be a live `optics_gfx_device` (from `optics_gfx::Device::as_raw`)
-    /// and outlive the `Shell`.
-    pub unsafe fn new(device: *mut c_void) -> Result<Shell, ShellError> {
-        unsafe {
-            let mut ui = Ui::with_device(device as *mut portico_ui::sys::optics_gfx_device)
-                .map_err(ShellError::Create)?;
-            ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
-            if let Err(error) = tessera_design::icons::install(&mut ui) {
-                log::error!("shell: chrome glyphs unavailable: {error}");
-            }
-            Ok(Self::from_ui(ui))
+    pub fn new(device: &optics_gfx::Device) -> Result<Shell, ShellError> {
+        // SAFETY: `device` is a live `optics_gfx::Device`, and `portico_ui_create`
+        // retains its own reference to the device for the lifetime of the `Ui`.
+        let mut ui = unsafe { Ui::with_device(device.as_raw()) }.map_err(ShellError::Create)?;
+        ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
+        if let Err(error) = tessera_design::icons::install(&mut ui) {
+            log::error!("shell: chrome glyphs unavailable: {error}");
         }
+        Ok(Self::from_ui(ui))
     }
 
     /// Create a headless shell without a GPU device, suitable for unit tests,
@@ -497,6 +491,8 @@ impl Shell {
             portico_ui::MouseButton::Left,
             portico_ui::MouseButton::Right,
             portico_ui::MouseButton::Middle,
+            portico_ui::MouseButton::Back,
+            portico_ui::MouseButton::Forward,
         ];
         let (scroll_x, scroll_y) = input.scroll();
         let (scroll_pixels_x, scroll_pixels_y) = input.scroll_pixels();
@@ -536,9 +532,7 @@ impl Shell {
             return;
         }
 
-        // SAFETY: the device behind `ui` outlives the Shell (construction
-        // contract), and this mutates no host state.
-        if needs_build && let Err(error) = unsafe { self.build_scene(input) } {
+        if needs_build && let Err(error) = self.build_scene(input) {
             self.build_retry_at = Some(std::time::Instant::now() + BUILD_RETRY_BACKOFF);
             log::warn!(
                 "shell: chrome scene build failed: {error}; drawing the last good scene and \
@@ -609,20 +603,14 @@ impl Shell {
     }
 
     /// Draw the scene `prepare_frame` built onto `canvas`.
-    ///
-    /// # Safety
-    /// `canvas` must be a live `optics_gfx_canvas` whose pass is open for drawing.
-    pub unsafe fn submit(&mut self, canvas: *mut c_void) -> Result<(), ShellError> {
-        unsafe { self.submit_at(canvas, (0.0, 0.0)) }
+    pub fn submit(&mut self, canvas: &optics_gfx::CanvasCommands<'_>) -> Result<(), ShellError> {
+        self.submit_at(canvas, (0.0, 0.0))
     }
 
     /// Draw the scene into a buffer starting at the given output pixel.
-    ///
-    /// # Safety
-    /// The canvas must satisfy the same open-pass requirements as [`Self::submit`].
-    pub unsafe fn submit_at(
+    pub fn submit_at(
         &mut self,
-        canvas: *mut c_void,
+        canvas: &optics_gfx::CanvasCommands<'_>,
         offset: (f32, f32),
     ) -> Result<(), ShellError> {
         let Some(scene) = self
@@ -632,7 +620,7 @@ impl Shell {
         else {
             return Ok(());
         };
-        unsafe { scene.draw(canvas, offset) }?;
+        scene.draw(canvas, offset)?;
         self.activate_scene()
     }
 
@@ -649,7 +637,7 @@ impl Shell {
         Ok(())
     }
 
-    unsafe fn build_scene(&mut self, input: &Input) -> Result<(), ShellError> {
+    fn build_scene(&mut self, input: &Input) -> Result<(), ShellError> {
         let windows = &self.windows;
         let workspaces = &self.workspaces;
         let i18n = &self.i18n;
@@ -706,6 +694,8 @@ impl Shell {
                 portico_ui::MouseButton::Left,
                 portico_ui::MouseButton::Right,
                 portico_ui::MouseButton::Middle,
+                portico_ui::MouseButton::Back,
+                portico_ui::MouseButton::Forward,
             ] {
                 follow_up.set_mouse_down(button, input.mouse_down(button));
             }

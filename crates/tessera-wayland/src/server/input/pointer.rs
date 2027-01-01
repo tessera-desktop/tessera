@@ -1504,6 +1504,50 @@ mod resize_tests {
     use super::*;
 
     #[test]
+    fn xkb_printscreen_and_shifted_shortcuts_reach_the_expected_actions() {
+        use tessera_desktop::keybind::{Action, Keybind, Keymap};
+        use tessera_primitives::input::{
+            ButtonState::{Pressed, Released},
+            Mods, XKB_KEY_Print,
+        };
+        let mut server = Server::new_without_listener().unwrap();
+        let map = Keymap::defaults().with_overrides(vec![
+            Keybind {
+                mods: Mods::ALT,
+                keysym: XKB_KEY_Print,
+                action: Action::ClearInk,
+            },
+            Keybind {
+                mods: Mods::SUPER | Mods::SHIFT,
+                keysym: b'6' as u32,
+                action: Action::ToggleVista,
+            },
+        ]);
+        // Linux evdev codes: KEY_SYSRQ (Print Screen), left Meta/Alt/Shift and 6.
+        for (modifiers, code, expected) in [
+            (&[][..], 99, Action::Aperture),
+            (&[125][..], 99, Action::ToggleInk),
+            (&[56][..], 99, Action::ClearInk),
+            (&[125, 42][..], 7, Action::ToggleVista),
+        ] {
+            for &modifier in modifiers {
+                server.keyboard_key(modifier, Pressed, Some(&map));
+            }
+            assert_eq!(
+                server.keyboard_key(code, Pressed, Some(&map)),
+                Some(expected)
+            );
+            assert!(server.state.suppressed_shortcut_keys.contains(&code));
+            assert_eq!(server.keyboard_key(code, Released, Some(&map)), None);
+            for &modifier in modifiers.iter().rev() {
+                server.keyboard_key(modifier, Released, Some(&map));
+            }
+            assert!(server.state.suppressed_shortcut_keys.is_empty());
+            assert!(server.state.client_pressed_keys.is_empty());
+        }
+    }
+
+    #[test]
     fn vt_release_restores_window_cycle_and_suppresses_both_tab_edges() {
         use tessera_desktop::keybind::{Action, Keymap};
         use tessera_primitives::input::ButtonState::{Pressed, Released};

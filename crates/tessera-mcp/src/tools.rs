@@ -211,6 +211,7 @@ enum ToolKind {
     DesktopObserve,
     DesktopCapture,
     DesktopAct,
+    DesktopInk,
     DesktopSnapshot,
     DesktopContext,
     DesktopEntryList,
@@ -249,11 +250,12 @@ pub(crate) fn known_tool(name: &str) -> bool {
 }
 
 impl ToolKind {
-    const ALL: [Self; 35] = [
+    const ALL: [Self; 36] = [
         Self::DesktopControl,
         Self::DesktopObserve,
         Self::DesktopCapture,
         Self::DesktopAct,
+        Self::DesktopInk,
         Self::DesktopSnapshot,
         Self::DesktopContext,
         Self::DesktopEntryList,
@@ -402,6 +404,10 @@ impl ToolKind {
             }
             Self::InteractionDomainStatus => return grant.capabilities.query && lists_domains,
             Self::AppsList => return grant.capabilities.query,
+            Self::DesktopInk => {
+                return grant.protocol_version >= tessera_protocol::DESKTOP_INK_VERSION
+                    && Self::DesktopControl.allowed(grant);
+            }
             Self::DesktopControl
             | Self::DesktopObserve
             | Self::DesktopCapture
@@ -518,7 +524,7 @@ impl ToolKind {
             ),
             Self::DesktopObserve => definition(
                 "desktop_observe",
-                "Observe active desktop windows, workspaces and outputs. Use observation.observation_token once for desktop_act.",
+                "Observe active desktop windows, workspaces and outputs. Use observation.observation_token once for desktop_act or desktop_ink when available.",
                 empty(),
                 true,
                 false,
@@ -528,6 +534,13 @@ impl ToolKind {
                 "Capture the focused output as PNG while control is active. Use desktop_observe for logical coordinates and input authorization.",
                 empty(),
                 true,
+                false,
+            ),
+            Self::DesktopInk => definition(
+                "desktop_ink",
+                "Replace your click-through Ink marks without opening the toolbar. Use a fresh desktop_observe token and logical pixels from the primary output's top left. Arrow points run tail to tip, rectangles use opposite corners. Send [] to clear. Marks vanish on pause or end.",
+                ink_schema(),
+                false,
                 false,
             ),
             Self::DesktopAct => definition(
@@ -794,6 +807,51 @@ fn id_schema(name: &str) -> Value {
         "required": [name],
         "additionalProperties": false
     })
+}
+
+fn ink_schema() -> Value {
+    use tessera_desktop::ink::{MAX_MARKS, MAX_POINTS, MAX_TEXT_CHARS};
+    let axis = json!({"type":"integer","minimum":0,"maximum":i32::MAX});
+    let point = json!({
+        "type":"object", "properties":{"x":axis,"y":axis},
+        "required":["x","y"], "additionalProperties":false
+    });
+    let color = json!({"enum":["white","red","amber","mint","sky"]});
+    let stroke = |tools: &[&str], min: usize, max: usize| {
+        json!({
+            "type":"object",
+            "properties":{
+                "tool":{"enum":tools}, "color":color,
+                "points":{"type":"array","items":point,"minItems":min,"maxItems":max}
+            },
+            "required":["tool","color","points"], "additionalProperties":false
+        })
+    };
+    let text = json!({
+        "type":"object",
+        "properties":{
+            "tool":{"const":"text"}, "color":color, "at":point,
+            "text":{"type":"string","minLength":1,"maxLength":MAX_TEXT_CHARS,"description":"Single line"}
+        },
+        "required":["tool","color","at","text"], "additionalProperties":false
+    });
+    json!({
+        "type":"object",
+        "properties":{
+            "observation_token":{"type":"string","minLength":32,"maxLength":128},
+            "marks":{"type":"array","maxItems":MAX_MARKS,"items":{"oneOf":[
+                text, stroke(&["arrow","rect"],2,2), stroke(&["pen","highlighter"],1,MAX_POINTS)
+            ]}}
+        },
+        "required":["observation_token","marks"], "additionalProperties":false
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopInkArgs {
+    observation_token: ObservationToken,
+    marks: Vec<tessera_desktop::ink::InkMark>,
 }
 
 fn act_schema(desktop: bool) -> Value {
@@ -1455,6 +1513,7 @@ mod tests {
             ToolKind::DesktopObserve,
             ToolKind::DesktopCapture,
             ToolKind::DesktopAct,
+            ToolKind::DesktopInk,
         ] {
             g.scope.ask_ops = None;
             assert!(!kind.allowed(&g));
@@ -1468,6 +1527,8 @@ mod tests {
             g.capabilities.control = false;
             assert!(!kind.allowed(&g));
             g.capabilities.control = true;
+            g.protocol_version = tessera_protocol::DESKTOP_INK_VERSION - 1;
+            assert_eq!(kind.allowed(&g), kind != ToolKind::DesktopInk);
             g.protocol_version = 41;
             assert!(!kind.allowed(&g));
             g.protocol_version = tessera_protocol::PROTOCOL_VERSION;
@@ -1788,7 +1849,8 @@ mod tests {
         assert!(names.contains(&"window_capture"));
         assert!(names.contains(&"apps_list"));
         assert!(names.contains(&"launch_app"));
-        assert_eq!(names.len(), 35);
+        assert!(names.contains(&"desktop_ink"));
+        assert_eq!(names.len(), 36);
     }
 
     #[test]

@@ -28,7 +28,8 @@ use tessera_primitives::input::{KeyChar, Mods};
 use tessera_shell::Input;
 use tessera_wl_client::gpu::{Gpu, Swapchain, physical_size};
 use tessera_wl_client::{
-    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Keysym, Scroll, ScrollFrame, XkbKeyboard, run_event_loop,
+    BTN_EXTRA, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, Keysym, Scroll, ScrollFrame, XkbKeyboard,
+    run_event_loop,
 };
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
@@ -120,11 +121,13 @@ pub struct RunConfig {
 }
 
 fn submit_cpu_frame(
-    shell: &mut tessera_shell::Shell,
+    app: &(impl PreviewApp + ?Sized),
+    host: &mut HostState,
     canvas: &mut optics_gfx::Canvas,
-    bg: [u8; 4],
+    logical_size: (f32, f32),
 ) -> Result<(), String> {
-    let clear = argb_u32(bg);
+    let [r, g, b, a] = host.backdrop_rgba();
+    let clear = optics_gfx::rgba(r, g, b, a);
     let pass = canvas
         .begin_session(
             (),
@@ -134,20 +137,13 @@ fn submit_cpu_frame(
             },
         )
         .map_err(|e| format!("begin_session: {e}"))?;
-    // SAFETY: `pass` is an active CPU canvas pass for this frame.
-    unsafe {
-        shell
-            .submit(pass.as_raw().cast())
-            .map_err(|e| format!("submit: {e}"))?;
-    }
+    pass.save();
+    app.draw_underlay(host, &pass, logical_size);
+    pass.restore();
+    host.shell
+        .submit(&pass)
+        .map_err(|e| format!("submit: {e}"))?;
     pass.end().map_err(|e| format!("end pass: {e}"))
-}
-
-fn argb_u32(rgba: [u8; 4]) -> u32 {
-    u32::from(rgba[3]) << 24
-        | u32::from(rgba[0]) << 16
-        | u32::from(rgba[1]) << 8
-        | u32::from(rgba[2])
 }
 
 pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
@@ -157,6 +153,7 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
     scale: f32,
     high_contrast: bool,
     settle_frames: usize,
+    live: Option<&HostState>,
 ) -> Result<(), String> {
     let pw = (logical_size.0 * scale).round().max(1.0) as u32;
     let ph = (logical_size.1 * scale).round().max(1.0) as u32;
@@ -173,7 +170,7 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
         host.reduced_motion = true;
         host.high_contrast = high_contrast;
         host.sync_design();
-        app.mount(&mut host);
+        app.mount_export(&mut host, live);
         let mut canvas =
             optics_gfx::Canvas::new_cpu(pw, ph, 1.0).map_err(|e| format!("cpu canvas: {e}"))?;
         for frame in 0..settle_frames.max(1) {
@@ -183,8 +180,7 @@ pub(crate) fn export_dark_light_pair_for<A: PreviewApp + ?Sized>(
             host.shell.mark_dirty();
             host.shell.prepare_frame(&input);
         }
-        let bg = host.backdrop_rgba();
-        submit_cpu_frame(&mut host.shell, &mut canvas, bg)?;
+        submit_cpu_frame(app, &mut host, &mut canvas, logical_size)?;
         let pixels = canvas.pixels().ok_or("CPU canvas readback failed")?;
         png::blit(&mut sheet, sheet_w, x, 0, pixels, pw, ph);
     }
@@ -362,8 +358,7 @@ struct App<A: PreviewApp + 'static> {
     cursor: (f32, f32),
     pointer_inside: bool,
     pointer_capture: Option<Pane>,
-    left_down: bool,
-    right_down: bool,
+    buttons_down: [bool; 5],
     pending_press: Option<MouseButton>,
     pending_release: Option<MouseButton>,
     scroll_frame: ScrollFrame,
@@ -475,8 +470,7 @@ impl<A: PreviewApp + 'static> App<A> {
         self.pointer_capture = None;
         self.scroll_frame = ScrollFrame::default();
         self.cursor = (-10_000.0, -10_000.0);
-        self.left_down = false;
-        self.right_down = false;
+        self.buttons_down = [false; 5];
         self.schedule.discrete_input();
     }
 
@@ -494,8 +488,7 @@ impl<A: PreviewApp + 'static> App<A> {
         if self.inspector_ui.is_some() {
             return true;
         }
-        // SAFETY: `graphics` outlives `inspector_ui` (torn down explicitly on exit).
-        match unsafe { InspectorUi::with_device(self.graphics.device().as_raw().cast(), scale) } {
+        match InspectorUi::with_device(self.graphics.device(), scale) {
             Ok(ui) => {
                 self.inspector_ui = Some(ui);
                 true
@@ -579,10 +572,13 @@ impl<A: PreviewApp + 'static> App<A> {
         let out = format!("/tmp/tessera-{}.png", self.app.meta().example);
         let size = self.pane_layout(self.geometry.size).stage;
         let high_contrast = self.host().is_some_and(|host| host.high_contrast);
-        match self
-            .app
-            .export_png(Path::new(&out), size, 2.0, high_contrast)
-        {
+        match self.app.export_png(
+            Path::new(&out),
+            size,
+            2.0,
+            high_contrast,
+            self.host.as_ref(),
+        ) {
             Ok(()) => {
                 eprintln!("preview: wrote {out}");
                 if let Some(ui) = &mut self.inspector_ui {
@@ -730,7 +726,7 @@ impl<A: PreviewApp + 'static> App<A> {
         let active = self.active_pane(logical_size);
         let press = self.pending_press.take();
         let release = self.pending_release.take();
-        if !self.left_down && !self.right_down {
+        if !self.buttons_down.iter().any(|&down| down) {
             self.pointer_capture = None;
         }
         let scroll_steps = self.pending_scroll_steps;
@@ -758,8 +754,11 @@ impl<A: PreviewApp + 'static> App<A> {
                 } else {
                     (-10_000.0, -10_000.0)
                 },
-                active == Pane::Drawer && self.left_down,
-                active == Pane::Drawer && self.right_down,
+                if active == Pane::Drawer {
+                    self.buttons_down
+                } else {
+                    [false; 5]
+                },
                 if active == Pane::Drawer { press } else { None },
                 if active == Pane::Drawer {
                     release
@@ -851,8 +850,11 @@ impl<A: PreviewApp + 'static> App<A> {
             } else {
                 (-10_000.0, -10_000.0)
             },
-            active == Pane::Stage && self.left_down,
-            active == Pane::Stage && self.right_down,
+            if active == Pane::Stage {
+                self.buttons_down
+            } else {
+                [false; 5]
+            },
             if active == Pane::Stage { press } else { None },
             if active == Pane::Stage { release } else { None },
             if active == Pane::Stage {
@@ -892,9 +894,10 @@ impl<A: PreviewApp + 'static> App<A> {
                 h.dirty = false;
 
                 let is_visible = h.shell.requires_composition();
-                let stage_clear = argb_u32(h.backdrop_rgba());
+                let [r, g, b, a] = h.backdrop_rgba();
+                let stage_clear = optics_gfx::rgba(r, g, b, a);
                 let rail = SettingsColors::for_design(&h.design()).rail.components();
-                let drawer_clear = argb_u32([rail.0, rail.1, rail.2, 255]);
+                let drawer_clear = optics_gfx::rgba(rail.0, rail.1, rail.2, 255);
                 let anim = h.shell.anim_pending() || h.shell.damage_pending();
                 (was_visible, is_visible, stage_clear, drawer_clear, anim)
             } else {
@@ -952,8 +955,12 @@ impl<A: PreviewApp + 'static> App<A> {
             pass.save();
             pass.clip_rect(0.0, 0.0, stage_pw as f32, stage_ph as f32);
             if let Some(host) = self.host.as_mut() {
-                // SAFETY: `pass` is an active GPU canvas pass on `graphics.device`.
-                unsafe { host.shell.submit(pass.as_raw().cast()) }
+                pass.save();
+                self.app
+                    .draw_underlay(host, &pass, stage_input.display_size());
+                pass.restore();
+                host.shell
+                    .submit(&pass)
                     .map_err(|e| format!("shell submit: {e}"))?;
             }
             pass.restore();
@@ -975,10 +982,7 @@ impl<A: PreviewApp + 'static> App<A> {
                     drawer_clear,
                 );
                 if let Some(ui) = self.inspector_ui.as_ref() {
-                    // SAFETY: `pass` is an active GPU canvas pass on `graphics.device`.
-                    unsafe {
-                        ui.submit_at(pass.as_raw().cast(), (drawer_px as f32, drawer_py as f32))
-                    }?;
+                    ui.submit_at(&pass, (drawer_px as f32, drawer_py as f32))?;
                 }
                 pass.restore();
             }
@@ -1024,13 +1028,30 @@ impl<A: PreviewApp + 'static> App<A> {
     }
 }
 
+const PREVIEW_BUTTONS: [MouseButton; 5] = [
+    MouseButton::Left,
+    MouseButton::Right,
+    MouseButton::Middle,
+    MouseButton::Back,
+    MouseButton::Forward,
+];
+
+fn preview_button_index(button: MouseButton) -> usize {
+    match button {
+        MouseButton::Left => 0,
+        MouseButton::Right => 1,
+        MouseButton::Middle => 2,
+        MouseButton::Back => 3,
+        MouseButton::Forward => 4,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_pane_input(
     size: (f32, f32),
     dt: f32,
     cursor: (f32, f32),
-    left_down: bool,
-    right_down: bool,
+    buttons_down: [bool; 5],
     press: Option<MouseButton>,
     release: Option<MouseButton>,
     scroll_steps: (f32, f32),
@@ -1038,8 +1059,9 @@ fn build_pane_input(
 ) -> Input {
     let mut input = Input::new(size, dt);
     input.set_cursor(cursor.0, cursor.1);
-    input.set_mouse_down(MouseButton::Left, left_down);
-    input.set_mouse_down(MouseButton::Right, right_down);
+    for (button, down) in PREVIEW_BUTTONS.into_iter().zip(buttons_down) {
+        input.set_mouse_down(button, down);
+    }
     if let Some(btn) = press {
         input.set_mouse_pressed(btn, true);
     }
@@ -1068,9 +1090,7 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
     let graphics = Gpu::new(Default::default()).map_err(|err| err.to_string())?;
 
     // Build GPU-backed Shell host and mount the component before mapping the surface.
-    // SAFETY: `graphics` outlives `host` (torn down explicitly after the event loop).
-    let mut host =
-        unsafe { HostState::with_device(graphics.device().as_raw().cast(), cfg.dark, 1.0) }?;
+    let mut host = HostState::with_device(graphics.device(), cfg.dark, 1.0)?;
     host.high_contrast = cfg.high_contrast;
     host.reduced_motion = cfg.reduced_motion;
     host.sync_design();
@@ -1121,8 +1141,7 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
         cfg.stage_size
     };
     let inspector_ui = if cfg.open_inspector {
-        // SAFETY: `graphics` outlives `inspector_ui` (torn down explicitly on exit).
-        unsafe { InspectorUi::with_device(graphics.device().as_raw().cast(), 1.0) }.ok()
+        InspectorUi::with_device(graphics.device(), 1.0).ok()
     } else {
         None
     };
@@ -1154,8 +1173,7 @@ pub fn run<A: PreviewApp + 'static>(mut app_impl: A, cfg: RunConfig) -> Result<(
         cursor: (-10_000.0, -10_000.0),
         pointer_inside: false,
         pointer_capture: None,
-        left_down: false,
-        right_down: false,
+        buttons_down: [false; 5],
         pending_press: None,
         pending_release: None,
         scroll_frame: ScrollFrame::default(),
@@ -1436,31 +1454,26 @@ impl<A: PreviewApp + 'static> Dispatch<WlPointer, ()> for App<A> {
                     BTN_LEFT => Some(MouseButton::Left),
                     BTN_RIGHT => Some(MouseButton::Right),
                     BTN_MIDDLE => Some(MouseButton::Middle),
+                    BTN_SIDE => Some(MouseButton::Back),
+                    BTN_EXTRA => Some(MouseButton::Forward),
                     _ => None,
                 };
                 if let Some(mb) = mb {
+                    let index = preview_button_index(mb);
                     match state {
                         wl_pointer::ButtonState::Pressed => {
-                            if !app.left_down && !app.right_down {
+                            if !app.buttons_down.iter().any(|&down| down) {
                                 let total = app
                                     .gpu_surface
                                     .as_ref()
                                     .map_or(app.geometry.size, |s| s.logical_size);
                                 app.pointer_capture = Some(app.active_pane(total));
                             }
-                            if mb == MouseButton::Left {
-                                app.left_down = true;
-                            } else if mb == MouseButton::Right {
-                                app.right_down = true;
-                            }
+                            app.buttons_down[index] = true;
                             app.pending_press = Some(mb);
                         }
                         wl_pointer::ButtonState::Released => {
-                            if mb == MouseButton::Left {
-                                app.left_down = false;
-                            } else if mb == MouseButton::Right {
-                                app.right_down = false;
-                            }
+                            app.buttons_down[index] = false;
                             app.pending_release = Some(mb);
                         }
                         _ => {}

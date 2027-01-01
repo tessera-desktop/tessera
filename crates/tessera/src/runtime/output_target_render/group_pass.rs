@@ -135,6 +135,8 @@ impl CompositorRuntime<'_> {
             }
             if !outcome.began_renderer_frame {
                 self.renderer.begin_frame();
+                // All passes share the same live surfaces until the next Wayland dispatch.
+                self.renderer.gc(self.server.live_surface_ids());
                 outcome.began_renderer_frame = true;
             }
             let active_connectors: Vec<String> = plan
@@ -1435,8 +1437,7 @@ fn draw_and_submit_source_target<'t>(
             session.restore();
         }
         if is_primary {
-            let ink_strokes = shell.ink_strokes();
-            draw_ink_strokes(session, &ink_strokes, scale);
+            shell.draw_ink(session, scale);
         }
         if let Some(glow) = workspace_glow_output.as_ref() {
             glow.draw(session);
@@ -1444,7 +1445,7 @@ fn draw_and_submit_source_target<'t>(
         if is_primary && shell_composes && chrome_in_damage_scope {
             let shell_submit_start = std::time::Instant::now();
             let _uploads = device.uploads_begin();
-            if let Err(error) = unsafe { shell.submit(session.as_raw() as *mut _) } {
+            if let Err(error) = shell.submit(session) {
                 log::warn!("compositor: shell chrome render failed on {connector}: {error}");
             }
             *shell_submit_us = (*shell_submit_us).saturating_add(

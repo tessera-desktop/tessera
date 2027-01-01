@@ -1,9 +1,8 @@
 # tessera-shell
 
-`tessera-shell` is the pure, zero-feature chrome host shared by both chrome
-hosts in Tessera: the `tessera` compositor (via `tessera-shell-compositor`)
-and the supervised `tessera-shell` process (`tessera-shell-client`, via the
-ordinary chrome crates) ([ADR-0021](../../docs/adr/0021-chrome-component-trait.md),
+`tessera-shell` provides the pure, zero-feature chrome host for the
+`tessera` compositor and the supervised shell process (`tessera-shell-client`)
+([ADR-0021](../../docs/adr/0021-chrome-component-trait.md),
 [ADR-0297](../../docs/adr/0297-shell-client-panel-role-and-supervision.md),
 [ADR-0349](../../docs/adr/0349-modular-shell-chrome-crates-and-component-previews.md)).
 
@@ -34,7 +33,7 @@ ordinary chrome crates) ([ADR-0021](../../docs/adr/0021-chrome-component-trait.m
 - Component implementations live in dedicated sibling crates:
   - Ordinary shell-client chrome: `tessera-shell-echo`, `tessera-shell-dial`,
     `tessera-shell-dock`, `tessera-shell-pivot`, `tessera-shell-skylight`
-  - Compositor-owned chrome: `tessera-shell-compositor`
+  - Compositor-owned chrome: `tessera-shell-compositor`, `tessera-shell-ink`
   - Shared application catalog & icons: `tessera-shell-catalog`
   - Native-free AT-SPI bridge: `tessera-shell-a11y`
   - Dev-only preview harness: `tessera-shell-preview`

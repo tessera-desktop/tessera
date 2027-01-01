@@ -22,7 +22,6 @@ pub use app_menu::AppMenu;
 
 use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::hash::Hasher;
 
 pub(crate) use portico_ui::{Align, Color, Frame, Input, LayoutOpts, Rect};
@@ -35,8 +34,8 @@ pub(crate) use tessera_desktop::window::{SpaceUse, Window};
 pub(crate) use tessera_desktop::workspace::WorkspaceSnapshot;
 pub(crate) use tessera_primitives::input::{KeyAction, KeyChar, key_action};
 pub(crate) use tessera_shell::component::{
-    AppCatalog, Chrome, ChromeEvents, ChromeUpdate, CursorShape, IconSet, Localizer, Message,
-    PinAction, PopupSide, Reserved, ellipsize,
+    AppCatalog, Chrome, ChromeEvents, ChromeUpdate, CursorShape, IconSet, IconTexture, Localizer,
+    Message, PinAction, PopupSide, Reserved, ellipsize,
 };
 
 pub use motion::{
@@ -57,7 +56,7 @@ pub(crate) type SpringState = tessera_shell::widgets::motion::Spring;
 #[derive(Clone)]
 pub(crate) struct Tile {
     pub(crate) key: String,
-    pub(crate) icon: Option<*mut c_void>,
+    pub(crate) icon: Option<IconTexture>,
     pub(crate) running: bool,
     pub(crate) activated: bool,
     pub(crate) focus: Option<tessera_desktop::window::WindowId>,
@@ -963,7 +962,8 @@ impl Dock {
                 .keys
                 .iter()
                 .find_map(|k| icons.get(k))
-                .or_else(|| icons.default_icon());
+                .or_else(|| icons.default_icon())
+                .cloned();
             tiles.push(Tile {
                 key: format!("app:{}", app.entry.id),
                 icon,
@@ -1037,7 +1037,8 @@ impl Dock {
                 .app_id
                 .as_ref()
                 .and_then(|a| icons.get(a))
-                .or_else(|| icons.default_icon());
+                .or_else(|| icons.default_icon())
+                .cloned();
             let label = match group.entry {
                 Some(i) => all_apps[i].name.clone(),
                 None if group.windows.len() == 1 => first

@@ -22,7 +22,7 @@ application does not also receive the shortcut.
 | `Super+Shift+T` | Keep the focused toplevel above ordinary windows, or release it |
 | `Super+L` | Lock the session |
 | `Print` | Open Aperture, the interactive screenshot region selector and pixel picker |
-| `Super+Shift+A` | Toggle Ink, the screen annotation overlay |
+| `Super+PrintScreen` | Open Ink or switch between editing and pinned, click-through annotations |
 | `Super+Shift+Backspace` | Clear all strokes and notes from Ink |
 | `Super+Ctrl+Shift+A` | Close and destroy Ink |
 | `Super+Ctrl+Q` | Gracefully quit the current Tessera instance |
@@ -124,8 +124,13 @@ fullscreen window owns the output. Rebind or remove zones in
 
 ## Configuration
 
-Custom keyboard bindings use `[[keybind]]` entries in `config.toml` and layer
-over the built-in defaults. A custom entry with the same combination takes
+Open [Settings → Shortcuts](settings.md#shortcuts) to change bindings, review
+conflicts or restore the defaults. Print Screen alone opens Aperture. With
+Super held, it opens Ink. To keep the previous Ink shortcut, select
+`Super`, `Shift` and `A` for Ink and apply the change.
+
+Custom keyboard bindings use `[[keybind]]` entries in `config.toml` and normally layer
+over the built-in defaults. Setting `keybind_defaults = false` replaces the defaults. A custom entry with the same combination takes
 precedence over its built-in action. Modifier matching is exact. ASCII letter
 keysyms are matched without regard to case, so a binding whose key is `q`
 also matches the uppercase keysym produced by `Shift+Q`.

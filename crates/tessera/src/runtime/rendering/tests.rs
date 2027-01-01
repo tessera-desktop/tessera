@@ -98,7 +98,12 @@ fn opaque_frame_fill_replaces_undefined_and_previous_contents() {
         session.end().unwrap();
         frame.submit().unwrap().present().unwrap();
 
-        let mut pixels = vec![0; size.0 as usize * size.1 as usize * 4];
+        let mut pixels = vec![
+            0;
+            optics_gfx::ReadbackRegion::full(size.0, size.1)
+                .byte_len()
+                .unwrap()
+        ];
         surface.read_pixels(&mut pixels).unwrap();
         // ADR-0069 (optics): the output transform dithers ±1 LSB when
         // quantizing to 8 bit, so an opaque fill is exact up to one
@@ -172,7 +177,12 @@ fn base_and_overlay_passes_composite_in_order() {
     session.end().unwrap();
     frame.submit().unwrap().present().unwrap();
 
-    let mut pixels = vec![0; size.0 as usize * size.1 as usize * 4];
+    let mut pixels = vec![
+        0;
+        optics_gfx::ReadbackRegion::full(size.0, size.1)
+            .byte_len()
+            .unwrap()
+    ];
     surface.read_pixels(&mut pixels).unwrap();
     let pixel = |x: usize, y: usize| &pixels[(y * size.0 as usize + x) * 4..][..4];
     /* A full repaint replaces every pixel, up to the output transform's ±1 LSB
@@ -378,7 +388,12 @@ fn analytic_soft_window_shadow_darkens_outer_skirt_and_preserves_caster_interior
     assert_eq!(counters.executed, 0);
 
     frame.submit().unwrap().present().unwrap();
-    let mut pixels = vec![0u8; 320 * 240 * 4];
+    let mut pixels = vec![
+        0u8;
+        optics_gfx::ReadbackRegion::full(320, 240)
+            .byte_len()
+            .unwrap()
+    ];
     surface.read_pixels(&mut pixels).unwrap();
     let pixel = |x: usize, y: usize| -> &[u8] {
         let idx = (y * 320 + x) * 4;
@@ -439,7 +454,12 @@ fn clipped_preview_shadow_matches_full_draw_under_opaque_foreground() {
             );
             session.end().unwrap();
             frame.submit().unwrap().present().unwrap();
-            let mut pixels = vec![0u8; 320 * 240 * 4];
+            let mut pixels = vec![
+                0u8;
+                optics_gfx::ReadbackRegion::full(320, 240)
+                    .byte_len()
+                    .unwrap()
+            ];
             surface.read_pixels(&mut pixels).unwrap();
             pixels
         };
@@ -590,7 +610,12 @@ fn split_preview_preserves_rounded_image_under_a_smaller_opaque_window() {
             );
             session.end().unwrap();
             frame.submit().unwrap().present().unwrap();
-            let mut pixels = vec![0; 320 * 240 * 4];
+            let mut pixels = vec![
+                0;
+                optics_gfx::ReadbackRegion::full(320, 240)
+                    .byte_len()
+                    .unwrap()
+            ];
             surface.read_pixels(&mut pixels).unwrap();
             pixels
         };

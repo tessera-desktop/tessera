@@ -38,10 +38,10 @@ destroying the annotation session itself.
   toolbar), and `Pinned` (annotations persist on screen, toolbar hides, input
   passes 100% through to underlying windows).
 - **Clear != Destroy**: clearing erases strokes/text (and is undoable) while
-  keeping the canvas alive in its current active state; only explicit
-  `Destroy` tears down the canvas and restores hardware plane bypasses.
+  keeping the canvas alive in its current state. An empty pinned canvas
+  retains undo history and releases hardware planes.
 - **Primary-first compositing & z-order**: active annotations stay on Primary
-  (`OutputSceneBlockers::annotation_active`) so screen recordings/casts capture
+  (`OutputSceneBlockers::ink_requires_composition`) so screen recordings/casts capture
   them, no `AbovePrimary` client window can occlude them, and `PrivacyIndicator`
   / security consent prompts remain strictly above them.
 
@@ -72,12 +72,13 @@ Chosen option: **Compositor-owned `ScreenAnnotation` (`ChromeLayer::Annotation`)
      and `Escape` in `Editing` to commit active text or transition to `Pinned`
      passthrough mode.
    - In `Pinned`, `captures_pointer` and `captures_keyboard` both return
-     `false` while `requires_composition` and `annotation_active` remain `true`.
+     `false`. The shell and plane planners use the same `requires_composition`
+     predicate for both user and agent marks.
 3. **Native GPU vector rendering & plane policy (`tessera-composite` & `tessera`)**:
-   - `OutputSceneBlockers::annotation_active` (with reject reason `Annotation`
-     across scanout, overlay, and underlay planners) returns presentation to
-     Primary whenever the canvas is `Editing` or `Pinned`, and automatically
-     re-enables hardware bypasses on `Destroy`.
+   - `OutputSceneBlockers::ink_requires_composition` (reject reason `ink`)
+     returns presentation to Primary while the editing toolbar or any
+     pinned stroke or text is visible. Clearing the final mark in pinned
+     mode releases this blocker on the next assessment.
    - `draw_annotation_strokes` renders committed and live vector paths natively
      on the Primary `optics-gfx` canvas with quadratic Bézier midpoint
      smoothing, round caps/joins, arrowheads, and HiDPI scaling, positioned
@@ -112,5 +113,5 @@ Chosen option: **Compositor-owned `ScreenAnnotation` (`ChromeLayer::Annotation`)
 
 ### Negative / Trade-offs
 - Hardware plane bypasses (`DirectScanout` / `AbovePrimary` / `BelowPrimary`)
-  pause while the annotation canvas exists (`Editing` or `Pinned`), resuming
-  automatically upon `Destroy`.
+  pause for the editing toolbar and pinned marks. Pinning a blank canvas,
+  clearing all pinned marks or destroying the canvas removes this blocker.

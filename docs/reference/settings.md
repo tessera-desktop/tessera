@@ -43,6 +43,7 @@ device previews keep their grab cursors.
 | `sound` | Personalization | Instant, gain commits on release | [System sound effects](config.md#system-sounds), theme, independent gain and five event categories |
 | `dock` | Personalization | Instant | Tessera `[dock]` configuration |
 | `hot-zones` | Personalization | Explicit Apply button | Tessera [hot zone bindings](config.md#hot-zones) |
+| `shortcuts` | Personalization | Explicit Apply button | [Global keyboard bindings](keyboard-shortcuts.md) |
 | `accessibility` | System | Instant | Tessera accessibility preferences |
 | `users` | System | Current user only | Local accounts and Tessera portrait |
 | `privacy` | System | Instant (local portal) | Persisted ScreenCast permissions (`org.atrium.Portal.ScreenCastPermissions`) |
@@ -56,6 +57,21 @@ The picture is a family illustration. Memory shows the kernel's
 reported total in GiB, which can differ from installed RAM.
 
 Search matches each page's title, id and keywords.
+
+## Shortcuts
+
+Open **Settings → Shortcuts** or run `tessera-settings shortcuts`. Select a
+key combination, check the modifiers and choose the main key from the
+searchable list. This lets you assign a combination without firing it.
+Include Super, Ctrl or Alt when assigning a letter, digit or space so
+ordinary typing stays available. Review any conflicts and select **Apply**.
+**Revert** discards pending edits.
+
+The page starts from the effective bindings, including file overrides and
+both shortcuts for quitting Tessera. You can restore an individual default
+or reset the entire list. Applying a full reset removes custom bindings.
+The double tap of Super, emergency dialog dismissal and virtual terminal
+switches remain compositor controls.
 
 ## Local users and portraits
 

@@ -447,9 +447,9 @@ impl CompositorRuntime<'_> {
                     .server
                     .send_frame_callbacks(self.server.monotonic_ms(), PresentedSurfaces::Nothing)
                     > 0;
-            self.renderer.gc(self.server.live_surface_ids());
             if !began_renderer_frame {
                 self.renderer.begin_frame();
+                self.renderer.gc(self.server.live_surface_ids());
             }
             return Ok(PresentationOutcome::NoDamage { callbacks_sent });
         }
@@ -518,29 +518,29 @@ impl CompositorRuntime<'_> {
             (self.input_acc.cursor.0 * primary_scale).round() as i32,
             (self.input_acc.cursor.1 * primary_scale).round() as i32,
         ));
-        let hw_cursor_visible = !cursor_hidden || client_cursor_on_hw_plane;
-        self.damage.last_presented_cursor_hotspot = if client_cursor_on_hw_plane {
-            Some(last_committed_hotspot)
+        // The plane update already resolved hardware sprites. Only the
+        // software fallback needs a theme lookup, never a hidden cursor.
+        let sprite = if cursor_hidden && !client_cursor_on_hw_plane {
+            None
+        } else if client_cursor_on_hw_plane || self.hardware_cursor_available() {
+            Some((last_committed_hotspot, last_committed_sprite_size))
         } else {
-            hw_cursor_visible.then_some(last_hotspot(
-                &mut self.cursor_cache,
-                self.device,
-                cursor_shape,
-                primary_scale,
-            ))
+            self.cursor_cache
+                .get(self.device, cursor_shape, primary_scale)
+                .map(|c| {
+                    (
+                        (c.xhot as u32, c.yhot as u32),
+                        (c.width as u32, c.height as u32),
+                    )
+                })
         };
-        self.damage.last_presented_cursor_pixels = if client_cursor_on_hw_plane {
-            Some(last_committed_sprite_size)
-        } else {
-            hw_cursor_visible.then_some(last_sprite(
-                &mut self.cursor_cache,
-                self.device,
-                cursor_shape,
-                primary_scale,
-            ))
-        };
+        self.damage.last_presented_cursor_hotspot = sprite.map(|(hotspot, _)| hotspot);
+        self.damage.last_presented_cursor_pixels = sprite.map(|(_, size)| size);
         self.damage.force_full_redraw = false;
-        self.renderer.gc(self.server.live_surface_ids());
+        if !began_renderer_frame {
+            // An overlay-only submission skipped the renderer entirely.
+            self.renderer.gc(self.server.live_surface_ids());
+        }
         self.frame_count += 1;
         if self.frame_count == 1 {
             log::info!(

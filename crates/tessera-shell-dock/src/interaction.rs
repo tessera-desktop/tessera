@@ -505,16 +505,14 @@ impl Dock {
                     };
                     self.icons.get(key)
                 } else {
-                    t.icon.or_else(|| self.icons.default_icon())
+                    t.icon.as_ref().or_else(|| self.icons.default_icon())
                 };
                 {
                     let f = &mut *tessera_design::materials::fade(f, opacity);
                     let icon_id = format!("tessera-dock-icon-{}", t.key);
-                    if let Some(ptr) = icon {
+                    if let Some(image) = icon.and_then(IconTexture::image) {
                         f.place(&icon_id, &chrome_place(rect, tile_opts()), |f| {
-                            // The pointer crosses from the binary's gfx binding type to
-                            // portico-ui's ABI-identical optics_gfx_image.
-                            unsafe { f.image(ptr as *mut portico_ui::sys::optics_gfx_image, s, s) }
+                            f.picture(image).size(s, s).show();
                         });
                     } else {
                         // Vector squircle fallback when no GPU icon texture is bound

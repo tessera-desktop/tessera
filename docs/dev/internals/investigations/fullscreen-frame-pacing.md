@@ -5,7 +5,7 @@ fullscreen or uncapped client to `tessera`, `tessera-wayland`,
 `tessera-composite`, `tessera-platform`, or `optics` (see
 [ADR-0077](../../../adr/0077-presentation-domain-redraw-state-machine.md),
 [ADR-0101](../../../adr/0101-dual-presentation-paths-and-conservative-kms-plane-allocation.md),
-[ADR-0110](https://github.com/ming2k/optics/blob/main/docs/adr/0110-frame-slot-abandonment-without-ring-advance.md),
+[ADR-0110](https://github.com/formastack/optics/blob/main/docs/adr/0110-frame-slot-abandonment-without-ring-advance.md),
 [ADR-0130](../../../adr/0130-stream-paced-presentation-and-scanout-exclusion.md),
 and [ADR-0182](../../../adr/0182-fullscreen-frame-pacing-and-direct-scanout-fidelity.md)).
 
@@ -355,6 +355,8 @@ Verify three steady-state invariants over 10+ seconds:
 
 | Observed Symptom | Primary Suspect | Where to Inspect |
 |------------------|-----------------|------------------|
+| `direct scanout blocked` reports `ink` after exiting the toolbar | Check for pinned user or agent marks. Pin a blank canvas or clear all marks in an isolated session. The `ink` blocker should disappear even with undo history. | `tessera-shell-ink::Ink::requires_composition` and `runtime/scanout.rs` |
+| Content submitted shortly after a hardware cursor move misses the next refresh | Check that a cursor-only commit leaves client damage immediately eligible while pacing callbacks and cursor commits separately. | `PresentationScheduler::cursor_only` and `runtime/presentation.rs` |
 | Fullscreen game pinned to the refresh rate (or half) with V-Sync off | A superseded `wl_buffer` deferred to vblank (`[INV-ARCH-70]`), or a blanket acknowledgement throttling a hidden/occluded client | `crates/tessera-wayland/src/protocol/compositor.rs` (`retire_surface_buffer`), `crates/tessera-wayland/src/server/scene.rs` (`acknowledge_presented_surface_damage`) |
 | `direct scanout blocked` with `viewport`, `not-fully-opaque`, or `geometry-mismatch` for a fullscreen game | Identity `wp_viewport` or destination-space `opaque_region` mishandled | `crates/tessera-composite/src/presentation/scanout.rs` (`evaluate_surface`, `surface_is_fully_opaque`) |
 | Fullscreen client's F3 render resolution exceeds the physical mode | `wl_output.scale` rounding (`ceil`) or a fractional automatic scale driving the logical configure (ADR-0184) | `crates/tessera-desktop/src/output.rs` (`automatic_scale`), `crates/tessera-wayland/src/protocol/output.rs` (`integer_output_scale`), `crates/tessera-wayland/src/protocol/xdg_shell.rs` (`apply_state_geometry`) |

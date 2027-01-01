@@ -29,6 +29,7 @@ tessera-platform = { workspace = true }
 tessera-shell.workspace = true
 tessera-shell-catalog.workspace = true
 tessera-shell-compositor.workspace = true
+tessera-shell-ink.workspace = true
 tessera-wallpaper = { workspace = true, features = ["renderer"] }
 # Declarative configuration: TOML schema + live reload (ADR-0026).
 tessera-config = { workspace = true }

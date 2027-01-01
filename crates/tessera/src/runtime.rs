@@ -237,7 +237,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // compositor frame thread after GPU readback.
     let capture_worker = CaptureWorker::spawn()?;
     let mut wallpaper_loader =
-        WallpaperLoader::spawn(capture_worker.wake_handle(), std::sync::Arc::clone(device))?;
+        WallpaperLoader::spawn(capture_worker.wake_handle(), device.retain())?;
     wallpaper_loader.configure(
         config.as_ref(),
         config_path.as_deref(),
@@ -261,9 +261,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // which never reads the environment itself. A failure is fatal —
     // interaction-domain portals cannot work without a runtime directory.
     server.set_runtime_dir(tessera_env::runtime_dir()?);
-    server.set_snapshot_allocator(tessera_composite::snapshot_allocator(
-        std::sync::Arc::clone(device),
-    ));
+    server.set_snapshot_allocator(tessera_composite::snapshot_allocator(device.retain()));
     // Only per-output DRM targets compose transformed outputs (ADR-0273);
     // elsewhere `[[output]] transform` is diagnosed but not applied.
     server.set_output_transforms_supported(host.name() == "drm");
@@ -375,6 +373,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings_revision,
     } = bootstrap::init_ipc_and_ingress(
         config.as_ref(),
+        &keymap,
         &desktop_preferences,
         &notif_queue,
         preview_sandbox.as_ref(),
@@ -532,7 +531,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             underlay_activity: tessera_composite::presentation::UnderlayActivityTracker::default(),
             underlay_telemetry: tessera_composite::presentation::UnderlayTelemetry::new(),
             vrr_cursor_throttle: tessera_composite::presentation::VrrCursorThrottle::default(),
-            last_submission_was_cursor_only: false,
         },
         output_targets: std::collections::BTreeMap::new(),
         output_target_failures: std::collections::BTreeMap::new(),
@@ -541,6 +539,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         output_vrr: std::collections::BTreeMap::new(),
         output_transforms_supported,
         keyboard_capture,
+        reel_hold_mods: tessera_primitives::input::Mods::NONE,
         double_super: tessera_desktop::keybind::DoubleSuperDetector::new(),
         keymap,
         probes,

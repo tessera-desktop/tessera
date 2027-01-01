@@ -65,6 +65,7 @@ pub enum ActorCapability {
     WriteSettingsIdle,
     WriteSettingsDock,
     WriteSettingsSounds,
+    WriteSettingsShortcuts,
     WriteSettingsHotZones,
     WriteSettingsWallpaper,
 
@@ -296,6 +297,12 @@ impl ActorCapability {
                     namespace: SettingNamespace::Idle,
                 },
             ),
+            Self::WriteSettingsShortcuts => (
+                Action::SettingsWrite,
+                Resource::Setting {
+                    namespace: SettingNamespace::Shortcuts,
+                },
+            ),
             Self::WriteSettingsHotZones => (
                 Action::SettingsWrite,
                 Resource::Setting {
@@ -410,13 +417,14 @@ impl ActorCapability {
     }
 
     /// All orthogonal settings-write capabilities.
-    pub const ALL_SETTINGS_WRITE: [Self; 8] = [
+    pub const ALL_SETTINGS_WRITE: [Self; 9] = [
         Self::WriteSettingsInput,
         Self::WriteSettingsDisplay,
         Self::WriteSettingsPreferences,
         Self::WriteSettingsIdle,
         Self::WriteSettingsDock,
         Self::WriteSettingsSounds,
+        Self::WriteSettingsShortcuts,
         Self::WriteSettingsHotZones,
         Self::WriteSettingsWallpaper,
     ];
@@ -492,6 +500,7 @@ impl ActorCapability {
             "writesettingsdisplay" => Self::WriteSettingsDisplay,
             "writesettingspreferences" => Self::WriteSettingsPreferences,
             "writesettingsidle" => Self::WriteSettingsIdle,
+            "writesettingsshortcuts" => Self::WriteSettingsShortcuts,
             "writesettingshotzones" => Self::WriteSettingsHotZones,
             "writesettingsdock" => Self::WriteSettingsDock,
             "writesettingssounds" => Self::WriteSettingsSounds,
@@ -573,6 +582,7 @@ impl ActorCapability {
             Self::WriteSettingsIdle => "Modify idle settings",
             Self::WriteSettingsDock => "Modify dock settings",
             Self::WriteSettingsSounds => "Modify sound settings",
+            Self::WriteSettingsShortcuts => "Modify global keyboard shortcuts",
             Self::WriteSettingsHotZones => "Modify hot zone bindings",
             Self::WriteSettingsWallpaper => "Modify wallpaper settings",
             Self::Notify => "Send notifications",

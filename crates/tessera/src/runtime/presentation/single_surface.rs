@@ -111,6 +111,8 @@ impl CompositorRuntime<'_> {
         cpu.end_stage(CpuStage::Queries);
         gpu_timing::begin(gpu, &frame, c"recorded");
         self.renderer.begin_frame();
+        // All passes share the same live surfaces until the next Wayland dispatch.
+        self.renderer.gc(self.server.live_surface_ids());
         let render_geometry = RenderGeometry {
             logical_size,
             scale,
@@ -1391,8 +1393,7 @@ fn capture_aperture_freeze_frame(
             if !vista_active {
                 draw_shell_panel(&s2, device, renderer, server, scale);
             }
-            let freeze_ink_strokes = shell.ink_strokes();
-            draw_ink_strokes(&s2, &freeze_ink_strokes, scale);
+            shell.draw_ink(&s2, scale);
 
             let (include_live_cursor, cursor_position) = if !human_aperture_session {
                 (false, None)
@@ -1409,7 +1410,7 @@ fn capture_aperture_freeze_frame(
             if shell_requires_composition {
                 let _uploads = device.uploads_begin();
                 let shell_submit_start = std::time::Instant::now();
-                if let Err(error) = unsafe { shell.submit(s2.as_raw() as *mut _) } {
+                if let Err(error) = shell.submit(&s2) {
                     log::warn!("compositor: shell chrome render failed: {error}");
                 }
                 *single_surface_shell_us = single_surface_shell_us.saturating_add(
@@ -1538,7 +1539,7 @@ fn draw_union_desktop_pass<'a, 'e, 'f>(
         // degrades. Propagating here would drop a live
         // `CanvasSession` mid-pass and forfeit the whole frame.
         let shell_submit_start = std::time::Instant::now();
-        if let Err(error) = unsafe { shell.submit(s.as_raw() as *mut _) } {
+        if let Err(error) = shell.submit(&s) {
             log::warn!("compositor: shell chrome render failed: {error}");
         }
         *single_surface_shell_us = (*single_surface_shell_us).saturating_add(
@@ -1711,8 +1712,7 @@ fn draw_union_desktop_pass<'a, 'e, 'f>(
         }
 
         if !session_locked && !capture.aperture_freeze.active() {
-            let ink_strokes = shell.ink_strokes();
-            draw_ink_strokes(&active, &ink_strokes, scale);
+            shell.draw_ink(&active, scale);
         }
 
         if let Some(glow) = workspace_glow_output.as_ref() {
@@ -1725,7 +1725,7 @@ fn draw_union_desktop_pass<'a, 'e, 'f>(
             // failure degrades to a chrome-less frame instead of
             // dropping the still-open session.
             let shell_submit_start = std::time::Instant::now();
-            if let Err(error) = unsafe { shell.submit(active.as_raw() as *mut _) } {
+            if let Err(error) = shell.submit(&active) {
                 log::warn!("compositor: shell chrome render failed: {error}");
             }
             *single_surface_shell_us = (*single_surface_shell_us).saturating_add(

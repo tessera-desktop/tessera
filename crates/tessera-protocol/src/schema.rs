@@ -179,7 +179,10 @@ use crate::journal::{JournalEntry, JournalSnapshot};
 /// Version 52 (ADR-0353) retires wireless display actions, receiver state
 /// and preferences. Virtual output capture and its counters remain available.
 /// Version 53 adds atomic handoff of a reviewed physical workspace.
-pub const PROTOCOL_VERSION: u32 = 53;
+/// Version 54 adds desktop Ink annotations and editable keyboard shortcuts.
+pub const PROTOCOL_VERSION: u32 = 54;
+pub const DESKTOP_INK_VERSION: u32 = 54;
+pub const SHORTCUT_SETTINGS_VERSION: u32 = 54;
 pub const WORKSPACE_HANDOFF_VERSION: u32 = 53;
 pub const UNIFIED_ENTRY_VERSION: u32 = 51;
 pub const POWER_PROFILES_VERSION: u32 = 50;
@@ -1057,6 +1060,7 @@ impl Command {
 pub fn check_settings_version(action: &SettingsAction, version: u32) -> Result<(), String> {
     let (name, required) = match action {
         SettingsAction::SetIdle { .. } => ("Power profile", POWER_PROFILES_VERSION),
+        SettingsAction::SetShortcuts { .. } => ("Shortcut", SHORTCUT_SETTINGS_VERSION),
         SettingsAction::SetHotZones { .. } => ("Hot zone", 39),
         SettingsAction::SetSounds { .. } => ("Sound", SOUND_SETTINGS_VERSION),
         _ => return Ok(()),
@@ -1078,6 +1082,7 @@ pub fn settings_action_capability(action: &SettingsAction) -> ActorCapability {
         | SettingsAction::ConfirmDisplay => ActorCapability::WriteSettingsDisplay,
         SettingsAction::SetDesktopPreferences { .. } => ActorCapability::WriteSettingsPreferences,
         SettingsAction::SetIdle { .. } => ActorCapability::WriteSettingsIdle,
+        SettingsAction::SetShortcuts { .. } => ActorCapability::WriteSettingsShortcuts,
         SettingsAction::SetHotZones { .. } => ActorCapability::WriteSettingsHotZones,
         SettingsAction::SetSounds { .. } => ActorCapability::WriteSettingsSounds,
         SettingsAction::SetDock { .. } => ActorCapability::WriteSettingsDock,
@@ -1905,6 +1910,12 @@ pub enum DesktopAction {
     Pause,
     End,
     Observe,
+    /// Replace this desktop lease's click-through Ink layer on the primary output.
+    /// An empty list clears only the agent layer.
+    Ink {
+        observation_token: ObservationToken,
+        marks: Vec<tessera_desktop::ink::InkMark>,
+    },
     /// Positions are signed global logical coordinates across active outputs.
     Act {
         target_window_id: WindowId,

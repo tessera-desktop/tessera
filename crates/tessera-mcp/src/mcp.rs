@@ -11,7 +11,7 @@ const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const SERVER_INSTRUCTIONS: &str = concat!(
     "Use only tools listed for this connector. The bridge manages the Agent Interaction Domain ID. ",
-    "For explicit desktop handoff use desktop_control start, desktop_observe and desktop_act. Stop on human takeover. Never resume automatically. End control when done. ",
+    "For explicit desktop handoff use desktop_control start, desktop_observe and desktop_act. Where available, use desktop_ink to annotate without interacting with windows. Stop on human takeover. Never resume automatically. End control when done. ",
     "For a private multi-app workspace, use apps_list and interaction_domain_launch_app. Save view_cursor before launch, wait for window_opened if available and observe again. Never switch the human workspace for this workflow. ",
     "For a physical workspace, ensure a domain and use interaction_domain_preview_workspace. Confirm all reviewed groups before interaction_domain_transfer_workspace and release with interaction_domain_reset. ",
     "For an existing window use the configured window_id or desktop_snapshot if available. ",

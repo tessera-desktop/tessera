@@ -8,7 +8,7 @@ by the `tessera` compositor binary
 ## Responsibilities
 
 - **Scene-dependent / compositor-live surfaces**: `Vista` (+ `layout::vista`),
-  `Reel` (+ `layout::reel` + `preview`), `Ink`, `Aperture`, `HotZones`,
+  `Reel` (+ `layout::reel` + `preview`), `Aperture`, `HotZones`,
   `PrivacyIndicator`.
 - **Trusted authority & security surfaces**: `AgentFeedback`,
   `ControlledWindowGuard`, `AppPicker`, `SecretPrompt`, `ConfirmPrompt`,
@@ -34,10 +34,11 @@ cargo run --example prompts-preview -- --kind capability
 cargo run --example prompts-preview -- --kind auth
 cargo run --example vista-preview -- --pick window
 cargo run --example reel-preview -- --windows 5
-cargo run --example ink-preview
 cargo run --example aperture-preview -- --mode region
 cargo run --example overlays-preview
 ```
+
+For screen annotations see [Ink and its preview](../tessera-shell-ink/README.md).
 
 The auth preview uses simulated identities and discards all responses. Keep real
 credentials out of this preview. Use Left and Right to choose an account, Up and

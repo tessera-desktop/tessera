@@ -702,15 +702,15 @@ mod tests {
     #[test]
     fn window_and_launcher_share_icon_when_runtime_id_ends_in_desktop() {
         let app = make_app("org.telegram.desktop.desktop", "Telegram", &[]);
-        let icon = std::ptr::dangling_mut();
-        let icons = IconSet::from_raw(
+        let icon = tessera_shell::component::IconTexture::stub(1);
+        let icons = IconSet::new(
             app.match_keys()
                 .into_iter()
-                .map(|key| (key, icon))
+                .map(|key| (key, icon.clone()))
                 .collect(),
         );
         for id in ["org.telegram.desktop", &app.id] {
-            assert_eq!(rendering::app_icon_by_id(&icons, id), Some(icon));
+            assert_eq!(rendering::app_icon_by_id(&icons, id), Some(&icon));
         }
     }
 
@@ -1120,8 +1120,7 @@ mod tests {
                     },
                 )
                 .unwrap();
-            // SAFETY: this CPU pass stays open through submission.
-            unsafe { shell.submit(pass.as_raw().cast()) }.unwrap();
+            shell.submit(&pass).unwrap();
             pass.end().unwrap();
         }
         let pixels = canvas.pixels().unwrap();

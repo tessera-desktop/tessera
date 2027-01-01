@@ -23,8 +23,8 @@ use tessera_desktop::window::Window;
 use tessera_desktop::workspace::WorkspaceSnapshot;
 use tessera_primitives::input::{KeyAction, KeyChar, Mods, XKB_KEY_ISO_Left_Tab, key_action};
 use tessera_shell::component::{
-    Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, CursorShape, IconSet, Localizer, Message,
-    ellipsize, fit_line, window_title,
+    Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, CursorShape, IconSet, IconTexture,
+    Localizer, Message, ellipsize, fit_line, window_title,
 };
 
 const LABEL_ICON_SIZE: f32 = 16.0;
@@ -1013,6 +1013,7 @@ impl Chrome for Vista {
                 .app_id
                 .as_deref()
                 .and_then(|id| self.icons.for_app(id))
+                .and_then(IconTexture::image)
                 .filter(|_| width >= 48.0);
             let footprint = if icon.is_some() {
                 LABEL_ICON_SIZE + LABEL_ICON_GAP
@@ -1052,15 +1053,11 @@ impl Chrome for Vista {
                         ..Default::default()
                     })
                     .show(move |frame| {
-                        if let Some(icon) = icon {
-                            // SAFETY: the catalog retains the texture for the entire frame.
-                            unsafe {
-                                frame.image(
-                                    icon as *mut portico_ui::sys::optics_gfx_image,
-                                    LABEL_ICON_SIZE,
-                                    LABEL_ICON_SIZE,
-                                );
-                            }
+                        if let Some(image) = icon {
+                            frame
+                                .picture(image)
+                                .size(LABEL_ICON_SIZE, LABEL_ICON_SIZE)
+                                .show();
                         }
                         frame.label_with(
                             &label,

@@ -594,6 +594,14 @@ impl Client {
                 "desktop control requires protocol v42",
             ));
         }
+        if matches!(operation, tessera_protocol::DesktopAction::Ink { .. })
+            && self.protocol_version < tessera_protocol::DESKTOP_INK_VERSION
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "desktop Ink requires protocol v54",
+            ));
+        }
         write_msg(&mut self.stream, &Request::DesktopControl { operation })?;
         match read_msg::<_, Response>(&mut self.stream)? {
             Response::DesktopControl { report } => Ok(report),

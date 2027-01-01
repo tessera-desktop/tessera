@@ -1,7 +1,7 @@
 //! Compositor-owned trusted and scene-dependent chrome surfaces (ADR-0297, ADR-0349).
 //!
 //! Only the `tessera` compositor binary links this crate:
-//! - Scene-dependent / compositor-live surfaces: [`Vista`], [`Reel`], [`Ink`],
+//! - Scene-dependent / compositor-live surfaces: [`Vista`], [`Reel`],
 //!   [`Aperture`], [`HotZones`], [`PrivacyIndicator`].
 //! - Trusted authority & security surfaces: [`AgentFeedback`],
 //!   [`ControlledWindowGuard`], [`AppPicker`], [`SecretPrompt`],
@@ -19,7 +19,6 @@ mod confirm_prompt;
 mod consent;
 mod controlled_window_guard;
 mod hot_zones;
-mod ink;
 mod privacy_indicator;
 mod reel;
 mod secret_prompt;
@@ -32,7 +31,6 @@ pub use capability_prompt::CapabilityPrompt;
 pub use confirm_prompt::ConfirmPrompt;
 pub use controlled_window_guard::ControlledWindowGuard;
 pub use hot_zones::HotZones;
-pub use ink::{Ink, InkAction, InkMode, InkStroke, InkText, InkTool};
 pub use preview::{PreviewCard, ReelPresentation};
 pub use privacy_indicator::PrivacyIndicator;
 pub use reel::Reel;
@@ -68,7 +66,6 @@ mod tests {
         shell.add(Box::new(CapabilityPrompt::new()));
         shell.add(Box::new(HotZones::new(HotZonePolicy::default())));
         shell.add(Box::new(Reel::new()));
-        shell.add(Box::new(Ink::new()));
         shell.add(Box::new(PrivacyIndicator::new()));
         shell
     }
@@ -389,34 +386,6 @@ mod tests {
                 present(&mut shell);
             }
             assert_converges_to_idle("HotZones", &mut shell, display, center, dt, 180);
-        }
-
-        // Ink (toggle -> pin -> clear -> destroy)
-        {
-            let mut shell = Shell::headless().unwrap();
-            shell.add(Box::new(Ink::new()));
-            assert!(!shell.requires_composition());
-            shell.with_component_mut::<Ink, _>(|ink| ink.apply(InkAction::Toggle));
-            shell.prepare_frame(&input_at(display, dt, center));
-            assert!(shell.requires_composition(), "Ink(editing) should compose");
-            shell.with_component_mut::<Ink, _>(|ink| ink.apply(InkAction::Toggle));
-            shell.prepare_frame(&input_at(display, dt, center));
-            assert!(
-                shell.requires_composition(),
-                "Ink(pinned) must remain visible"
-            );
-            assert!(
-                !shell.captures_pointer_at(center.0, center.1, display),
-                "Ink(pinned) must pass pointer through"
-            );
-            shell.with_component_mut::<Ink, _>(|ink| ink.apply(InkAction::Clear));
-            shell.prepare_frame(&input_at(display, dt, center));
-            assert!(
-                shell.requires_composition(),
-                "Ink(clear) must not destroy the canvas"
-            );
-            shell.with_component_mut::<Ink, _>(|ink| ink.apply(InkAction::Destroy));
-            assert_converges_to_idle("Ink", &mut shell, display, center, dt, 10);
         }
     }
 }

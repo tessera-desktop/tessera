@@ -19,7 +19,7 @@ checks. Add `-- --help` to see an example's controls. Cargo accepts
 | Prompts | `cargo run --example prompts-preview` | Mock consent flows |
 | Vista | `cargo run --example vista-preview` | Picker scopes |
 | Reel | `cargo run --example reel-preview` | Window switching |
-| Ink | `cargo run --example ink-preview` | Drawing and pinning |
+| Ink | `cargo run --example ink-preview -- --demo` | [Draw, pin and export annotations](shell.md#ink) |
 | Aperture | `cargo run --example aperture-preview` | Region selection and pixel loupe |
 | Overlays | `cargo run --example overlays-preview` | Capture indicators |
 

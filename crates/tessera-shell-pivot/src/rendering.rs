@@ -4,8 +4,6 @@
 //! visual balance, and figure-ground contrast: no divider hairlines, no boxed
 //! badges, and concentric rounded washes.
 
-use std::ffi::c_void;
-
 use portico_ui::{Align, Color, CornerRadii, Frame, IconId, Insets, LabelOpts, LayoutOpts, Rect};
 use tessera_design::icons::Glyph;
 use tessera_design::materials::{chrome_place, sized_fill, surface_layout};
@@ -13,7 +11,7 @@ use tessera_design::{Design, materials};
 use tessera_i18n::{Localizer, Message};
 use tessera_launch_services::{IntentItem, IntentKind, QueryMode, SystemCmd};
 
-use tessera_shell::component::{IconSet, ellipsize};
+use tessera_shell::component::{IconSet, IconTexture, ellipsize};
 use tessera_shell::widgets::geom::contains;
 use tessera_shell::widgets::motion::smoothstep;
 
@@ -42,8 +40,8 @@ const MAX_REVEAL_TRAVEL: f32 = 1.0 + 1.0 / REVEAL_SLIDE_PX;
 const CLEAR_BTN_SIZE: f32 = 28.0;
 
 /// Icon presentation representation.
-pub enum ItemIcon {
-    App(Option<*mut c_void>),
+pub enum ItemIcon<'a> {
+    App(Option<&'a IconTexture>),
     Glyph(IconId),
     Math,
     Agent,
@@ -204,7 +202,7 @@ pub(super) fn list_origin_y(panel: Rect) -> f32 {
 }
 
 /// The glyph for a system command in the Pivot surface.
-pub fn cmd_to_icon(cmd: SystemCmd) -> ItemIcon {
+pub fn cmd_to_icon(cmd: SystemCmd) -> ItemIcon<'static> {
     match cmd {
         SystemCmd::Lock => ItemIcon::Glyph(Glyph::Lock.id()),
         SystemCmd::Aperture => ItemIcon::Glyph(Glyph::Crop.id()),
@@ -214,11 +212,11 @@ pub fn cmd_to_icon(cmd: SystemCmd) -> ItemIcon {
     }
 }
 
-pub fn app_icon_by_id(icons: &IconSet, app_id: &str) -> Option<*mut c_void> {
+pub fn app_icon_by_id<'a>(icons: &'a IconSet, app_id: &str) -> Option<&'a IconTexture> {
     icons.for_app(app_id).or_else(|| icons.default_icon())
 }
 
-fn item_icon(kind: &IntentKind, icons: &IconSet) -> ItemIcon {
+fn item_icon<'a>(kind: &IntentKind, icons: &'a IconSet) -> ItemIcon<'a> {
     match kind {
         IntentKind::App { app_id } | IntentKind::Window { app_id, .. } => {
             ItemIcon::App(app_icon_by_id(icons, app_id))
@@ -677,16 +675,11 @@ fn render_glyph(frame: &mut Frame, id: IconId, color: Color) {
     });
 }
 
-pub fn render_icon(frame: &mut Frame, icon: Option<*mut c_void>) {
-    frame.centered(ICON_SIZE, ICON_SIZE, |frame| match icon {
-        Some(pointer) => unsafe {
-            frame.image(
-                pointer as *mut portico_ui::sys::optics_gfx_image,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
-        },
-        None => {
+pub fn render_icon(frame: &mut Frame, icon: Option<&IconTexture>) {
+    frame.centered(ICON_SIZE, ICON_SIZE, |frame| {
+        if let Some(image) = icon.and_then(IconTexture::image) {
+            frame.picture(image).size(ICON_SIZE, ICON_SIZE).show();
+        } else {
             frame.spacer(0.0);
         }
     });

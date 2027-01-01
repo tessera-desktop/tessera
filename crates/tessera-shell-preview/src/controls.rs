@@ -112,14 +112,10 @@ impl InspectorUi {
         Ok(Self::from_ui(ui, scale))
     }
 
-    /// Create a GPU-backed Inspector UI bound to the host's live `optics_gfx_device`.
-    ///
-    /// # Safety
-    /// `device` must be a live, non-null `optics_gfx_device` pointer that outlives
-    /// the returned `InspectorUi`.
-    pub unsafe fn with_device(device: *mut std::ffi::c_void, scale: f32) -> Result<Self, String> {
-        // SAFETY: caller upholds live GPU device lifetime contract.
-        let ui = unsafe { Ui::with_device(device.cast::<portico_ui::sys::optics_gfx_device>()) }
+    /// Create a GPU-backed Inspector UI bound to the host's live `optics_gfx::Device`.
+    pub fn with_device(device: &optics_gfx::Device, scale: f32) -> Result<Self, String> {
+        // SAFETY: `device` is live and `portico_ui_create` retains its own reference.
+        let ui = unsafe { Ui::with_device(device.as_raw()) }
             .map_err(|e| format!("inspector gpu ui init: {e}"))?;
         Ok(Self::from_ui(ui, scale))
     }
@@ -198,13 +194,9 @@ impl InspectorUi {
 
     /// Submit the prepared Inspector scene onto an active canvas pass at physical
     /// pixel position `origin_px` (e.g. `(stage_pw as f32, 0.0)`).
-    ///
-    /// # Safety
-    /// `canvas` must be a live, open `optics_gfx_canvas` pass pointer created on
-    /// the same graphics device as this `InspectorUi`.
-    pub unsafe fn submit_at(
+    pub fn submit_at(
         &self,
-        canvas: *mut std::ffi::c_void,
+        canvas: &optics_gfx::CanvasCommands<'_>,
         origin_px: (f32, f32),
     ) -> Result<(), String> {
         let Some(scene) = &self.scene else {
@@ -212,8 +204,8 @@ impl InspectorUi {
         };
         // `Scene::draw` translates by `(-offset.0, -offset.1)`, so negating
         // `origin_px` places the drawer cleanly at `(+origin_px.0, +origin_px.1)`.
-        // SAFETY: caller upholds live open canvas pass contract.
-        unsafe { scene.draw(canvas, (-origin_px.0, -origin_px.1)) }
+        scene
+            .draw(canvas, (-origin_px.0, -origin_px.1))
             .map_err(|e| format!("inspector draw: {e}"))
     }
 }
@@ -1243,8 +1235,7 @@ mod tests {
             let mut canvas = optics_gfx::Canvas::new_cpu(pw, ph, 1.0).unwrap();
             let p = SettingsColors::for_design(&design);
             let (r, g, b, _) = p.rail.components();
-            let rail_clear =
-                (255u32 << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+            let rail_clear = optics_gfx::rgba(r, g, b, 255);
             let pass = canvas
                 .begin_session(
                     (),
@@ -1254,12 +1245,7 @@ mod tests {
                     },
                 )
                 .unwrap();
-            // SAFETY: active CPU pass for this headless InspectorUi.
-            unsafe {
-                inspector
-                    .submit_at(pass.as_raw().cast(), (0.0, 0.0))
-                    .unwrap();
-            }
+            inspector.submit_at(&pass, (0.0, 0.0)).unwrap();
             pass.end().unwrap();
 
             let pixels = canvas.pixels().unwrap();

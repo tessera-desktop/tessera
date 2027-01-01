@@ -18,7 +18,7 @@ use tessera_primitives::input::{
 };
 
 /// A compositor action a key binding can trigger.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     /// Open or close the Pivot system intent and action surface.
     TogglePivot,
@@ -69,6 +69,30 @@ pub enum Action {
 }
 
 impl Action {
+    /// Canonical name in a `[[keybind]]` table.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TogglePivot => "pivot",
+            Self::ToggleVista => "vista",
+            Self::ToggleDial => "dial",
+            Self::ToggleEcho => "echo",
+            Self::CloseFocused => "close",
+            Self::CycleFocus => "cycle",
+            Self::CycleFocusBack => "prev",
+            Self::WorkspaceNext => "workspace_next",
+            Self::WorkspacePrev => "workspace_prev",
+            Self::ToggleFullscreen => "fullscreen",
+            Self::ToggleAlwaysOnTop => "always_on_top",
+            Self::ToggleSkylight => "skylight",
+            Self::Aperture => "aperture",
+            Self::ToggleInk => "ink",
+            Self::ClearInk => "clear_ink",
+            Self::DestroyInk => "destroy_ink",
+            Self::Lock => "lock",
+            Self::Quit => "quit",
+        }
+    }
+
     /// Whether this compositor action remains available while trusted shell
     /// chrome owns the keyboard.
     ///
@@ -95,7 +119,7 @@ impl Action {
 }
 
 /// One binding: an exact modifier mask plus a keysym, mapped to an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Keybind {
     pub mods: Mods,
     pub keysym: u32,
@@ -134,7 +158,7 @@ impl Keymap {
                 ),
                 kb(Mods::SUPER, b'l' as u32, Action::Lock),
                 kb(Mods::NONE, XKB_KEY_Print, Action::Aperture), /* Print Screen */
-                kb(Mods::SUPER | Mods::SHIFT, b'a' as u32, Action::ToggleInk),
+                kb(Mods::SUPER, XKB_KEY_Print, Action::ToggleInk),
                 kb(
                     Mods::SUPER | Mods::SHIFT,
                     XKB_KEY_BackSpace,
@@ -159,6 +183,44 @@ impl Keymap {
         Keymap { binds: combined }
     }
 
+    /// Only the first binding for each chord is reachable. Distinct chords
+    /// for the same action (including both quit shortcuts) stay independent.
+    pub fn effective_bindings(&self) -> Vec<Keybind> {
+        let mut seen = std::collections::HashSet::new();
+        self.binds
+            .iter()
+            .copied()
+            .filter(|b| seen.insert((b.mods.0, normalize_keysym(b.keysym))))
+            .collect()
+    }
+
+    /// Settings replaces the complete map, unlike hand-written overlays.
+    /// Accept only chords the config reader can round-trip and the
+    /// compositor can deliver.
+    pub fn validate_bindings(bindings: &[Keybind]) -> Result<(), &'static str> {
+        if bindings.len() > 256 {
+            return Err("Too many shortcuts (maximum 256)");
+        }
+        let allowed = Mods::SUPER | Mods::ALT | Mods::CTRL | Mods::SHIFT;
+        let mut seen = std::collections::HashSet::new();
+        for binding in bindings {
+            let Keybind { mods, keysym, .. } = *binding;
+            if mods.0 & !allowed.0 != 0 || keysym_name(keysym).is_none() {
+                return Err("Unsupported key or modifier");
+            }
+            if mods == Mods::CTRL | Mods::ALT && keysym == XKB_KEY_Escape {
+                return Err("Ctrl+Alt+Escape is reserved for dismissing dialogs");
+            }
+            if mods.has(Mods::CTRL | Mods::ALT) && (0xffbe..=0xffc9).contains(&keysym) {
+                return Err("Ctrl+Alt+F1 through F12 are reserved for virtual terminals");
+            }
+            if !seen.insert((mods.0, normalize_keysym(keysym))) {
+                return Err("This shortcut is already in use");
+            }
+        }
+        Ok(())
+    }
+
     /// Keep only bindings whose actions are available in the consuming
     /// product build. This leaves the model's portable action vocabulary and
     /// defaults feature-independent while allowing a composition root to
@@ -171,9 +233,20 @@ impl Keymap {
     /// Find the action for a pressed key. Modifier masks match exactly; ASCII
     /// letter keysyms are normalized to lowercase. First match wins.
     pub fn match_key(&self, mods: Mods, keysym: u32) -> Option<Action> {
+        // xkbcommon reports the shifted level on the default evdev/us
+        // keymap. The editor binds the printed key, including Shift+digits
+        // and Alt+Print (Sys_Req), without changing client text input.
+        let keysym = match keysym {
+            0xff15 if mods.has(Mods::ALT) => XKB_KEY_Print,
+            0x21..=0x40 | 0x5e if mods.has(Mods::SHIFT) => b")!@#$%^&*("
+                .iter()
+                .position(|&key| u32::from(key) == keysym)
+                .map_or(keysym, |digit| b'0' as u32 + digit as u32),
+            _ => normalize_keysym(keysym),
+        };
         self.binds
             .iter()
-            .find(|b| b.mods == mods && normalize_keysym(b.keysym) == normalize_keysym(keysym))
+            .find(|b| b.mods == mods && normalize_keysym(b.keysym) == keysym)
             .map(|b| b.action)
     }
 
@@ -255,6 +328,32 @@ pub fn action_from_name(s: &str) -> Option<Action> {
     })
 }
 
+/// Picker labels double as the canonical config vocabulary.
+#[rustfmt::skip]
+pub const KEY_NAMES: &[&str] = &[
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "Space", "Tab", "Enter", "Backspace", "Delete", "Escape", "PrintScreen",
+    "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+];
+
+pub fn keysym_name(keysym: u32) -> Option<&'static str> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static NAMES: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            KEY_NAMES
+                .iter()
+                .filter_map(|&name| Some((keysym_from_name(name)?, name)))
+                .collect()
+        })
+        .get(&keysym)
+        .copied()
+}
+
 /// Resolve a key name to its XKB keysym. Letters are lowercase (modifiers like
 /// Super do not shift them, so xkbcommon reports the lowercase keysym). Names
 /// cover the common control keys; unknown names return `None`.
@@ -282,7 +381,7 @@ pub fn keysym_from_name(s: &str) -> Option<u32> {
         "pageup" | "pgup" => 0xff55,
         "pagedown" | "pgdn" => 0xff56,
         "delete" | "del" => 0xffff,
-        "print" | "prtsc" | "snapshot" => XKB_KEY_Print,
+        "print" | "printscreen" | "prtsc" | "snapshot" => XKB_KEY_Print,
         "f1" => 0xffbe,
         "f2" => 0xffbf,
         "f3" => 0xffc0,
@@ -418,6 +517,11 @@ mod tests {
             km.match_key(Mods::NONE, XKB_KEY_Print),
             Some(Action::Aperture)
         );
+        assert_eq!(
+            km.match_key_during_keyboard_capture(Mods::SUPER, XKB_KEY_Print),
+            Some(Action::ToggleInk)
+        );
+        assert_eq!(km.match_key(Mods::SUPER | Mods::SHIFT, b'a' as u32), None);
         // Super+L → secure session lock.
         assert_eq!(km.match_key(Mods::SUPER, b'l' as u32), Some(Action::Lock));
         // Super+F11 → toggle fullscreen (0xffc8).
@@ -503,6 +607,85 @@ mod tests {
         assert_eq!(keysym_from_name("prtsc"), Some(XKB_KEY_Print));
         assert_eq!(keysym_from_name("f4"), Some(0xffc1));
         assert_eq!(keysym_from_name("nonsense"), None);
+    }
+
+    #[test]
+    fn shortcut_picker_names_are_reversible() {
+        for &name in KEY_NAMES {
+            assert_eq!(keysym_name(keysym_from_name(name).unwrap()), Some(name));
+        }
+        assert_eq!(keysym_from_name("PrintScreen"), Some(XKB_KEY_Print));
+        for binding in Keymap::defaults().effective_bindings() {
+            assert_eq!(
+                action_from_name(binding.action.name()),
+                Some(binding.action)
+            );
+            assert!(keysym_name(binding.keysym).is_some());
+        }
+    }
+
+    #[test]
+    fn effective_bindings_remove_shadowed_chords_but_keep_aliases() {
+        let bindings = Keymap::defaults()
+            .with_overrides(vec![
+                kb(Mods::SUPER, XKB_KEY_Print, Action::ToggleVista),
+                kb(Mods::SUPER, b'k' as u32, Action::ToggleInk),
+            ])
+            .effective_bindings();
+        assert_eq!(bindings.len(), Keymap::defaults().len() + 1);
+        assert_eq!(
+            bindings.iter().filter(|b| b.action == Action::Quit).count(),
+            2
+        );
+        assert_eq!(
+            bindings
+                .iter()
+                .filter(|b| b.action == Action::ToggleInk)
+                .count(),
+            1
+        );
+        assert!(Keymap::validate_bindings(&bindings).is_ok());
+    }
+
+    #[test]
+    fn shortcuts_reject_conflicts_unknown_names_and_reserved_chords() {
+        let ctrl_alt = Mods::CTRL | Mods::ALT;
+        let binding = kb(Mods::SUPER, XKB_KEY_Print, Action::ToggleInk);
+        assert!(
+            Keymap::validate_bindings(&[
+                binding,
+                Keybind {
+                    action: Action::Quit,
+                    ..binding
+                }
+            ])
+            .is_err()
+        );
+        for (mods, keysym) in [
+            (ctrl_alt, XKB_KEY_Escape),
+            (ctrl_alt, 0xffbe),
+            (ctrl_alt, 0xffc9),
+            (Mods(1 << 23), XKB_KEY_Print),
+            (Mods::SUPER, XKB_KEY_NoSymbol),
+        ] {
+            assert!(Keymap::validate_bindings(&[kb(mods, keysym, Action::ToggleInk)]).is_err());
+        }
+    }
+
+    #[test]
+    fn shifted_digit_and_sysreq_match_the_keys_printed_on_the_keyboard() {
+        let shifted = Mods::SHIFT | Mods::SUPER;
+        for (key, symbol) in "1234567890".chars().zip("!@#$%^&*()".chars()) {
+            let km =
+                Keymap::default().with_overrides(vec![kb(shifted, key as u32, Action::ToggleInk)]);
+            assert_eq!(
+                km.match_key(shifted, symbol as u32),
+                Some(Action::ToggleInk)
+            );
+        }
+        let km =
+            Keymap::default().with_overrides(vec![kb(Mods::ALT, XKB_KEY_Print, Action::Aperture)]);
+        assert_eq!(km.match_key(Mods::ALT, 0xff15), Some(Action::Aperture));
     }
 
     #[test]

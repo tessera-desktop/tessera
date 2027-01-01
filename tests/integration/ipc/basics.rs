@@ -475,6 +475,48 @@ fn sound_mutation_requires_protocol_44() {
 }
 
 #[test]
+fn shortcut_changes_require_protocol_54_and_their_own_scope() {
+    let mut bindings = tessera_desktop::keybind::Keymap::defaults().effective_bindings();
+    bindings[0].mods = tessera_primitives::input::Mods::ALT;
+    let action = SettingsAction::SetShortcuts {
+        bindings: bindings.clone(),
+    };
+    check_settings_gate(54, action.clone());
+
+    let path = scratch();
+    let handler = Arc::new(TestHandler::permissive(sample_windows()));
+    let _server = Server::start(&path, Arc::clone(&handler)).unwrap();
+    let caps = ConnectionCapabilities {
+        query: true,
+        session: true,
+        ..Default::default()
+    };
+    handler.scopes.lock().unwrap().insert(
+        "input-only".into(),
+        Scope {
+            ops: Some(vec![ActorCapability::WriteSettingsInput]),
+            ..Default::default()
+        },
+    );
+    let mut limited = Client::connect_scoped(&path, caps, "input-only").unwrap();
+    assert!(limited.apply_settings(Some(7), action.clone()).is_err());
+    let mut owner = connect_owner(&path, caps);
+    assert!(
+        owner
+            .apply_settings(
+                Some(7),
+                SettingsAction::SetShortcuts {
+                    bindings: vec![bindings[0]; 2],
+                }
+            )
+            .is_err()
+    );
+    assert!(handler.settings_actions.lock().unwrap().is_empty());
+    assert_eq!(owner.apply_settings(Some(7), action).unwrap().revision, 8);
+    assert_eq!(owner.settings().unwrap().shortcuts, bindings);
+}
+
+#[test]
 fn profile_mutation_and_journal_require_protocol_50() {
     check_settings_gate(
         50,
@@ -508,7 +550,9 @@ fn check_settings_gate(required: u32, action: SettingsAction) {
     .unwrap();
     assert!(matches!(
         read_msg(&mut stream).unwrap(),
-        Response::Hello { scope,.. } if required != 44 || !scope.pregrants(ActorCapability::WriteSettingsSounds)
+        Response::Hello { scope,.. }
+            if (required != 44 || !scope.pregrants(ActorCapability::WriteSettingsSounds))
+                && !scope.pregrants(ActorCapability::WriteSettingsShortcuts)
     ));
     write_msg(
         &mut stream,

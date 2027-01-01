@@ -170,13 +170,11 @@ pub(super) fn get_agent_principals<H: Handler>(
 ) -> Response {
     if state.can_read_policy {
         let mut principals = ctx.handler.agent_principals();
-        if ctx.negotiated_version < tessera_protocol::SOUND_SETTINGS_VERSION {
-            for info in &mut principals {
-                info.pregranted
-                    .retain(|op| *op != ActorCapability::WriteSettingsSounds);
-                info.gated
-                    .retain(|op| *op != ActorCapability::WriteSettingsSounds);
-            }
+        for info in &mut principals {
+            info.pregranted
+                .retain(|op| capability_decodable(*op, ctx.negotiated_version));
+            info.gated
+                .retain(|op| capability_decodable(*op, ctx.negotiated_version));
         }
         Response::AgentPrincipals { principals }
     } else {
@@ -263,9 +261,7 @@ pub(super) fn get_agent_grants<H: Handler>(
         }
     } else if state.can_read_policy {
         let mut grants = ctx.handler.agent_grants(filter.as_deref());
-        if ctx.negotiated_version < tessera_protocol::SOUND_SETTINGS_VERSION {
-            grants.retain(|grant| grant.op != ActorCapability::WriteSettingsSounds);
-        }
+        grants.retain(|grant| capability_decodable(grant.op, ctx.negotiated_version));
         Response::AgentGrants { grants }
     } else {
         Response::Error {

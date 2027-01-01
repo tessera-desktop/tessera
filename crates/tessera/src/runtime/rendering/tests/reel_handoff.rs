@@ -96,7 +96,12 @@ impl Scene<'_> {
         }
         pass.end().unwrap();
         frame.submit().unwrap().present().unwrap();
-        let mut pixels = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        let mut pixels = vec![
+            0;
+            optics_gfx::ReadbackRegion::full(SIZE.0, SIZE.1)
+                .byte_len()
+                .unwrap()
+        ];
         surface.read_pixels(&mut pixels).unwrap();
         (image, repaint, pixels)
     }

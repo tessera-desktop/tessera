@@ -252,16 +252,15 @@ impl Dial {
         };
         match &self.avatar {
             Some(avatar) => {
-                let texture = avatar.texture().as_raw();
                 f.place("dial-avatar", &chrome_place(rect, transparent()), |f| {
                     f.row().with_opts(&sized(inner, inner)).show(|f| {
-                        // SAFETY: the portrait owns the texture for the
-                        // panel's lifetime and is replaced only between
-                        // frames (`reload_avatar_if_ready`). The portrait
-                        // texture is already circle-masked; clipping avoids
-                        // square corners without drawing a second disc
-                        // underneath that would fringe its AA rim.
-                        unsafe { f.image_rounded(texture, inner, inner, inner * 0.5) };
+                        // The portrait texture is already circle-masked;
+                        // clipping avoids square corners without drawing a
+                        // second disc underneath that would fringe its AA rim.
+                        f.picture(avatar.texture())
+                            .size(inner, inner)
+                            .corner_radius(inner * 0.5)
+                            .show();
                     });
                 });
             }

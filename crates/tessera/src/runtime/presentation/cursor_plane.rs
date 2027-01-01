@@ -28,7 +28,10 @@ impl CompositorRuntime<'_> {
         // pixels in the DRM backend.
         // A previously rejected cursor plane re-arms itself once its failure
         // backoff elapses; the ordinary cursor commit below is the probe.
-        let cursor_probe_armed = self.host.poll_hardware_cursor_retry();
+        // If motion from A to B was throttled and the pointer returns to A,
+        // replace the staged B before a content commit can pick it up.
+        let restage = self.host.poll_hardware_cursor_retry()
+            || matches!(self.host, Host::Drm(drm) if drm.cursor_update_pending());
         // Sprite identity this frame wants on the hardware plane. Written
         // whenever a cursor commit is actually attempted and read by the
         // present-side baseline updates below; the zero default means the
@@ -40,8 +43,6 @@ impl CompositorRuntime<'_> {
         let mut client_cursor_key: Option<(usize, u64)> = None;
         let cursor_stage_start = std::time::Instant::now();
         if self.hardware_cursor_available() {
-            let outputs = self.server.output_infos();
-            let placements = self.hardware_cursor_placements(outputs);
             if cursor_hidden {
                 let allow_client_hw_cursor = !session_locked
                     && !mirror_present
@@ -98,7 +99,9 @@ impl CompositorRuntime<'_> {
                         && self.damage.last_presented_cursor_position == Some(cursor_position)
                         && self.damage.last_presented_cursor_hotspot == Some(prepared.hotspot)
                         && self.damage.last_presented_cursor_pixels == Some(prepared.size);
-                    let uploaded = if !unchanged || cursor_probe_armed {
+                    let uploaded = if !unchanged || restage {
+                        let placements =
+                            self.hardware_cursor_placements(self.server.output_infos());
                         self.host.set_hardware_cursor(Some(HardwareCursor {
                             pixels: &prepared.pixels,
                             size: prepared.size,
@@ -156,7 +159,9 @@ impl CompositorRuntime<'_> {
                         && self.damage.last_presented_cursor_position == Some(cursor_position)
                         && self.damage.last_presented_cursor_hotspot == Some(hotspot)
                         && self.damage.last_presented_cursor_pixels == Some(size);
-                    if !unchanged || cursor_probe_armed {
+                    if !unchanged || restage {
+                        let placements =
+                            self.hardware_cursor_placements(self.server.output_infos());
                         self.host.set_hardware_cursor(Some(HardwareCursor {
                             pixels: &pixels,
                             size,

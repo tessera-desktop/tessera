@@ -51,6 +51,9 @@ membership, unique preview names and test participation using Cargo metadata.
 - Shared UI, model, rendering, and window runtime code lives in `src/lib.rs` so
   both entry points use the same code. In `tessera-settings` that is
   `tessera_settings::app`; in `tessera-lock` it is `tessera_lock::render`.
+- For vector graphics beneath the shell, call the production renderer from
+  `PreviewApp::draw_underlay`. Both the live stage and the PNG exporter run
+  this hook before shell submission. See [Ink](shell.md#ink).
 - Code a preview must **never** reach stays in the production binary. PAM
   authentication lives in `tessera-lock`'s `src/main.rs` (`mod auth`), so
   `lock-preview`, which links only the library, cannot call it.

@@ -1,11 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Compile-and-link coverage for the liquid-glass wrapper: the safe types
-//! keep their documented shape, defaults match `OPTICS_MATERIAL_LIQUID_GLASS_DESC_INIT`,
-//! and the material + gfx shared libraries link and run. The filter itself
-//! needs a recording Vulkan frame, so GPU coverage stays with the C tests
-//! (`meson test`) — mirroring the gfx crate, whose effect wrappers are also
-//! covered at compile level only.
+//! Value-type and link coverage for the liquid-glass wrapper: the safe types
+//! keep their documented shape, defaults match `TESSERA_MATERIAL_LIQUID_GLASS_DESC_INIT`,
+//! and the material + gfx libraries link and run. Offscreen Vulkan execution
+//! lives in `tests/gpu.rs`.
 
 use tessera_material::{LiquidGlassFocus, LiquidGlassGroup, LiquidGlassParams, LiquidGlassShape};
 

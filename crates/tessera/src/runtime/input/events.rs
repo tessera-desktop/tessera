@@ -115,12 +115,12 @@ impl CompositorRuntime<'_> {
         let mut input = tessera_shell::component::Input::default();
         input.set_display_size(self.input_acc.display_size.0, self.input_acc.display_size.1);
         input.set_cursor(self.input_acc.cursor.0, self.input_acc.cursor.1);
-        input.set_mouse_down(portico_ui::MouseButton::Left, self.input_acc.mouse_down[0]);
-        input.set_mouse_down(portico_ui::MouseButton::Right, self.input_acc.mouse_down[1]);
-        input.set_mouse_down(
-            portico_ui::MouseButton::Middle,
-            self.input_acc.mouse_down[2],
-        );
+        for (button, down) in InputAccumulator::BUTTONS
+            .into_iter()
+            .zip(self.input_acc.mouse_down)
+        {
+            input.set_mouse_down(button, down);
+        }
         let mut shell_scroll = (0.0_f32, 0.0_f32);
         let mut shell_scroll_pixels = (0.0_f32, 0.0_f32);
         let pointer_before = self.input_acc.cursor;
@@ -283,24 +283,13 @@ impl CompositorRuntime<'_> {
                         // Super+click never triggers Skylight HUD ([INV-SKYLIGHT-03]).
                         self.double_super.on_other_input();
                     }
-                    // Map Linux BTN_* codes (0x110=left, 0x111=right,
-                    // 0x112=middle) to portico-ui's MouseButton. Other buttons
-                    // are dropped; the chrome only consumes these three.
-                    let mapped = match button {
-                        0x110 => Some(portico_ui::MouseButton::Left),
-                        0x111 => Some(portico_ui::MouseButton::Right),
-                        0x112 => Some(portico_ui::MouseButton::Middle),
-                        _ => None,
-                    };
-                    if let Some(b) = mapped {
-                        if state.is_pressed() {
+                    let pressed = state.is_pressed();
+                    if let Some(b) = self.input_acc.update_button(button, pressed) {
+                        input.set_mouse_down(b, pressed);
+                        if pressed {
                             input.set_mouse_pressed(b, true);
-                            input.set_mouse_down(b, true);
-                            self.input_acc.set_mouse_down(b, true);
                         } else {
                             input.set_mouse_released(b, true);
-                            input.set_mouse_down(b, false);
-                            self.input_acc.set_mouse_down(b, false);
                         }
                     }
                 }
@@ -477,7 +466,7 @@ impl CompositorRuntime<'_> {
         // Route the batch a second time with compositor overlays removed
         // from the client stream. Flush at shortcut and held-modifier
         // boundaries so their effects occur in physical event order. In
-        // particular, a Super release commits the preview before a later
+        // particular, a modifier release commits the preview before a later
         // click or wheel frame in this same backend batch is routed.
         let display = self.input_acc.display_size;
         let mut route_cursor = pointer_before;
@@ -486,8 +475,12 @@ impl CompositorRuntime<'_> {
         let mut forwarded_candidates = Vec::new();
         for (event_index, ev) in events.iter().copied().enumerate() {
             use tessera_primitives::input::InputEvent::*;
+            let reel_released = matches!(ev, Key {state, ..} if !state.is_pressed())
+                && prepared_key_events[event_index]
+                    .and_then(|prepared| prepared.key_char())
+                    .is_some_and(|key| !key.mods.has(self.reel_hold_mods));
             match ev {
-                Key { code, state } if chrome_owned_key_events[event_index] => {
+                Key { state, .. } if chrome_owned_key_events[event_index] => {
                     self.flush_physical_input_segment(
                         &mut forwarded,
                         &mut forwarded_keys,
@@ -515,26 +508,17 @@ impl CompositorRuntime<'_> {
                         }
                     }
                     // Escape cancels instead of committing when the later
-                    // Super release from this batch is observed.
+                    // modifier release from this batch is observed.
                     if self.shell.take_reel_cancel() {
+                        self.reel_hold_mods = Mods::NONE;
                         self.server.cancel_reel();
                         self.shell.finish_reel();
                     }
-                    let super_held_at_event = prepared_key_events[event_index]
-                        .and_then(|prepared| prepared.key_char())
-                        .is_some_and(|key| key.mods.has(tessera_primitives::input::Mods::SUPER));
-                    if !state.is_pressed()
-                        && matches!(
-                            code,
-                            tessera_primitives::input::KEY_LEFTMETA
-                                | tessera_primitives::input::KEY_RIGHTMETA
-                        )
-                        && !super_held_at_event
-                    {
-                        self.finish_keyboard_reel_if_released(false);
+                    if reel_released {
+                        self.finish_keyboard_reel();
                     }
                 }
-                Key { code, state } => {
+                Key { state, .. } => {
                     // Pressing bare Escape while Show Desktop is active
                     // smoothly glides all windows back from the corners.
                     if state.is_pressed()
@@ -556,17 +540,7 @@ impl CompositorRuntime<'_> {
                     if let Some(candidate) = client_action_candidates[event_index] {
                         forwarded_candidates.push(candidate);
                     }
-                    let super_held_at_event = prepared_key_events[event_index]
-                        .and_then(|prepared| prepared.key_char())
-                        .is_some_and(|key| key.mods.has(tessera_primitives::input::Mods::SUPER));
-                    let super_released = !state.is_pressed()
-                        && matches!(
-                            code,
-                            tessera_primitives::input::KEY_LEFTMETA
-                                | tessera_primitives::input::KEY_RIGHTMETA
-                        )
-                        && !super_held_at_event;
-                    if client_action_candidates[event_index].is_some() || super_released {
+                    if client_action_candidates[event_index].is_some() || reel_released {
                         self.flush_physical_input_segment(
                             &mut forwarded,
                             &mut forwarded_keys,
@@ -574,8 +548,8 @@ impl CompositorRuntime<'_> {
                             session_locked,
                         );
                     }
-                    if super_released {
-                        self.finish_keyboard_reel_if_released(false);
+                    if reel_released {
+                        self.finish_keyboard_reel();
                     }
                 }
                 PointerMotion { x, y, .. } => {
@@ -715,14 +689,13 @@ impl CompositorRuntime<'_> {
         // Safety net for a chrome implementation that raises cancellation
         // outside the key path above.
         if self.shell.take_reel_cancel() {
+            self.reel_hold_mods = Mods::NONE;
             self.server.cancel_reel();
             self.shell.finish_reel();
         }
-        let super_held = self
-            .server
-            .depressed_modifiers()
-            .has(tessera_primitives::input::Mods::SUPER);
-        self.finish_keyboard_reel_if_released(super_held);
+        if !self.server.depressed_modifiers().has(self.reel_hold_mods) {
+            self.finish_keyboard_reel();
+        }
         // Ctrl+Alt+Fn: the compositor performs console VT switches itself
         // through libseat (the kernel never sees the key once libinput
         // owns evdev). No-op on the nested backend.

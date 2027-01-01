@@ -24,7 +24,7 @@ layer boundaries are prohibited.
 │  - Pure chrome host & shared shell infrastructure (ADR-0349):   │
 │    `tessera-shell`, `tessera-shell-catalog`, `tessera-shell-a11y`│
 │  - Modular chrome components (ADR-0349):                        │
-│    `tessera-shell-compositor` (compositor-only),                │
+│    `tessera-shell-{compositor,ink}` (compositor-only),          │
 │    `tessera-shell-{dial,dock,echo,pivot,skylight}` (shell-only) │
 │  - Shell process: `tessera-shell-client` (`tessera-shell`)      │
 │  - Standalone apps & surfaces: `tessera-settings`,              │
@@ -119,7 +119,7 @@ the agent glyph independently. Both read embedded vectors through
 
 ### 2.4 Shell/Platform Firewall
 - **Red-Line**: `tessera-shell` and the modular chrome component crates
-  (`tessera-shell-{compositor,dial,dock,echo,pivot,skylight}`) communicate
+  (`tessera-shell-{compositor,dial,dock,echo,ink,pivot,skylight}`) communicate
   through the component contract and cannot depend on Wayland or renderer
   internals. Shell components emit typed events; they do not mutate the server
   or write configuration directly
@@ -127,10 +127,11 @@ the agent glyph independently. Both read embedded vectors through
   [ADR-0349](../adr/0349-modular-shell-chrome-crates-and-component-previews.md)).
 - **Enforcement**: `check-boundaries` enforces `tessera-shell` purity,
   sibling chrome crate isolation (only `tessera-shell-dial -> tessera-shell-echo`
-  is permitted), process-boundary split (`tessera` never links ordinary shell
-  crates; `tessera-shell-client` never links `tessera-shell-compositor`),
-  `tessera-shell-a11y` Optics independence, `tessera-shell-preview` dev-only
-  usage, and `INV-ARCH-49` motion lints across every chrome crate.
+  is permitted), `tessera-shell-a11y` Optics independence, `tessera-shell-preview`
+  dev-only usage, and `INV-ARCH-49` motion lints across every chrome crate.
+  The process boundary checks keep ordinary shell crates out of `tessera`
+  and both `tessera-shell-compositor` and `tessera-shell-ink` out of
+  `tessera-shell-client`.
 
 ### 2.5 Native-Library Build Ownership
 - **Red-Line**: Native-library generation has exactly one build owner shared by

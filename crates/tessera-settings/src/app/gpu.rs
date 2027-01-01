@@ -108,7 +108,7 @@ impl Context {
     ) -> Result<Self, portico_ui::Error> {
         // Use the engine default until the first frame installs the application theme.
         let desc = portico_ui::sys::portico_ui_desc {
-            device: device.map_or(ptr::null_mut(), |d| d.as_raw().cast()),
+            device: device.map_or(ptr::null_mut(), optics_gfx::Device::as_raw),
             scale,
             clipboard: clipboard.descriptor(),
             ..Default::default()
@@ -271,11 +271,7 @@ impl RenderSurface {
         let snapshot = self.context.ui.snapshot()?;
         // SAFETY: the canvas session is live until `end` below.
         unsafe {
-            snapshot.submit(
-                session
-                    .as_raw()
-                    .cast::<portico_ui::sys::optics_gfx_canvas>(),
-            )?;
+            snapshot.submit(session.as_raw())?;
         }
         let animating = self
             .preview
@@ -322,7 +318,7 @@ mod tests {
     use tessera_desktop::settings::SettingsSnapshot;
 
     #[test]
-    fn optics_retains_clipboard_callbacks_until_context_release() {
+    fn portico_retains_clipboard_callbacks_until_context_release() {
         use super::{Context, clipboard};
         let wake = tessera_wl_client::WakeSignal::new().unwrap();
         let (tx, rx) = tessera_wl_client::wake_channel(wake);

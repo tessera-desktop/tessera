@@ -181,7 +181,7 @@ impl CompositorRuntime<'_> {
             reel_active: self.shell.reel_active(),
             mirror_present,
             workspace_glow_active: self.workspace_glow.is_visible(),
-            ink_active: self.shell.ink_active(),
+            ink_requires_composition: self.shell.ink_requires_composition(),
         };
         let blocker = blockers.first();
         let mut client_overlays = ClientOverlays {
@@ -1192,6 +1192,37 @@ fn overlay_plane_facts<'a>(
 mod tests {
     use super::*;
     use tessera_platform::host::{AuxPlaneFormatInfo, AuxPlaneInfo};
+
+    #[test]
+    fn ink_blocks_planes_only_while_it_paints() {
+        use tessera_desktop::ink::{InkColor, InkMark};
+        use tessera_primitives::{Point, Rect};
+        use tessera_shell_ink::Ink;
+
+        let mut shell = tessera_shell::Shell::headless().unwrap();
+        shell.add(Box::new(Ink::new()));
+        shell.toggle_ink();
+        assert!(shell.ink_requires_composition(), "editing toolbar");
+        shell.toggle_ink();
+        assert!(!shell.ink_requires_composition(), "pinned without marks");
+        let bounds = Rect::new(0, 0, 640, 480);
+        for mark in [
+            InkMark::Text {
+                at: Point { x: 8, y: 10 },
+                text: "note".into(),
+                color: InkColor::Mint,
+            },
+            InkMark::Pen {
+                points: vec![Point { x: 16, y: 48 }],
+                color: InkColor::White,
+            },
+        ] {
+            shell.set_agent_ink(vec![mark], bounds).unwrap();
+            assert!(shell.ink_requires_composition());
+            shell.clear_agent_ink();
+            assert!(!shell.ink_requires_composition());
+        }
+    }
 
     #[test]
     fn overlay_checks_every_plane_without_combining_capabilities() {

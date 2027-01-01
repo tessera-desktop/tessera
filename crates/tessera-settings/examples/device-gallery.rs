@@ -132,11 +132,11 @@ fn sheet_image(sheet: &Sheet, progress: f32) -> Result<RgbaImage> {
     }
     // SAFETY: the destination is the active CPU canvas for this session.
     unsafe {
-        labels.submit(session.as_raw().cast())?;
+        labels.submit(session.as_raw())?;
     }
     session.end()?;
     let (_, _, stride, bytes) = canvas.read_pixels().ok_or("CPU readback failed")?;
-    if stride != w * 4 {
+    if Some(stride as usize) != optics_gfx::ReadbackRegion::full(w, h).row_bytes() {
         return Err("unexpected pixel stride".into());
     }
     RgbaImage::from_raw(w, h, bytes).ok_or_else(|| "invalid canvas dimensions".into())

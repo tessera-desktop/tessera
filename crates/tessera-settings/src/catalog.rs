@@ -3,7 +3,7 @@
 use crate::module::ModuleRegistry;
 use crate::modules::{
     AccessibilityModule, AppearanceModule, DisplayModule, DockModule, HotZonesModule, InputModule,
-    PowerModule, PrivacyModule, SoundModule, UsersModule,
+    PowerModule, PrivacyModule, ShortcutsModule, SoundModule, UsersModule,
 };
 
 /// Construct the built-in module set in stable navigation order.
@@ -33,6 +33,7 @@ pub(crate) fn with_local_data(
     modules.register(AppearanceModule::with_resources(resources));
     modules.register(DockModule::new());
     modules.register(HotZonesModule::default());
+    modules.register(ShortcutsModule::default());
     modules.register(SoundModule::default());
     modules.register(DisplayModule::new());
     modules.register(InputModule::new());
@@ -58,6 +59,7 @@ mod tests {
             "appearance",
             "dock",
             "hot-zones",
+            "shortcuts",
             "sound",
             "display",
             "input",
@@ -83,7 +85,7 @@ mod tests {
         let modules = builtin_modules();
         let ids: HashSet<_> = modules.metadata().map(|module| module.id).collect();
         assert_eq!(ids.len(), modules.len());
-        assert_eq!(modules.len(), 11);
+        assert_eq!(modules.len(), 12);
     }
 
     #[test]

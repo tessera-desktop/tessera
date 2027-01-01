@@ -1570,6 +1570,10 @@ impl Server {
     /// Mapped session-lock surfaces backed by shm. The compositor renders
     /// these over an opaque fallback and never mixes them with normal clients.
     pub fn lock_frames(&self) -> Vec<SurfacePixels<'_>> {
+        // Neither lock surfaces nor their cursor can belong to a missing lock.
+        if self.state.session_lock.is_null() {
+            return Vec::new();
+        }
         let mut frames = self
             .state
             .live_surfaces()
@@ -1647,6 +1651,10 @@ impl Server {
 
     /// dma-buf variant of [`lock_frames`](Self::lock_frames).
     pub fn lock_dmabuf_frames(&self) -> Vec<SurfaceDmabuf> {
+        // Neither lock surfaces nor their cursor can belong to a missing lock.
+        if self.state.session_lock.is_null() {
+            return Vec::new();
+        }
         let mut frames = self
             .state
             .live_surfaces()

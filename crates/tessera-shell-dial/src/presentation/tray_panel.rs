@@ -84,7 +84,7 @@ impl Dial {
         let fallback_icon = self
             .themed_icon("application-x-executable-symbolic")
             .or_else(|| self.icons.default_icon());
-        let visuals: Vec<TrayCellVisual> = cells
+        let visuals: Vec<TrayCellVisual<'_>> = cells
             .iter()
             .map(|cell| TrayCellVisual {
                 key: cell.key.clone(),
@@ -96,14 +96,11 @@ impl Dial {
                 item_is_menu: cell.item_is_menu,
                 has_menu: cell.has_menu,
                 texture: if cell.textured {
-                    self.tray
-                        .as_ref()
-                        .and_then(|tray| tray.texture(&cell.key))
-                        .map(|image| image.as_raw())
+                    self.tray.as_ref().and_then(|tray| tray.texture(&cell.key))
                 } else {
                     None
                 },
-                fallback: fallback_icon.map(|icon| icon as *mut portico_ui::sys::optics_gfx_image),
+                fallback: fallback_icon.and_then(IconTexture::image),
             })
             .collect();
 
@@ -213,7 +210,9 @@ impl Dial {
                                                 &mut *tessera_design::materials::fade(f, strength);
                                             f.centered(cell_w, TRAY_CELL, |f| {
                                                 if let Some(icon) = texture {
-                                                    unsafe { f.image(icon, TRAY_ICON, TRAY_ICON) }
+                                                    f.picture(icon)
+                                                        .size(TRAY_ICON, TRAY_ICON)
+                                                        .show();
                                                 } else if let Some(initial) =
                                                     cells[offset].title.trim().chars().next()
                                                 {
@@ -239,7 +238,9 @@ impl Dial {
                                                             });
                                                         });
                                                 } else if let Some(icon) = fallback {
-                                                    unsafe { f.image(icon, TRAY_ICON, TRAY_ICON) }
+                                                    f.picture(icon)
+                                                        .size(TRAY_ICON, TRAY_ICON)
+                                                        .show();
                                                 } else {
                                                     f.icon(
                                                         tessera_design::icons::Glyph::AppWindow

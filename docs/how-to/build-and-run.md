@@ -65,7 +65,7 @@ sudo ldconfig
 pkg-config --modversion optics-gfx optics-text portico-ui portico-app
 ```
 
-The Optics modules should report `0.0.139` and Portico modules `0.0.2`.
+The Optics modules should report `0.0.143` and Portico modules `0.0.8`.
 The pacing probe uses Portico's app, render and window libraries. Rebuild
 native libraries and Rust bindings together after an upgrade. Run
 `python3 -B scripts/dev.py verify-graph` in the canonical checkout to verify
@@ -384,7 +384,7 @@ and exits with an error if `systemctl` is missing.
 | Missing an `optics-gfx`, `portico-ui`, or `optics-text` pkg-config file | Install the matching Optics and Portico releases, or point `PKG_CONFIG_PATH` at their `.pc` files |
 | `error while loading shared libraries: liboptics_gfx*.so` or `libportico_ui*.so` | Run `sudo ldconfig` after installing Optics and Portico, or configure the loader cache for your prefix |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.139` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu and Arch); Optics `0.0.143` validates every shader artifact |
 | A system operation requiring authentication fails without a prompt | Check that `tessera-auth` is installed beside `tessera` and that a physical logind session has registered an agent. Review the Tessera journal for registration errors. Operations permitted outright by system policy require no prompt. |
 | Dial reports the network or Bluetooth service as unavailable | The sibling `tessera-networkd` or `tessera-bluetoothd` is not built beside the compositor; rebuild it with the command in [Build the source tree](#build-the-source-tree) |
 | `tessera.sock` is already in use, or startup logs `AuditError::Locked` | Another Tessera session of the same user already owns the session state; stop it first, or give this instance its own socket path as described in the [IPC reference](../reference/ipc.md#socket-path) |

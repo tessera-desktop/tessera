@@ -46,13 +46,38 @@ content or duplicate layers.
 | `prompts-preview` | Use `Alt+1`–`Alt+6`, dismiss and reopen with `Alt+R`. Use dummy input only. | Each prompt shows its own choices and no previous secret appears in the next prompt. |
 | `vista-preview` | Switch picker scopes with `Alt+1`–`Alt+3`. | The selectable targets match window, output and workspace respectively. |
 | `reel-preview` | Compare `--windows 4` and `--windows 5`. Move with Left and Right. | The layout changes from fixed to carousel and the selected card remains visible. |
-| `ink-preview` | Draw, toggle pinned mode twice with `Alt+I`, then clear with `Alt+C`. | Strokes survive the mode change and disappear on clear. |
+| [Ink](#ink) | Draw a line, pin with `Alt+I` and clear with `Alt+C`. | The line follows the pointer and stays visible when pinned. Clear removes the marks. |
 | `aperture-preview` | Drag a region, switch to the pixel loupe with `Alt+2`, cancel and restart with `Alt+R`. | The active tool follows the pointer and old selection bounds disappear. |
 | `overlays-preview` | Toggle mic, screen and desktop control with `Alt+M`, `Alt+S`, `Alt+D`. | Each indicator responds independently. Verify actual permissions separately. |
 
 **Echo has two entry points.** Use `dial-preview --tab echo` for the notification
 list and `echo-preview` for transient banners. The nested route `echo` opens
 the list.
+
+## Ink
+
+Start with a sample drawing, then compare it with a repeatable PNG export.
+
+```bash
+cargo run --example ink-preview -- --demo --no-inspector
+cargo run --example ink-preview -- --demo --scale 2 --png /tmp/ink.png
+```
+
+1. Drag with the pen, highlighter, arrow and rectangle tools. Add a text note
+   and press Enter. Check that each mark appears while you draw and remains
+   in place on release. Use `Ctrl+Z` to undo your last edit.
+2. Press `Alt+I` to pin. The toolbar should disappear and marks should remain.
+   Press it again to resume editing. Use `Ctrl+P` to export your current marks
+   to `/tmp/tessera-ink-preview.png`. Compare stroke positions and widths in
+   both themes. Clear with `Alt+C` and restore the sample with `Alt+R`.
+3. Open the Inspector with `F12`. Check that strokes stay on the stage. Try
+   `--size 320x480` to exercise the two-row toolbar.
+4. For a presentation without controls use `--demo --pinned --no-inspector`.
+   For a sample agent note use `--agent-note --no-inspector`. The sample
+   runs locally without a desktop handoff.
+
+Use a [nested session](../nested-verification.md) to check input passing through
+to real windows or test the [desktop Ink tool](../../../../reference/tessera-mcp.md#desktop-ink).
 
 ## Skylight battery alert
 

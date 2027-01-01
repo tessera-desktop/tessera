@@ -19,7 +19,7 @@ pub use runtime::run;
 /// trigger phantom clicks in immediate-mode widgets.
 struct InputAccumulator {
     cursor: (f32, f32),
-    mouse_down: [bool; 3],
+    mouse_down: [bool; 5],
     display_size: (f32, f32),
 }
 
@@ -28,21 +28,25 @@ impl InputAccumulator {
         // The first frame already evaluates hot zones before any pointer motion.
         Self {
             cursor: (display_size.0 * 0.5, display_size.1 * 0.5),
-            mouse_down: [false; 3],
+            mouse_down: [false; 5],
             display_size,
         }
     }
 
-    /// Mirror of `portico_ui::Input::set_mouse_down` so callers can update the
-    /// level state alongside the per-frame snapshot through the same
-    /// `portico_ui::MouseButton` key.
-    fn set_mouse_down(&mut self, b: portico_ui::MouseButton, down: bool) {
-        let idx = match b {
-            portico_ui::MouseButton::Left => 0,
-            portico_ui::MouseButton::Right => 1,
-            portico_ui::MouseButton::Middle => 2,
-        };
-        self.mouse_down[idx] = down;
+    // Linux BTN_LEFT..=BTN_EXTRA, in the same order as mouse_down.
+    const BUTTONS: [portico_ui::MouseButton; 5] = [
+        portico_ui::MouseButton::Left,
+        portico_ui::MouseButton::Right,
+        portico_ui::MouseButton::Middle,
+        portico_ui::MouseButton::Back,
+        portico_ui::MouseButton::Forward,
+    ];
+
+    fn update_button(&mut self, code: u32, down: bool) -> Option<portico_ui::MouseButton> {
+        let index = code.checked_sub(0x110)? as usize;
+        let button = *Self::BUTTONS.get(index)?;
+        self.mouse_down[index] = down;
+        Some(button)
     }
 }
 
@@ -59,4 +63,18 @@ pub mod network;
 fn startup_cursor_is_centered_in_logical_space() {
     let input = InputAccumulator::new((1280.0, 720.0));
     assert_eq!(input.cursor, (640.0, 360.0));
+}
+
+#[test]
+fn chrome_button_levels_only_track_supported_linux_buttons() {
+    let mut input = InputAccumulator::new((800.0, 600.0));
+    for (index, button) in InputAccumulator::BUTTONS.into_iter().enumerate() {
+        let code = 0x110 + index as u32;
+        assert_eq!(input.update_button(code, true), Some(button));
+        assert!(input.mouse_down[index]);
+        assert_eq!(input.update_button(code, false), Some(button));
+    }
+    assert_eq!(input.update_button(0x10f, true), None);
+    assert_eq!(input.update_button(0x115, true), None);
+    assert_eq!(input.mouse_down, [false; 5]);
 }

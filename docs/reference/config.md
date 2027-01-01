@@ -16,7 +16,7 @@ It submits revisioned, typed settings transactions to the compositor, which vali
 all configuration writes, and applies live state. The shell stores Dock pin
 changes in its own state file.
 
-`tessera-config::ConfigStore` translates the accepted dock, hot zone, input, output,
+`tessera-config::ConfigStore` translates the accepted dock, hot zone, shortcut, input, output,
 desktop-preference, and idle-policy edits into TOML. Each edit preserves
 comments and unrelated keys, validates the complete resulting schema, flushes
 a temporary file in the same directory, and atomically replaces the
@@ -28,6 +28,7 @@ untouched.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `schema_version` | integer | required | Schema major version. Must be `2`. A different value is rejected with a diagnostic; supported migrations are explicit through `tessera config migrate`. |
+| `keybind_defaults` | boolean | `true` | Include built-in shortcuts after any custom bindings. |
 | `[[keybind]]` | array of tables | built-in defaults | Global key bindings. See [Key Bindings](#key-bindings) and [System Shortcuts](keyboard-shortcuts.md). |
 | `[[window_rule]]` | array of tables | none | Placement rules applied to newly-mapped toplevels. See [Window Rules](#window-rules). |
 | `[display]` | table | `topology = "mirror"` | Default extend-or-mirror policy for connectors without an explicit role. See [Displays](#displays). |
@@ -1216,6 +1217,11 @@ Bindings layer over the [built-in defaults](#default-key-bindings): a file
 with one binding keeps the rest. Several `[[keybind]]` tables may bind the
 same action to different keys.
 
+The top-level `keybind_defaults` flag defaults to `true`. Set it to `false`
+before the first table to use only the listed bindings. [Settings → Shortcuts](settings.md#shortcuts)
+writes a complete list in this mode so changing a shortcut releases its old
+combination. Restoring the built-in map returns to the default layering behavior.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `mods` | array of strings | `[]` | Modifier names, OR'd together. See [Modifier Names](#modifier-names). |
@@ -1250,7 +1256,7 @@ Letters (`a`–`z`, lowercased), digits (`0`–`9`), and the common controls:
 | `home`, `end` | Home, End |
 | `pageup`, `pgup`, `pagedown`, `pgdn` | Page Up / Down |
 | `delete`, `del` | Delete |
-| `print`, `prtsc`, `snapshot` | Print Screen |
+| `print`, `printscreen`, `prtsc`, `snapshot` | Print Screen |
 | `f1` … `f12` | Function keys |
 
 ### Action Names
@@ -1263,8 +1269,8 @@ Letters (`a`–`z`, lowercased), digits (`0`–`9`), and the common controls:
 | `dial` | `toggle_dial`, `toggledial`, `control_center`, `controlcenter` | Open or close Dial (quick controls, detail pages, tray) |
 | `echo` | `toggleecho`, `toggle_echo`, `notifications` | Open or close Echo (notification history) |
 | `close` | `closefocused` | Close the focused toplevel |
-| `cycle` | `next` | Move focus to the next toplevel; while `Super` remains held, show the live preview strip |
-| `prev` | `previous`, `cycleback` | Move focus to the previous toplevel; while `Super` remains held, show the live preview strip |
+| `cycle` | `next` | Move focus to the next toplevel; hold the bound modifier to keep the live preview strip open |
+| `prev` | `previous`, `cycleback` | Move focus to the previous toplevel; hold the bound modifier to keep the live preview strip open |
 | `workspace_next` | `next_workspace`, `ws_next` | Switch to the next workspace |
 | `workspace_prev` | `prev_workspace`, `ws_prev` | Switch to the previous workspace |
 | `fullscreen` | `toggle_fullscreen`, `togglefullscreen` | Toggle the focused toplevel between fullscreen and its prior state |
@@ -1299,7 +1305,7 @@ configured:
 | `Super+Shift+T` | `always_on_top` |
 | `Super+L` | `lock` |
 | `Print` | `aperture` |
-| `Super+Shift+A` | `ink` |
+| `Super+PrintScreen` | `ink` |
 | `Super+Shift+Backspace` | `clear_ink` |
 | `Super+Ctrl+Shift+A` | `destroy_ink` |
 | `Super+Ctrl+Q` | `quit` |

@@ -19,8 +19,8 @@ use tessera_primitives::input::KeyAction;
 use tessera_primitives::input::KeyChar;
 use tessera_primitives::input::key_action;
 use tessera_shell::component::{
-    Chrome, ChromeEvents, ChromeExclusivity, ChromeUpdate, IconSet, Localizer, Message, ellipsize,
-    window_title,
+    Chrome, ChromeEvents, ChromeExclusivity, ChromeUpdate, IconSet, IconTexture, Localizer,
+    Message, ellipsize, window_title,
 };
 
 /// Use the same half-open interval for positions and distances. On an even
@@ -634,7 +634,8 @@ impl Chrome for Reel {
                 .app_id
                 .as_deref()
                 .and_then(|app_id| self.icons.for_app(app_id))
-                .or_else(|| self.icons.default_icon());
+                .or_else(|| self.icons.default_icon())
+                .and_then(IconTexture::image);
             let occupied_width = 16.0 + if icon.is_some() { 20.0 + 7.0 } else { 0.0 };
             let icon_tint = design.colors.application_text;
             let label = ellipsize(
@@ -665,15 +666,8 @@ impl Chrome for Reel {
                             ..Default::default()
                         })
                         .show(move |frame| {
-                            if let Some(icon) = icon {
-                                unsafe {
-                                    frame.image_tinted(
-                                        icon as *mut portico_ui::sys::optics_gfx_image,
-                                        20.0,
-                                        20.0,
-                                        icon_tint,
-                                    );
-                                }
+                            if let Some(image) = icon {
+                                frame.picture(image).size(20.0, 20.0).tint(icon_tint).show();
                             }
                             frame.label_with(
                                 &label,

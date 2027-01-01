@@ -401,7 +401,7 @@ fn prepared_slots_preserve_the_background_outside_first_scene_damage() {
             .end()
             .unwrap();
         frame.submit().unwrap().present().unwrap();
-        let mut rgba = vec![0; 64 * 64 * 4];
+        let mut rgba = vec![0; optics_gfx::ReadbackRegion::full(64, 64).byte_len().unwrap()];
         surface.read_pixels(&mut rgba).unwrap();
         let blue = (2 * 64 + 2) * 4;
         assert!(rgba[0] >= 253 && rgba[2] <= 2);
@@ -455,7 +455,12 @@ fn disjoint_damage_updates_both_regions_and_preserves_untouched_gap() {
     session.end().unwrap();
     frame.submit().unwrap().present().unwrap();
 
-    let mut rgba = vec![0; 128 * 128 * 4];
+    let mut rgba = vec![
+        0;
+        optics_gfx::ReadbackRegion::full(128, 128)
+            .byte_len()
+            .unwrap()
+    ];
     surface.read_pixels(&mut rgba).unwrap();
     let px = |x: usize, y: usize| {
         let idx = (y * 128 + x) * 4;
@@ -634,7 +639,12 @@ fn test_inv_arch_170_union_srgb_blit_into_hdr_target_encodes_pq_at_output_white(
             .expect("submit HDR frame")
             .present()
             .expect("present HDR frame");
-        let mut readback = vec![0u8; 8 * 8 * 4];
+        let mut readback = vec![
+            0u8;
+            optics_gfx::ReadbackRegion::full(8, 8)
+                .byte_len()
+                .expect("readback byte length")
+        ];
         surface
             .read_pixels(&mut readback)
             .expect("read back HDR pixels");

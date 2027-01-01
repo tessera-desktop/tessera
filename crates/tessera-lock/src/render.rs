@@ -272,9 +272,8 @@ impl LockRenderSurface {
         scale: f32,
         design: &Design,
     ) -> Result<Self, RenderError> {
-        let mut ui = unsafe {
-            Ui::with_device(device.as_raw().cast::<portico_ui::sys::optics_gfx_device>())
-        }?;
+        // SAFETY: `device` is live and `portico_ui_create` retains its own reference.
+        let mut ui = unsafe { Ui::with_device(device.as_raw()) }?;
         ui.set_panic_on_duplicate_id(cfg!(debug_assertions));
         // Glyphs are host-registered per context since Optics v0.0.88.
         if let Err(error) = tessera_design::icons::install(&mut ui) {
@@ -362,12 +361,9 @@ impl LockRenderSurface {
             }
         });
         let snapshot = self.ui.snapshot()?;
+        // SAFETY: the canvas session is open on the UI's device until `end`.
         unsafe {
-            snapshot.submit(
-                session
-                    .as_raw()
-                    .cast::<portico_ui::sys::optics_gfx_canvas>(),
-            )?;
+            snapshot.submit(session.as_raw())?;
         }
         self.ui.activate(&snapshot)?;
         session.end()?;

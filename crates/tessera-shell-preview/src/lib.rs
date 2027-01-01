@@ -60,6 +60,21 @@ pub trait PreviewApp {
     /// in both live interactive windows and headless `--png` exports (e.g. `Reel::prepare`).
     fn before_frame(&mut self, _host: &mut HostState, _input: &tessera_shell::Input) {}
 
+    /// Draw stage content beneath the prepared shell in both live and PNG
+    /// passes. The canvas uses physical pixels. Use `host.scale` for logical geometry.
+    fn draw_underlay(
+        &self,
+        _host: &HostState,
+        _canvas: &optics_gfx::CanvasCommands<'_>,
+        _display: (f32, f32),
+    ) {
+    }
+
+    /// Mount a fresh export host, optionally taking a snapshot of a live stage.
+    fn mount_export(&mut self, host: &mut HostState, _live: Option<&HostState>) {
+        self.mount(host);
+    }
+
     /// Optional component-specific drain after `host.drain_common_actions()`.
     fn drain_actions(&mut self, _host: &mut HostState) {}
 
@@ -84,10 +99,11 @@ pub trait PreviewApp {
         size: (u32, u32),
         scale: f32,
         high_contrast: bool,
+        live: Option<&HostState>,
     ) -> Result<(), String> {
         let size = (size.0 as f32, size.1 as f32);
         let settle = self.export_settle_frames();
-        window::export_dark_light_pair_for(self, path, size, scale, high_contrast, settle)
+        window::export_dark_light_pair_for(self, path, size, scale, high_contrast, settle, live)
     }
 }
 
@@ -95,7 +111,7 @@ pub trait PreviewApp {
 pub fn run_preview<A: PreviewApp + 'static>(mut app: A, common: CommonArgs) -> ExitCode {
     let stage_size = common.size.unwrap_or(app.meta().default_size);
     if let Some(path) = common.png.as_deref() {
-        return match app.export_png(path, stage_size, common.scale, common.high_contrast) {
+        return match app.export_png(path, stage_size, common.scale, common.high_contrast, None) {
             Ok(()) => {
                 println!("wrote {}", path.display());
                 ExitCode::SUCCESS

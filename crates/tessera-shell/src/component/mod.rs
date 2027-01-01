@@ -38,7 +38,7 @@ pub use tessera_desktop::system::SystemStatus;
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::os::raw::c_void;
+use std::rc::Rc;
 
 use portico_ui::{Frame, Rect};
 use tessera_authority::interaction_domain::InteractionDomainSnapshot;
@@ -85,43 +85,106 @@ impl Reserved {
 pub const LAUNCHER_ICON_DARK_KEY: &str = "__tessera_launcher_icon_dark__";
 pub const LAUNCHER_ICON_LIGHT_KEY: &str = "__tessera_launcher_icon_light__";
 
+/// Shared, reference-counted handle to a decoded application-icon texture.
+///
+/// Production catalogs wrap live [`portico_ui::gfx::Image`] handles in an
+/// [`Rc`], keeping every published [`IconSet`] snapshot valid across
+/// asynchronous catalog refreshes with zero raw pointers or `unsafe` draws.
+#[derive(Clone)]
+pub struct IconTexture(IconTextureInner);
+
+#[derive(Clone)]
+enum IconTextureInner {
+    Image(Rc<portico_ui::gfx::Image>),
+    /// GPU-free identity token for pure lookup/priority unit tests.
+    /// [`IconTexture::image`] returns `None`, so rendering falls back safely
+    /// instead of dereferencing a synthetic pointer.
+    Stub(u64),
+}
+
+impl IconTexture {
+    /// Wrap a live GPU icon texture in a shared handle.
+    #[must_use]
+    pub fn new(image: Rc<portico_ui::gfx::Image>) -> Self {
+        Self(IconTextureInner::Image(image))
+    }
+
+    /// Create a GPU-free identity token for pure icon-lookup unit tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn stub(id: u64) -> Self {
+        Self(IconTextureInner::Stub(id))
+    }
+
+    /// Borrow the underlying Optics texture when backed by a real GPU image.
+    #[must_use]
+    pub fn image(&self) -> Option<&portico_ui::gfx::Image> {
+        match &self.0 {
+            IconTextureInner::Image(image) => Some(image),
+            IconTextureInner::Stub(_) => None,
+        }
+    }
+}
+
+impl PartialEq for IconTexture {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (IconTextureInner::Image(a), IconTextureInner::Image(b)) => Rc::ptr_eq(a, b),
+            (IconTextureInner::Stub(a), IconTextureInner::Stub(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for IconTexture {}
+
+impl std::fmt::Debug for IconTexture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            IconTextureInner::Image(image) => f
+                .debug_tuple("IconTexture::Image")
+                .field(&Rc::as_ptr(image))
+                .finish(),
+            IconTextureInner::Stub(id) => f.debug_tuple("IconTexture::Stub").field(id).finish(),
+        }
+    }
+}
+
 /// Decoded icon texture handles shared with chrome components.
 ///
-/// The textures are owned by the host's icon cache (`tessera-shell-catalog`);
-/// an `IconSet` is a map of borrowed raw `optics_gfx_image` pointers keyed by
-/// every lowercase id an application may run as. The owner must keep the
-/// textures alive until it has pushed a replacement catalog via
-/// [`crate::Shell::set_app_catalog`].
+/// Keyed by every lowercase id an application may run as. Each entry retains a
+/// strong [`IconTexture`] reference, so published catalogs remain valid
+/// independently of `IconCache` replacement order.
 #[derive(Clone, Default)]
 pub struct IconSet {
-    map: HashMap<String, *mut c_void>,
-    default_icon: Option<*mut c_void>,
+    map: HashMap<String, IconTexture>,
+    default_icon: Option<IconTexture>,
 }
 
 impl IconSet {
-    /// Wrap a raw handle map (`app_id` → borrowed `optics_gfx_image` pointer).
-    pub fn from_raw(map: HashMap<String, *mut c_void>) -> IconSet {
+    /// Wrap a map of `app_id` → [`IconTexture`].
+    pub fn new(map: HashMap<String, IconTexture>) -> IconSet {
         IconSet {
             map,
             default_icon: None,
         }
     }
 
-    /// Wrap a raw handle map with a fallback default icon texture.
-    pub fn from_raw_with_default(
-        map: HashMap<String, *mut c_void>,
-        default_icon: Option<*mut c_void>,
+    /// Wrap an icon map with a fallback default icon texture.
+    pub fn with_default(
+        map: HashMap<String, IconTexture>,
+        default_icon: Option<IconTexture>,
     ) -> IconSet {
         IconSet { map, default_icon }
     }
 
-    /// The borrowed texture handle filed under `key`, if any.
-    pub fn get(&self, key: &str) -> Option<*mut c_void> {
-        self.map.get(key).copied()
+    /// The texture handle filed under `key`, if any.
+    pub fn get(&self, key: &str) -> Option<&IconTexture> {
+        self.map.get(key)
     }
 
     /// Resolve desktop-file identifiers and their application aliases.
-    pub fn for_app(&self, id: &str) -> Option<*mut c_void> {
+    pub fn for_app(&self, id: &str) -> Option<&IconTexture> {
         let key = id.trim().to_ascii_lowercase();
         // A runtime ID can itself end in ".desktop" (org.telegram.desktop).
         // Only interpret it as a filename after checking the full ID.
@@ -135,13 +198,13 @@ impl IconSet {
     }
 
     /// The fallback default icon texture handle, if any.
-    pub fn default_icon(&self) -> Option<*mut c_void> {
-        self.default_icon
+    pub fn default_icon(&self) -> Option<&IconTexture> {
+        self.default_icon.as_ref()
     }
 
     /// Look up an icon by key, falling back to the default icon when absent.
-    pub fn get_or_default(&self, key: &str) -> Option<*mut c_void> {
-        self.get(key).or(self.default_icon)
+    pub fn get_or_default(&self, key: &str) -> Option<&IconTexture> {
+        self.get(key).or_else(|| self.default_icon())
     }
 }
 

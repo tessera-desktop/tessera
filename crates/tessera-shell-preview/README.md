@@ -28,6 +28,9 @@ chrome test utilities (`testing`)
 - Supply realistic self-looping mock desktop state (`HostState`) so toggles,
   sliders, notifications, dock pins, and window lists respond without running
   the compositor or system daemons.
+- Run the optional `PreviewApp::draw_underlay` hook before shell submission in
+  both the live window and offline PNG export. [Ink](../tessera-shell-ink/README.md)
+  uses this hook to draw strokes beneath its text and controls.
 - Share headless unit-test helpers (`testing::{present, input_at,
   assert_input_region_covers_capture, assert_converges_to_idle}`) across chrome
   crates.

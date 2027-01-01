@@ -1,9 +1,10 @@
 # IPC Reference
 
-The tessera IPC is protocol version 53, carried as length-framed JSON over the
+The tessera IPC is protocol version 54, carried as length-framed JSON over the
 owner-only Unix socket at `$XDG_RUNTIME_DIR/tessera.sock`, or at
 `$TESSERA_IPC_SOCKET` when that is set (see [Socket Path](#socket-path)). Every connection starts
 with `Hello`; commands are accepted only after capability and scope checks.
+Version 54 adds editable keyboard shortcuts and desktop Ink annotations.
 Version 53 adds atomic physical workspace handoff
 ([ADR-0360](../adr/0360-concurrent-agent-handoffs.md)).
 Version 52 removes the wireless display actions, `ControlCast`, receiver
@@ -403,6 +404,7 @@ compositor configuration.
 | Field | Type | Meaning |
 |-------|------|---------|
 | `revision` | unsigned integer | Monotonic settings revision. |
+| `shortcuts` | `Keybind[]` | Effective bindings, one per combination. Each binding holds a modifier bitmask, XKB keysym and action. |
 | `hot_zones` | `HotZoneSettings` | Current `dock_position` and ordered `bindings`. A null list tracks defaults. An empty list disables perimeter triggers. |
 | `input` | `InputStatus` | Effective keyboard profile plus touchpad/mouse status: profile, detected devices, capabilities, configurability, and active absolute-device output mappings. |
 | `display` | `DisplayStatus` | Default topology, connected outputs (`role`, `role_source`, advertised modes, geometry), configurability, and the last apply error. |
@@ -452,6 +454,7 @@ Nonzero dim, lock and suspend times must be strictly increasing.
 | `SetDesktopPreferences` | complete `DesktopPreferences` | Validate, atomically persist the `[appearance]` and preference-related `[ui]` fields, apply chrome and cursor policy, and refresh application icons. |
 | `SetIdle` | complete `PowerProfiles` | Validate and atomically persist `[idle]`, then update the coordinator in place. |
 | `SetSounds` | `settings` containing the complete [sound preferences](config.md#system-sounds) | Requires protocol 44 and `WriteSettingsSounds`. Applies the session feedback policy independently of device volume. |
+| `SetShortcuts` | `bindings` as an array of `Keybind` | Requires protocol 54 and `WriteSettingsShortcuts`. Replace the complete [keyboard map](config.md#key-bindings). |
 | `SetHotZones` | `bindings` as an ordered array of `HotZoneBinding` or null | Requires protocol 39 and `WriteSettingsHotZones`. Validate and persist only the [binding list](config.md#hot-zones), then refresh active slots and sheet placement. |
 | `SetDock` | complete `DockSettings` | Validate, atomically persist the `[dock]` presentation fields, and apply the minimize flight style to the compositor. |
 
@@ -668,6 +671,12 @@ parent pointer never crosses IPC. Individual and batched commands require
 the same capability class and operation grant.
 See [the handoff contract](tessera-mcp.md#temporary-desktop-control) and
 [ADR-0317](../adr/0317-computer-use-scopes-and-desktop-handoff.md).
+
+Starting with protocol 54, `DesktopControl` also accepts an operation with
+`action` set to `ink`, an `observation_token` and a `marks` array. The operation
+replaces the current handoff's [Ink annotations](tessera-mcp.md#desktop-ink)
+in one step and reports `actions_dispatched = 1`, including an empty update.
+Ink and Act consume the same single-use observation.
 
 ### Observation-bound Interaction Domain Actions
 

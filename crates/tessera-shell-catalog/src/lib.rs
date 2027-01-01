@@ -1,9 +1,10 @@
 //! The application catalog shared by every chrome host (ADR-0297): XDG
 //! application discovery, icon decoding off the render thread, and the GPU
-//! icon cache whose borrowed handles chrome draws from. The compositor and the
-//! shell process each own one cache on their own device.
+//! icon cache whose reference-counted textures chrome draws from. The
+//! compositor and the shell process each own one cache on their own device.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -11,19 +12,18 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use tessera_launch_services::{CatalogWatcher, WatchSignal, WatchWaker};
+use tessera_shell::component::{IconSet, IconTexture};
 
-/// Decoded application-icon textures shared with chrome. `_images` owns the
-/// GPU textures; `map` keys raw pointers (borrowed from `_images`) by every
-/// `app_id` the entry might run as. The cache must outlive the shell:
-/// components hold borrowed handles from the most recently pushed
-/// `tessera_shell::component::AppCatalog` (see `tessera_shell::component::IconSet`), so a refreshed cache is
-/// swapped in only after the new catalog has been fanned out.
+/// Decoded application-icon textures shared with chrome.
+///
+/// `map` keys reference-counted [`IconTexture`] handles by every `app_id` the
+/// entry might run as, so snapshots handed out via [`Self::as_icon_set`] keep
+/// their GPU textures alive independently of cache replacement order.
 pub struct IconCache {
-    pub _images: Vec<optics_gfx::Image>,
-    pub map: std::collections::HashMap<String, *mut std::ffi::c_void>,
-    pub default_icon: Option<*mut std::ffi::c_void>,
-    /// Application textures in `_images` (as opposed to HUD symbols), for the
-    /// startup/refresh log line.
+    pub map: std::collections::HashMap<String, IconTexture>,
+    pub default_icon: Option<IconTexture>,
+    /// Application textures uploaded into `map` (as opposed to HUD symbols),
+    /// for the startup/refresh log line.
     applications: usize,
     /// Themed HUD symbol textures, likewise.
     hud: usize,
@@ -33,7 +33,6 @@ impl IconCache {
     /// A cache with no textures, to be filled batch by batch.
     pub fn empty() -> Self {
         Self {
-            _images: Vec::new(),
             map: std::collections::HashMap::new(),
             default_icon: None,
             applications: 0,
@@ -53,7 +52,6 @@ impl IconCache {
         decoded: &[DecodedIcon],
         range: std::ops::Range<usize>,
     ) {
-        use std::ffi::c_void;
         for icon in &decoded[range] {
             let uploaded = optics_gfx::Image::from_bytes(
                 device,
@@ -70,26 +68,27 @@ impl IconCache {
                 );
                 continue;
             };
-            let ptr = img.as_raw() as *mut c_void;
+            let texture = IconTexture::new(Rc::new(img));
             // The dock resolves both icons and running-window matches through
             // these same keys. HUD symbols overwrite (they refine a generic
             // symbol); application icons let the first key to claim a texture
             // win, so a texture shared by several ids is not double-counted.
             if icon.overwrite {
                 for key in &icon.keys {
-                    self.map.insert(key.clone(), ptr);
+                    self.map.insert(key.clone(), texture.clone());
                 }
                 self.hud += 1;
             } else {
                 for key in &icon.keys {
-                    self.map.entry(key.clone()).or_insert(ptr);
+                    self.map
+                        .entry(key.clone())
+                        .or_insert_with(|| texture.clone());
                 }
                 self.applications += 1;
             }
-            self._images.push(img);
         }
         if self.default_icon.is_none() {
-            self.default_icon = self.map.get(DEFAULT_ICON_KEY).copied();
+            self.default_icon = self.map.get(DEFAULT_ICON_KEY).cloned();
         }
     }
 
@@ -103,11 +102,8 @@ impl IconCache {
         self.hud
     }
 
-    pub fn as_icon_set(&self) -> tessera_shell::component::IconSet {
-        tessera_shell::component::IconSet::from_raw_with_default(
-            self.map.clone(),
-            self.default_icon,
-        )
+    pub fn as_icon_set(&self) -> IconSet {
+        IconSet::with_default(self.map.clone(), self.default_icon.clone())
     }
 }
 
@@ -212,7 +208,7 @@ pub const AUTOPOPULATE_MAX: usize = 12;
 /// user's manual "no pins" choice).
 pub fn resolve_pinned(
     apps: &[tessera_desktop::app::Entry],
-    icons: &std::collections::HashMap<String, *mut std::ffi::c_void>,
+    icons: &std::collections::HashMap<String, IconTexture>,
     pinned: &[String],
     autopopulate: bool,
 ) -> Vec<tessera_desktop::app::Entry> {
@@ -291,7 +287,7 @@ pub fn apply_pin_actions(
 /// tile is removed and permanently hands control to the user.
 pub fn materialize_pins_for_manual_edit(
     apps: &[tessera_desktop::app::Entry],
-    icons: &std::collections::HashMap<String, *mut std::ffi::c_void>,
+    icons: &std::collections::HashMap<String, IconTexture>,
     pinned: &[String],
     autopopulate: bool,
 ) -> Vec<String> {
@@ -872,8 +868,8 @@ mod tests {
             app("org.example.Terminal.desktop"),
         ];
         let mut icons = std::collections::HashMap::new();
-        icons.insert("org.example.editor".into(), std::ptr::dangling_mut());
-        icons.insert("org.example.terminal".into(), std::ptr::dangling_mut());
+        icons.insert("org.example.editor".into(), IconTexture::stub(1));
+        icons.insert("org.example.terminal".into(), IconTexture::stub(2));
 
         let materialized = materialize_pins_for_manual_edit(&apps, &icons, &[], true);
         let pinned = apply_pin_actions(

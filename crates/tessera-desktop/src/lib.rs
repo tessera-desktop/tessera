@@ -4,6 +4,7 @@ pub mod app;
 pub mod dock;
 pub mod gesture;
 pub mod hot_zone;
+pub mod ink;
 pub mod keybind;
 pub mod layout;
 pub mod night_light;

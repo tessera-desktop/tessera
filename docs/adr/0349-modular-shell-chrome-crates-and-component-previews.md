@@ -17,6 +17,7 @@ negative_knowledge: true
 - Related: [ADR-0263](0263-first-party-crates-carry-the-tessera-namespace-prefix.md) (package naming conformity), [ADR-0174](0174-universal-model-motion-view-chrome-architecture.md) (`INV-ARCH-49` motion lint), [ADR-0166](0166-decoupled-native-accessibility-architecture-across-compositor-and-optics.md) (AT-SPI bridge)
 - Amended by: [ADR-0356](0356-workspace-preview-entry-points.md) — one Skylight preview for HUD readings and modal battery alerts
 - Extended by: [ADR-0363](0363-mpris-controller.md) — MPRIS controller ownership and Dial media controls
+- Amended by: [ADR-0366](0366-ink-component-and-rendering.md) (draft) — dedicated compositor-owned Ink crate and shared stroke renderer
 
 ---
 

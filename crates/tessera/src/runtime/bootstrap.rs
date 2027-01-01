@@ -32,7 +32,7 @@ pub(super) fn init_shell_and_chrome(
 ) -> Result<ShellBootstrap, Box<dyn std::error::Error>> {
     // Compositor chrome, bound to the same device. The core host ships with
     // no chrome of its own; compose it from the components the binary wants.
-    let mut shell = unsafe { tessera_shell::Shell::new(device.as_raw() as *mut _) }?;
+    let mut shell = tessera_shell::Shell::new(device)?;
     // Per-window chrome is intentionally absent: decoration ownership lives
     // in the Wayland server, and borderless windows are managed through the
     // Dock, gestures, tiling, and key bindings.
@@ -188,7 +188,7 @@ pub(super) fn init_shell_and_chrome(
     )));
     // Ink — interactive screen annotation glass (`ChromeLayer::Ink`, ADR-0316):
     // lives above desktop chrome and supports live drawing + click-through pinning.
-    shell.add(Box::new(tessera_shell_compositor::Ink::new()));
+    shell.add(Box::new(tessera_shell_ink::Ink::new()));
     // Reel occupies `ChromeLayer::Exclusive` so its
     // selection chrome stacks above the Dock while the renderer supplies live
     // window previews below (ADR-0314).
@@ -447,6 +447,7 @@ pub(super) struct IpcBootstrap {
 
 pub(super) fn init_ipc_and_ingress(
     config: Option<&tessera_config::Config>,
+    keymap: &tessera_desktop::keybind::Keymap,
     desktop_preferences: &tessera_desktop::settings::DesktopPreferences,
     notif_queue: &std::sync::Arc<std::sync::Mutex<tessera_desktop::notify::NotificationQueue>>,
     preview_sandbox: Option<&PreviewSandbox>,
@@ -579,6 +580,7 @@ pub(super) fn init_ipc_and_ingress(
     let settings_snapshot = tessera_protocol::SettingsSnapshot {
         color_theme: config.and_then(|c| c.appearance.resolved_theme),
         sounds: config.map(|c| c.sounds).unwrap_or_default(),
+        shortcuts: keymap.effective_bindings(),
         hot_zones: settings::hot_zone_settings(config, shell),
         revision: settings_revision,
         input: system_status.input.clone(),

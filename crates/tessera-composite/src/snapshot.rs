@@ -1,6 +1,6 @@
 //! Shared CPU snapshots for large, repeatedly updated SHM textures.
 use optics_gfx::{Device, Image, UploadBuffer};
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc};
 use tessera_primitives::{SurfaceBytes, SurfacePixels, UploadStorage};
 
 pub(super) const EARLY_UPLOAD_BYTES: usize = 256 * 1024;
@@ -32,7 +32,7 @@ impl UploadStorage for Snapshot {
 
 /// Limit live snapshot mappings independently of the driver's staging cache.
 /// Small uploads already fit the compositor's early preparation budget.
-pub fn snapshot_allocator(device: Arc<Device>) -> tessera_primitives::SnapshotAllocator {
+pub fn snapshot_allocator(device: Device) -> tessera_primitives::SnapshotAllocator {
     let used = Rc::new(Cell::new(0usize));
     Box::new(move |bytes| {
         let total = used.get().checked_add(bytes)?;
@@ -78,8 +78,8 @@ mod tests {
 
     #[test]
     fn snapshot_allocator_enforces_threshold_cap_and_reclaims_on_drop() {
-        let device = Arc::new(Device::new(true, &[], &[], 2).unwrap());
-        let alloc = snapshot_allocator(Arc::clone(&device));
+        let device = Device::new(true, &[], &[], 2).unwrap();
+        let alloc = snapshot_allocator(device.retain());
 
         // Payloads at or below EARLY_UPLOAD_BYTES stay in CPU memory.
         assert!(alloc(0).is_none());
@@ -108,8 +108,8 @@ mod tests {
 
     #[test]
     fn snapshot_upload_buffer_drop_while_in_flight_is_safe_and_reusable() {
-        let device = Arc::new(Device::new(true, &[], &[], 2).unwrap());
-        let alloc = snapshot_allocator(Arc::clone(&device));
+        let device = Device::new(true, &[], &[], 2).unwrap();
+        let alloc = snapshot_allocator(device.retain());
         let (w, h) = (320u32, 240u32);
         let bytes = (w * h * 4) as usize;
         let initial = vec![0u8; bytes];
@@ -157,8 +157,8 @@ mod tests {
 
     #[test]
     fn prepare_pending_shm_uploads_large_zero_copy_snapshots_early() {
-        let device = Arc::new(Device::new(true, &[], &[], 2).unwrap());
-        let alloc = snapshot_allocator(Arc::clone(&device));
+        let device = Device::new(true, &[], &[], 2).unwrap();
+        let alloc = snapshot_allocator(device.retain());
         let surface = optics_gfx::Surface::offscreen_readback(&device, 320, 240).unwrap();
         let mut canvas = optics_gfx::Canvas::new(&surface).unwrap();
         let mut renderer = crate::Renderer::new();
@@ -210,8 +210,8 @@ mod tests {
 
     #[test]
     fn upload_buffer_partial_region_flushes_and_reads_back_fast() {
-        let device = Arc::new(Device::new(true, &[], &[], 2).unwrap());
-        let alloc = snapshot_allocator(Arc::clone(&device));
+        let device = Device::new(true, &[], &[], 2).unwrap();
+        let alloc = snapshot_allocator(device.retain());
         let (w, h) = (1024u32, 1024u32);
         let bytes = (w * h * 4) as usize; // 4 MiB
         let mut storage = alloc(bytes).expect("allocate 4 MiB UploadBuffer");
@@ -283,7 +283,7 @@ mod tests {
             session.end().unwrap();
             render_frame.submit().unwrap().present().unwrap();
         }
-        let mut readback = vec![0u8; 64 * 64 * 4];
+        let mut readback = vec![0u8; optics_gfx::ReadbackRegion::full(64, 64).byte_len().unwrap()];
         surface.read_pixels(&mut readback).unwrap();
         // (32..48, 48..64) in 1024x1024 maps to (2..3, 3..4) in 64x64.
         // Source is BGRA8 ([0xAA, 0xBB, 0xCC, 0xFF]) -> RGBA readback ([0xCC, 0xBB, 0xAA, 0xFF]).

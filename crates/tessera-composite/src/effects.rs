@@ -15,56 +15,11 @@
 //!   image.
 //!
 //! The boundary rule is therefore stated once, here: a consumer that composites
-//! an effect output through a canvas pass calls `materialize_effect_output`
-//! at the pass boundary where it applied the filter, which requires the
-//! producer and executes it immediately. Passes are executed at a boundary and
-//! only at a boundary, so this call is legal exactly where `apply` was.
-
-/// A borrowed effect output that may or may not have executed yet.
-///
-/// Implemented for the Optics filter outputs this workspace composites. The
-/// trait exists so the materialization seam is one function rather than one
-/// copy per effect kind; it deliberately exposes nothing but the raw image, so
-/// no caller can use it to sample.
-pub trait DeferredEffectOutput {
-    /// Raw `optics_gfx_image` of the output. Borrowed from the filter's frame slot.
-    fn raw_image(&self) -> *mut optics_gfx::sys::optics_gfx_image;
-}
-
-impl DeferredEffectOutput for optics_gfx::BlurredImage<'_> {
-    fn raw_image(&self) -> *mut optics_gfx::sys::optics_gfx_image {
-        self.as_raw()
-    }
-}
-
-/// Require every deferred pass that produces `output` and execute it, at the
-/// caller's pass boundary (Optics ADR-0147).
-///
-/// Must be called with no canvas pass active. After it returns the image holds
-/// this frame's pixels and may be drawn inside a pass; before it, drawing is
-/// rejected with `OPTICS_GFX_ERROR_INVALID_STATE`.
-///
-/// The cost of an unnecessary call is one `vkCmdExecuteCommands` of work that
-/// was going to run anyway — it does not re-run a pass that already executed —
-/// so the ordering cannot rot into a per-frame cost when the output was
-/// consumed regardless. Skipping the call, by contrast, fails the draw.
-pub fn materialize_effect_output(
-    frame: &optics_gfx::Frame<'_>,
-    output: &impl DeferredEffectOutput,
-) -> Result<(), optics_gfx::Error> {
-    let image = output.raw_image();
-    if image.is_null() {
-        return Err(optics_gfx::Error::from_raw(
-            optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-        ));
-    }
-    // SAFETY: `image` is a live image on the frame's device — the caller holds
-    // the filter borrow that keeps the slot's storage alive — and
-    // `Frame::as_raw` yields the recording frame it was applied to.
-    optics_gfx::Error::check_raw(unsafe {
-        optics_gfx::sys::optics_gfx_frame_materialize_image(frame.as_raw(), image)
-    })
-}
+//! an effect output through a canvas pass calls `BlurredImage::materialize` or
+//! `ShadowedImage::materialize` on the recording frame at the pass boundary
+//! where it applied the filter, which requires the producer and executes it
+//! immediately. Passes are executed at a boundary and only at a boundary, so
+//! this call is legal exactly where `apply` was.
 
 /// Per-frame accounting of the deferred pass plan, or `None` when the frame
 /// cannot report it.
@@ -106,7 +61,7 @@ mod tests {
         canvas: &mut optics_gfx::Canvas,
         frame: &mut optics_gfx::Frame<'_>,
         target: &mut optics_gfx::Image,
-        color: optics_gfx::sys::optics_gfx_color,
+        color: u32,
     ) {
         let session = canvas
             .begin_session(
@@ -178,11 +133,10 @@ mod tests {
             err.0,
             optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE
         );
-        let info = optics_gfx::ErrorInfo::last().expect("the refusal must be observable");
-        assert_eq!(
-            info.code,
-            optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE
-        );
+        let info = optics_gfx::ErrorInfo::last_if_code(
+            optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE,
+        )
+        .expect("the refusal must be observable");
         let message = info.message.unwrap_or_default();
         assert!(
             message.contains("materialize"),
@@ -190,7 +144,12 @@ mod tests {
         );
         frame.submit().unwrap().present().unwrap();
 
-        let mut pixels = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+        let mut pixels = vec![
+            0u8;
+            optics_gfx::ReadbackRegion::full(SIZE.0, SIZE.1)
+                .byte_len()
+                .unwrap()
+        ];
         surface.read_pixels(&mut pixels).unwrap();
         // The refused draw contributed nothing: every pixel is the pass clear.
         // The output transform dithers ±1 LSB (Optics ADR-0069), so "black"
@@ -203,8 +162,9 @@ mod tests {
         );
     }
 
-    /// The same draw succeeds after [`materialize_effect_output`], which executes
-    /// the producer at the boundary that had to precede the sample.
+    /// The same draw succeeds after [`optics_gfx::BlurredImage::materialize`],
+    /// which executes the producer at the boundary that had to precede the
+    /// sample.
     #[test]
     fn materialized_output_composites() {
         let Ok(device) = optics_gfx::Device::new(true, &[], &[], 0) else {
@@ -224,7 +184,7 @@ mod tests {
             optics_gfx::rgba(220, 60, 30, 255),
         );
         let blurred = blur.apply(&frame, &input, 2.0).unwrap();
-        materialize_effect_output(&frame, &blurred).unwrap();
+        blurred.materialize(&mut frame).unwrap();
 
         let session = canvas
             .begin_session(
@@ -239,7 +199,12 @@ mod tests {
         session.end().unwrap();
         frame.submit().unwrap().present().unwrap();
 
-        let mut pixels = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+        let mut pixels = vec![
+            0u8;
+            optics_gfx::ReadbackRegion::full(SIZE.0, SIZE.1)
+                .byte_len()
+                .unwrap()
+        ];
         surface.read_pixels(&mut pixels).unwrap();
         assert!(
             pixels

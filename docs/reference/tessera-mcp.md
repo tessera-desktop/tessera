@@ -209,6 +209,33 @@ its own grant and live control for takeover principals. Metadata queries,
 notifications and private domains retain their own permissions. Edit the
 ceiling to withdraw those permissions. A disconnected connector loses the active handoff.
 
+### Desktop Ink
+
+With protocol 54 and an active desktop handoff, call `desktop_observe` and
+pass its single-use token to `desktop_ink`. This draws directly over the live
+primary output without opening the toolbar, moving the pointer or typing
+into a window. Use logical pixels relative to the primary output's top left.
+Scale screenshot coordinates to that logical size before drawing.
+
+```json
+{
+  "observation_token": "<fresh token from desktop_observe>",
+  "marks": [
+    {"tool":"arrow","color":"amber","points":[{"x":260,"y":150},{"x":160,"y":90}]},
+    {"tool":"text","color":"white","at":{"x":270,"y":150},"text":"Start here"}
+  ]
+}
+```
+
+Each call replaces up to 32 marks. Use two points for an `arrow` (tail to
+tip) or `rect` (opposite corners), 1–256 points for a `pen` or `highlighter`
+path, and one `at` point plus up to 160 single-line characters for `text`.
+Colors are `white`, `red`, `amber`, `mint` and `sky`. A rejected batch leaves
+the previous marks intact. Observe again before every update. An empty
+`marks` list clears the agent layer. The user's drawing history stays
+separate. Ink rejects new marks while the user is editing. Human takeover,
+pause, disconnect or the end of control removes the agent layer.
+
 ## Capability Borrowing and Pairing
 
 The bridge never falls back to an unnamed privileged connection, and there
@@ -324,6 +351,7 @@ transfer, observe, capture, act, lookup and wait.
 | `desktop_control` | `control` and `input` / gated `ControlDesktop` | Request, pause, resume, end or inspect a temporary handoff. |
 | `desktop_observe` | Active handoff | Return a single-use observation valid for up to 15 seconds. |
 | `desktop_capture` | Active handoff | Return the focused output PNG. |
+| `desktop_ink` | Active handoff, protocol 54 | [Replace or clear temporary annotations](#desktop-ink) on the primary output. |
 | `desktop_act` | Active handoff | Dispatch one observation-bound batch to one visible window. |
 | `desktop_snapshot` | `query` / `ObserveWindows`, `ObserveWorkspaces`, `ObserveOutputs`, `ObserveInteractionDomains` | Actor-scoped windows, workspaces, outputs, Interaction Domains, the journal cursor, and the granted ceiling, read in a single round trip (protocol 28). |
 | `desktop_context` | `query` / permitted `Observe*` capabilities | Single-round-trip unified semantic desktop context snapshot (`DesktopContextSnapshot`, protocol 51, [ADR-0340](../adr/0340-unified-desktop-entry-and-context-contract.md)). |

@@ -488,19 +488,27 @@ pub(super) fn authorize_subject_interaction_domain_action(
     }
 }
 
+/// Older clients cannot deserialize new enum variants.
+pub(super) fn capability_decodable(op: ActorCapability, version: u32) -> bool {
+    match op {
+        ActorCapability::WriteSettingsSounds => version >= tessera_protocol::SOUND_SETTINGS_VERSION,
+        ActorCapability::WriteSettingsShortcuts => {
+            version >= tessera_protocol::SHORTCUT_SETTINGS_VERSION
+        }
+        _ => true,
+    }
+}
+
 /// Keep wire compatibility separate from the authoritative, live grant.
 pub(super) fn wire_scope(mut scope: Scope, version: u32) -> Scope {
-    if version < tessera_protocol::SOUND_SETTINGS_VERSION {
-        for ops in [&mut scope.ops, &mut scope.ask_ops].into_iter().flatten() {
-            ops.retain(|op| *op != ActorCapability::WriteSettingsSounds);
-        }
+    for ops in [&mut scope.ops, &mut scope.ask_ops].into_iter().flatten() {
+        ops.retain(|op| capability_decodable(*op, version));
     }
     scope
 }
 
 /// Both journal snapshots and push delivery can carry new tagged variants.
 pub(super) fn journal_decodable(entry: &JournalEntry, version: u32) -> bool {
-    use ActorCapability::WriteSettingsSounds;
     use tessera_protocol::journal::AgentAuthAction;
     if let JournalMutation::InteractionDomain { action, .. } = &entry.mutation {
         return action.check_wire_version(version).is_ok();
@@ -517,26 +525,19 @@ pub(super) fn journal_decodable(entry: &JournalEntry, version: u32) -> bool {
     if let JournalMutation::Settings { action, .. } = &entry.mutation {
         return tessera_protocol::check_settings_version(action, version).is_ok();
     }
-    version >= tessera_protocol::SOUND_SETTINGS_VERSION
-        || !matches!(
-            &entry.mutation,
-            JournalMutation::AgentAuth {
-                action: AgentAuthAction::Granted {
-                    op: WriteSettingsSounds,
-                    ..
-                } | AgentAuthAction::GrantRevoked {
-                    op: WriteSettingsSounds
-                },
-                ..
-            } | JournalMutation::ResourceGrant {
-                capability: WriteSettingsSounds,
-                ..
-            } | JournalMutation::ResourceGrantAttempt {
-                capability: Some(WriteSettingsSounds),
-                ..
-            } | JournalMutation::CapabilityUse {
-                capability: WriteSettingsSounds,
-                ..
-            }
-        )
+    match &entry.mutation {
+        JournalMutation::AgentAuth {
+            action: AgentAuthAction::Granted { op, .. } | AgentAuthAction::GrantRevoked { op },
+            ..
+        }
+        | JournalMutation::ResourceGrant { capability: op, .. }
+        | JournalMutation::ResourceGrantAttempt {
+            capability: Some(op),
+            ..
+        }
+        | JournalMutation::CapabilityUse { capability: op, .. } => {
+            capability_decodable(*op, version)
+        }
+        _ => true,
+    }
 }

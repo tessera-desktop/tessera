@@ -12,9 +12,9 @@ standards for all documentation in Tessera.
    `[ADR-0159](../../adr/0159-package-boundaries-follow-capabilities.md)`.
 2. **Never Use Absolute File URLs**: Never write hardcoded local paths
    (`/home/...`, `file://...`) or absolute repository URLs that break across
-   mirrors and forks. External links to `github.com/ming2k/optics` decision
-   records are the sole permitted exception, and only when citing an Optics
-   ADR.
+   mirrors and forks. External links to `github.com/formastack/optics` and
+   `github.com/formastack/portico` decision records are the sole permitted
+   exception, and only when citing an Optics or Portico ADR.
 3. **Target Existence**: Every relative link must resolve to a valid file.
    Dead links or broken anchors block publication.
 4. **Anchor Hygiene**: When linking to a section header, use GitHub-flavored

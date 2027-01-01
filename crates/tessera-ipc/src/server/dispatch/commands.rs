@@ -402,9 +402,16 @@ pub(super) fn desktop_control<H: Handler>(
         Op::End => Audit::Stop,
         Op::Pause => Audit::Disable,
         Op::Status | Op::Observe => Audit::Observe,
-        Op::Act { .. } => Audit::Apply,
+        Op::Act { .. } | Op::Ink { .. } => Audit::Apply,
     };
     let response = match (ctx.principal.as_deref(), ctx.active_lease.as_ref()) {
+        _ if matches!(operation, Op::Ink { .. })
+            && ctx.negotiated_version < tessera_protocol::DESKTOP_INK_VERSION =>
+        {
+            Response::Error {
+                message: "desktop Ink requires protocol v54".into(),
+            }
+        }
         (Some(subject), Some((_, deadline)))
             if state.lease_alive
                 && ctx.granted.control

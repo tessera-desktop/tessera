@@ -290,6 +290,7 @@ pub enum SettingNamespace {
     Preferences,
     Idle,
     Dock,
+    Shortcuts,
     HotZones,
     Wallpaper,
 }

@@ -59,6 +59,7 @@ impl CompositorRuntime<'_> {
     pub(super) fn publish_settings(&mut self) {
         publish_settings_parts(
             self.settings_revision,
+            &self.keymap,
             &self.probes.system_status,
             self.config.as_ref(),
             &mut self.shell,
@@ -357,6 +358,9 @@ impl CompositorRuntime<'_> {
             SettingsAction::SetIdle { settings } => ConfigEdit::SetIdle {
                 settings: settings.clone(),
             },
+            SettingsAction::SetShortcuts { bindings } => ConfigEdit::SetShortcuts {
+                bindings: bindings.clone(),
+            },
             SettingsAction::SetHotZones { bindings } => ConfigEdit::SetHotZones {
                 bindings: bindings.clone(),
             },
@@ -569,6 +573,7 @@ pub(super) fn hot_zone_settings(
 
 pub(super) fn publish_settings_parts(
     revision: u64,
+    keymap: &tessera_desktop::keybind::Keymap,
     status: &tessera_shell::component::SystemStatus,
     config: Option<&tessera_config::Config>,
     shell: &mut tessera_shell::Shell,
@@ -578,6 +583,7 @@ pub(super) fn publish_settings_parts(
     let snapshot = tessera_protocol::SettingsSnapshot {
         color_theme: config.and_then(|c| c.appearance.resolved_theme),
         sounds: config.map(|c| c.sounds).unwrap_or_default(),
+        shortcuts: keymap.effective_bindings(),
         hot_zones: hot_zone_settings(config, shell),
         revision,
         input: status.input.clone(),

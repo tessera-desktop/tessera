@@ -291,7 +291,7 @@ fn placement(r: Rect) -> (f32, f32, f32, f32) {
 /// Appearance gallery's CPU readback. No media playback or Wayland required.
 pub fn paint_appearance_sample(
     host: &SettingsHost,
-    ui: &mut Ui,
+    ui: &mut UiContext<'_>,
     page: &mut tessera_image::RgbaImage,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use tessera_image::{Filter, RgbaImage, resize, resize_to_fill};
@@ -383,6 +383,7 @@ mod tests {
     #[test]
     fn live_desktop_submits_wallpaper_and_chrome_together() {
         use optics_gfx::{Canvas, CanvasPassOptions, Damage, Surface};
+        use portico_ui::Ui;
         use tessera_i18n::Localizer;
         let Ok(device) = Device::new(true, &[], &[], 0) else {
             return;
@@ -390,7 +391,7 @@ mod tests {
         let surface = Surface::offscreen_readback(&device, 1080, 760).unwrap();
         let mut canvas = Canvas::new(&surface).unwrap();
         // SAFETY: UI, snapshot and panels are dropped before the Vulkan device.
-        let mut ui = unsafe { Ui::with_device(device.as_raw().cast()) }.unwrap();
+        let mut ui = unsafe { Ui::with_device(device.as_raw()) }.unwrap();
         tessera_design::icons::install(&mut ui).unwrap();
         let mut host = SettingsHost::new(None);
         host.apply_snapshot(Default::default());
@@ -435,7 +436,7 @@ mod tests {
             .begin_session(&mut frame, CanvasPassOptions::default())
             .unwrap();
         // SAFETY: snapshot and pass use the same live device.
-        unsafe { snapshot.submit(session.as_raw().cast()).unwrap() };
+        unsafe { snapshot.submit(session.as_raw()).unwrap() };
         panels.desktop.elapsed = 1.;
         panels.paint(&mut ui, &snapshot, &host, &input, &session, 1.);
         session.end().unwrap();

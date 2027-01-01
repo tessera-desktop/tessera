@@ -1,6 +1,6 @@
 [package]
 name = "tessera-shell-compositor"
-description = "Compositor-owned trusted and scene-dependent chrome surfaces (Vista, Reel, Ink, Aperture, Agent feedback, prompts)"
+description = "Compositor-owned trusted and scene-dependent chrome surfaces (Vista, Reel, Aperture, Agent feedback, prompts)"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -44,11 +44,6 @@ test = true
 [[example]]
 name = "reel-preview"
 path = "examples/reel-preview.rs"
-test = true
-
-[[example]]
-name = "ink-preview"
-path = "examples/ink-preview.rs"
 test = true
 
 [[example]]

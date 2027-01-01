@@ -236,7 +236,12 @@ fn test_inv_arch_172_hole_punch_clears_underlay_rect_and_composites_above() {
     session.end().expect("end session");
     frame.submit().expect("submit").present().expect("present");
 
-    let mut rgba = vec![0u8; 16 * 16 * 4];
+    let mut rgba = vec![
+        0u8;
+        optics_gfx::ReadbackRegion::full(16, 16)
+            .byte_len()
+            .expect("readback byte length")
+    ];
     surface.read_pixels(&mut rgba).expect("read pixels");
     let px = |x: usize, y: usize| {
         let i = (y * 16 + x) * 4;

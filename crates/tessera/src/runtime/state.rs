@@ -298,7 +298,6 @@ pub(super) struct BypassState {
     pub(super) underlay_activity: tessera_composite::presentation::UnderlayActivityTracker,
     pub(super) underlay_telemetry: tessera_composite::presentation::UnderlayTelemetry,
     pub(super) vrr_cursor_throttle: tessera_composite::presentation::VrrCursorThrottle,
-    pub(super) last_submission_was_cursor_only: bool,
 }
 
 impl BypassState {
@@ -469,6 +468,8 @@ pub(super) struct CompositorRuntime<'engine> {
     /// target allocation fails and falls back to union scanout.
     pub(super) output_transforms_supported: bool,
     pub(super) keyboard_capture: tessera_primitives::input::KeyboardCaptureState,
+    /// Modifiers keeping a keyboard-driven window preview open.
+    pub(super) reel_hold_mods: tessera_primitives::input::Mods,
     pub(super) double_super: tessera_desktop::keybind::DoubleSuperDetector,
     pub(super) keymap: tessera_desktop::keybind::Keymap,
     /// Background host-service handles, probes, night-light, and async host mutations.

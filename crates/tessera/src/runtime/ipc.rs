@@ -2157,8 +2157,8 @@ impl tessera_ipc::Handler for LiveState {
             let label: String = label.chars().filter(|c| !c.is_control()).take(32).collect();
             let body = format!(
                 "Agent {label}\nID {principal}\n\
-                Can see your screen, operate apps and switch\n\
-                workspaces for up to 5 minutes.\n\
+                Can view and annotate your screen, use apps\n\
+                and switch workspaces for up to 5 minutes.\n\
                 Move or type to pause. Esc ends control."
             );
             let result = self.confirm_with_style(

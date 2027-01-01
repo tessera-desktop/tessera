@@ -18,8 +18,6 @@ window-pacing = ["dep:tessera-wayland", "dep:wayland-client", "dep:wayland-proto
 # A real Portico app against the Wayland server, independently of the desktop
 # renderer's Rust bindings. The probe selects its native library via pkg-config.
 portico-window-pacing = ["dep:tessera-wayland"]
-# Keep existing test commands working across the library split.
-optics-window-pacing = ["portico-window-pacing"]
 # Tests that cross a native boundary (Wayland, gfx/portico-ui, or a real binary
 # built from the compositor stack). Native-free CI runs this package with
 # --no-default-features.

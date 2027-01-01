@@ -12,7 +12,7 @@ use crate::{SettingsHost, kit::Panel};
 pub use desktop::paint_appearance_sample;
 pub(super) use images::Loader;
 use optics_gfx::{CanvasCommands, Image, ImageDrawOpts, rgba};
-use portico_ui::{Input, Rect, Snapshot, Ui};
+use portico_ui::{Input, Rect, Snapshot, UiContext};
 
 #[derive(Default)]
 pub(super) struct Panels {
@@ -115,7 +115,7 @@ impl Panels {
 
     pub(super) fn paint(
         &mut self,
-        ui: &mut Ui,
+        ui: &mut UiContext<'_>,
         snapshot: &Snapshot,
         host: &SettingsHost,
         input: &Input,
@@ -272,7 +272,7 @@ mod tests {
             if page != "users" {
                 host.apply_snapshot(SettingsSnapshot::default());
             }
-            let mut ui = Ui::headless().unwrap();
+            let mut ui = portico_ui::Ui::headless().unwrap();
             tessera_design::icons::install(&mut ui).unwrap();
             let mut panels = Panels::default();
             let mut canvas = Canvas::new_cpu(960, 720, 1.).unwrap();
@@ -292,7 +292,7 @@ mod tests {
                     .unwrap();
                 // SAFETY: submit the current snapshot to the live CPU canvas.
                 unsafe {
-                    snapshot.submit(session.as_raw().cast()).unwrap();
+                    snapshot.submit(session.as_raw()).unwrap();
                 }
                 panels.paint(&mut ui, &snapshot, &host, &input, &session, 1.);
                 session.end().unwrap();

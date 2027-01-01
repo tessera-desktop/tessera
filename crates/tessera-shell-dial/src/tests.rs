@@ -3391,7 +3391,7 @@ fn tile_brightness(ui: &mut portico_ui::Ui) -> impl Fn(usize, usize) -> u16 + us
         .unwrap();
     // SAFETY: the CPU canvas session remains active until submit completes.
     unsafe {
-        snap.submit(session.as_raw().cast()).unwrap();
+        snap.submit(session.as_raw()).unwrap();
     }
     session.end().unwrap();
     let (_, _, stride, pixels) = canvas.read_pixels().unwrap();

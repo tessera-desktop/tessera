@@ -564,12 +564,22 @@ impl TesseraPlatform {
                     image_png,
                 })
             }
-            ToolKind::DesktopControl | ToolKind::DesktopObserve | ToolKind::DesktopAct => {
+            ToolKind::DesktopControl
+            | ToolKind::DesktopObserve
+            | ToolKind::DesktopAct
+            | ToolKind::DesktopInk => {
                 use tessera_protocol::DesktopAction;
                 let operation = match kind {
                     ToolKind::DesktopObserve => {
                         parse::<NoArgs>(arguments)?;
                         DesktopAction::Observe
+                    }
+                    ToolKind::DesktopInk => {
+                        let args: DesktopInkArgs = parse(arguments)?;
+                        DesktopAction::Ink {
+                            observation_token: args.observation_token,
+                            marks: args.marks,
+                        }
                     }
                     ToolKind::DesktopAct => {
                         let args: DesktopInputArgs = parse(arguments)?;

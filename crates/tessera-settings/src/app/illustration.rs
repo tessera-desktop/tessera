@@ -1,7 +1,7 @@
 //! Paint into the layout slot after Portico has resolved scrolling and sizing.
 use crate::SettingsHost;
 use optics_gfx::{Arena, Brush, CanvasCommands, FillRule, Path, rgba};
-use portico_ui::{A11yRole, Input, MouseButton, Rect, Snapshot, Ui, sys};
+use portico_ui::{A11yRole, Input, MouseButton, Rect, Snapshot, UiContext, sys};
 use tessera_design::device::clamp_rotation;
 
 #[derive(Default)]
@@ -98,7 +98,7 @@ impl Motion {
     }
 }
 
-pub(super) fn bounds(ui: &mut Ui, id: u64) -> Option<Rect> {
+pub(super) fn bounds(ui: &mut UiContext<'_>, id: u64) -> Option<Rect> {
     // SAFETY: the current frame owns the node until the next build. Only
     // copy the final logical rectangle, never retain the node pointer.
     unsafe {
@@ -118,7 +118,7 @@ pub(super) fn bounds(ui: &mut Ui, id: u64) -> Option<Rect> {
 
 /// A preview shares the page's content clip and must leave overlays intact.
 pub(super) fn canvas_slot(
-    ui: &mut Ui,
+    ui: &mut UiContext<'_>,
     node: u64,
     snapshot: &Snapshot,
     host: &SettingsHost,
@@ -222,7 +222,7 @@ impl Preview {
 
     pub(super) fn render(
         &mut self,
-        ui: &mut Ui,
+        ui: &mut UiContext<'_>,
         snapshot: &Snapshot,
         host: &SettingsHost,
         input: &Input,
@@ -349,7 +349,7 @@ fn fill<'a>(
     }
     if path.dropped_count() != 0 {
         return Err(optics_gfx::Error::from_raw(
-            optics_gfx_sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_MEMORY,
+            optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_MEMORY,
         ));
     }
     let [_, r, g, b] = rgb.to_be_bytes();
@@ -362,6 +362,7 @@ mod tests {
     use super::*;
     use crate::app::device::Device;
     use optics_gfx::{Canvas, CanvasPassOptions};
+    use portico_ui::Ui;
     use tessera_design::device::Family;
     use tessera_i18n::Localizer;
     #[test]
@@ -659,7 +660,7 @@ mod tests {
                 .unwrap();
             // SAFETY: the CPU canvas is live for this snapshot submission.
             unsafe {
-                snapshot.submit(session.as_raw().cast()).unwrap();
+                snapshot.submit(session.as_raw()).unwrap();
             }
             ui.activate(&snapshot).unwrap();
             session.end().unwrap();

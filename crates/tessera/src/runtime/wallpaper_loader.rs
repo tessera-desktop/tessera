@@ -95,10 +95,7 @@ pub(super) struct WallpaperLoader {
 }
 
 impl WallpaperLoader {
-    pub(super) fn spawn(
-        wake: Arc<OwnedFd>,
-        device: Arc<optics_gfx::Device>,
-    ) -> std::io::Result<Self> {
+    pub(super) fn spawn(wake: Arc<OwnedFd>, device: optics_gfx::Device) -> std::io::Result<Self> {
         Self::spawn_with(wake, move |load, cancelled| {
             let (mut prepared, label) = prepare(load, cancelled)?;
             if cancelled.load(Ordering::Relaxed) {

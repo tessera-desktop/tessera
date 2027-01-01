@@ -80,8 +80,8 @@ pub fn assert_clear_scene(label: &str, shell: &mut Shell, display: (f32, f32)) {
             },
         )
         .unwrap_or_else(|err| panic!("{label} begin transparent pass failed: {err:?}"));
-    // SAFETY: pass stays open and owns the live CPU canvas until end.
-    unsafe { shell.submit(pass.as_raw().cast()) }
+    shell
+        .submit(&pass)
         .unwrap_or_else(|err| panic!("{label} replay retained UI scene failed: {err:?}"));
     pass.end()
         .unwrap_or_else(|err| panic!("{label} finish CPU pass failed: {err:?}"));

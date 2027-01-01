@@ -923,7 +923,7 @@ mod tests {
         slab.draw(&session);
         session.end().unwrap();
         frame.submit().unwrap().present().unwrap();
-        let mut pixels = vec![0u8; (W * H * 4) as usize];
+        let mut pixels = vec![0u8; optics_gfx::ReadbackRegion::full(W, H).byte_len().unwrap()];
         surface.read_pixels(&mut pixels).unwrap();
         assert!(backdrop.available());
         Some((pixels, W))

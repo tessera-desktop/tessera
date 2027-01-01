@@ -7,6 +7,7 @@ mod hot_zones;
 mod input;
 mod power;
 mod privacy;
+mod shortcuts;
 mod sound;
 mod users;
 
@@ -19,5 +20,6 @@ pub(crate) use hot_zones::HotZonesModule;
 pub(crate) use input::InputModule;
 pub(crate) use power::PowerModule;
 pub(crate) use privacy::PrivacyModule;
+pub(crate) use shortcuts::ShortcutsModule;
 pub(crate) use sound::SoundModule;
 pub(crate) use users::UsersModule;

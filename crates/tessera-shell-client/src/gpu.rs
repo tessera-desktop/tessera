@@ -179,16 +179,13 @@ impl PanelSurface {
                     damage,
                 },
             )?;
-            // SAFETY: the canvas session is open until `end` and owns its target.
-            unsafe {
-                shell.submit_at(
-                    session.as_raw().cast(),
-                    (
-                        geometry.buffer.origin.x as f32 * geometry.scale,
-                        geometry.buffer.origin.y as f32 * geometry.scale,
-                    ),
-                )
-            }?;
+            shell.submit_at(
+                &session,
+                (
+                    geometry.buffer.origin.x as f32 * geometry.scale,
+                    geometry.buffer.origin.y as f32 * geometry.scale,
+                ),
+            )?;
             crate::pace::measure("panel_canvas_end", || session.end())?;
         } else {
             shell.activate_scene()?;

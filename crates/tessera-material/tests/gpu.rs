@@ -149,7 +149,7 @@ fn render(
     session.end().unwrap();
     frame.submit().unwrap().present().unwrap();
 
-    let mut pixels = vec![0u8; (W * H * 4) as usize];
+    let mut pixels = vec![0u8; optics_gfx::ReadbackRegion::full(W, H).byte_len().unwrap()];
     surface.read_pixels(&mut pixels).unwrap();
     Some(pixels)
 }
@@ -290,7 +290,7 @@ fn workspace_glow_illuminates_four_cool_white_edges_without_touching_interior() 
 
     frame.submit().unwrap().present().unwrap();
 
-    let mut pixels = vec![0u8; (W * H * 4) as usize];
+    let mut pixels = vec![0u8; optics_gfx::ReadbackRegion::full(W, H).byte_len().unwrap()];
     surface.read_pixels(&mut pixels).unwrap();
 
     // Every one of the four perimeter midpoints must glow cool-white

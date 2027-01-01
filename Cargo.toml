@@ -21,13 +21,14 @@ default-members = [
     "crates/tessera-shell-dial",
     "crates/tessera-shell-dock",
     "crates/tessera-shell-echo",
+    "crates/tessera-shell-ink",
     "crates/tessera-shell-pivot",
     "crates/tessera-shell-skylight",
     "tests",
 ]
 
 [workspace.package]
-version = "0.0.140"
+version = "0.0.141"
 edition = "2024"
 # Workspace crates contain MIT-licensed source, including the bundled cursor
 # art under crates/tessera-assets/assets/cursors (original, generated in-tree).
@@ -57,11 +58,11 @@ tessera-audit = { path = "crates/tessera-audit" }
 # Optics revision for the shared renderer, native ABI and build helpers.
 # Release builds link both SDKs statically. The linked worktree overrides
 # both sources and uses shared Meson libraries via .cargo/local.toml.example.
-optics-build = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126" }
-optics-gfx = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }
-optics-gfx-sys = { git = "https://github.com/formastack/optics", rev = "a181fd66a7b53e20963caf0729915c6092ce3126", features = ["static"] }
-portico-ui = { git = "https://github.com/formastack/portico", rev = "adc7470f8cba3889870ae1369d39ebc4e64fc431", features = ["static"] }
-portico-ui-sys = { git = "https://github.com/formastack/portico", rev = "adc7470f8cba3889870ae1369d39ebc4e64fc431", features = ["static"] }
+optics-build = { git = "https://github.com/formastack/optics", rev = "e54b6cdd6109df9f6e8c737e78c2bdd4557855b0" }
+optics-gfx = { git = "https://github.com/formastack/optics", rev = "e54b6cdd6109df9f6e8c737e78c2bdd4557855b0", features = ["static"] }
+optics-gfx-sys = { git = "https://github.com/formastack/optics", rev = "e54b6cdd6109df9f6e8c737e78c2bdd4557855b0", default-features = false, features = ["static"] }
+portico-ui = { git = "https://github.com/formastack/portico", rev = "f7b83ffc5196bbd30bd2212ac71ecac7b5bfe998", features = ["static"] }
+portico-ui-sys = { git = "https://github.com/formastack/portico", rev = "f7b83ffc5196bbd30bd2212ac71ecac7b5bfe998", features = ["static"] }
 # Tessera-owned native graphics built on the Optics gfx public RHI (ADR-0262).
 # Optics v0.0.88 retired its material, scene and SVG libraries (Optics
 # ADR-0174); the frosted/liquid-glass backdrop materials moved here.
@@ -123,6 +124,7 @@ tessera-shell-pivot = { path = "crates/tessera-shell-pivot" }
 tessera-shell-skylight = { path = "crates/tessera-shell-skylight" }
 # Compositor-owned trusted and scene-dependent chrome (ADR-0297, ADR-0349).
 tessera-shell-compositor = { path = "crates/tessera-shell-compositor" }
+tessera-shell-ink = { path = "crates/tessera-shell-ink" }
 # Dev-only standalone Wayland preview harness for chrome components (ADR-0278, ADR-0349).
 tessera-shell-preview = { path = "crates/tessera-shell-preview" }
 # Product-specific design tokens, themes, and materials shared by chrome.

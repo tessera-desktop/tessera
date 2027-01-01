@@ -7,6 +7,7 @@ persistent settings ([ADR-0238](../../docs/adr/0238-settings-is-a-standalone-app
 tessera-settings            # open Settings
 tessera-settings display    # open Settings on the Display page
 tessera-settings sound      # edit desktop sound effects
+tessera-settings shortcuts  # edit global keyboard shortcuts
 ```
 
 A running window receives the page and raises itself instead of a second
@@ -31,8 +32,8 @@ window opening.
     text-holding geometry grows
     with the accessibility text scale, and a row whose control would crowd
     its title stacks the control beneath it.
-  - `catalog` registers eleven pages.
-    Display, Input, Power, Appearance (including wallpaper), Sound, Dock, Hot Zones,
+  - `catalog` registers twelve pages.
+    Display, Input, Power, Appearance (including wallpaper), Sound, Dock, Hot Zones, Shortcuts,
     Accessibility and Privacy use compositor or local portal snapshots.
     User Accounts and About stay available offline.
   - `host.rs` owns the registry, selection, search, connection state and

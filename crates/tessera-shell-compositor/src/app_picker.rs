@@ -22,7 +22,8 @@ use tessera_primitives::input::KeyAction;
 use tessera_primitives::input::KeyChar;
 use tessera_primitives::input::key_action;
 use tessera_shell::component::{
-    AppCatalog, Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, Localizer, Reserved, ellipsize,
+    AppCatalog, Chrome, ChromeCommand, ChromeEvents, ChromeUpdate, IconTexture, Localizer,
+    Reserved, ellipsize,
 };
 use tessera_shell::widgets::dialog::ActionButtonStyle;
 use tessera_shell::widgets::dialog::DEFAULT_BUTTON_HEIGHT;
@@ -302,7 +303,7 @@ impl AppPicker {
 
     /// The icon texture for one row, mirroring the launcher's lookup chain:
     /// lowercase id, StartupWMClass, then the declared icon name.
-    fn icon(&self, row: &Row) -> Option<*mut std::ffi::c_void> {
+    fn icon(&self, row: &Row) -> Option<&IconTexture> {
         let get = |key: &str| self.catalog.icons.get(&key.to_lowercase());
         get(&row.id)
             .or_else(|| get(row.id.strip_suffix(".desktop").unwrap_or(&row.id)))
@@ -454,15 +455,10 @@ impl Chrome for AppPicker {
             frame.place(&id, &materials::chrome_place(rect, material), |frame| {
                 frame.row().with_opts(&stretch(rect)).show(|frame| {
                     frame.spacer(10.0);
-                    frame.centered(ICON, ROW_H, |frame| match icon {
-                        Some(pointer) => unsafe {
-                            frame.image(
-                                pointer as *mut portico_ui::sys::optics_gfx_image,
-                                ICON,
-                                ICON,
-                            );
-                        },
-                        None => {
+                    frame.centered(ICON, ROW_H, |frame| {
+                        if let Some(image) = icon.and_then(IconTexture::image) {
+                            frame.picture(image).size(ICON, ICON).show();
+                        } else {
                             frame.spacer(0.0);
                         }
                     });

@@ -33,6 +33,9 @@ const SHELL_CLIENT: &str = "tessera-shell-client";
 /// Compositor-owned trusted/scene-dependent chrome crate (ADR-0349).
 const SHELL_COMPOSITOR: &str = "tessera-shell-compositor";
 
+/// Ink runs in the compositor and owns its standalone annotation preview.
+const SHELL_INK: &str = "tessera-shell-ink";
+
 /// Native-free AT-SPI accessibility crate (ADR-0166, ADR-0349).
 const SHELL_A11Y: &str = "tessera-shell-a11y";
 
@@ -50,6 +53,7 @@ const COMPOSITOR_FORBIDDEN_BUS_DEPS: &[&str] = &[
 /// supervised `tessera-shell-client` process (`[INV-ARCH-178]`, ADR-0297).
 const SHELL_CLIENT_FORBIDDEN_DEPS: &[&str] = &[
     SHELL_COMPOSITOR,
+    SHELL_INK,
     "tessera-wayland",
     "tessera-wayland-protocols",
     "tessera-platform",
@@ -135,6 +139,7 @@ const CHROME_COMPONENT_CRATES: &[&str] = &[
     "tessera-shell-pivot",
     "tessera-shell-skylight",
     SHELL_COMPOSITOR,
+    SHELL_INK,
 ];
 
 /// Dependencies forbidden in the pure `tessera-shell` core crate (ADR-0349).
@@ -491,6 +496,30 @@ mod tests {
             package(SHELL_A11Y, &[("portico-ui", None, false)]),
         ];
         assert_eq!(violations(&bad).len(), 3);
+    }
+
+    #[test]
+    fn ink_is_an_independent_compositor_component() {
+        let ok = [
+            package(APPLICATION, &[(SHELL_INK, None, false)]),
+            package(
+                SHELL_INK,
+                &[
+                    (SHELL_CORE, None, false),
+                    (SHELL_PREVIEW, Some("dev"), false),
+                ],
+            ),
+        ];
+        assert!(violations(&ok).is_empty());
+        for (source, target) in [
+            (SHELL_CLIENT, SHELL_INK),
+            (SHELL_COMPOSITOR, SHELL_INK),
+            (SHELL_INK, SHELL_COMPOSITOR),
+            (SHELL_INK, "tessera-wayland"),
+        ] {
+            let bad = [package(source, &[(target, None, false)])];
+            assert_eq!(violations(&bad).len(), 1, "{source} -> {target}");
+        }
     }
 
     #[test]

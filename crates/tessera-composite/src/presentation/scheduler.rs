@@ -35,16 +35,33 @@ pub enum RetryWait {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentationOutcome {
     Submitted,
+    /// A hardware cursor update never owns a primary-plane flip. The
+    /// throttle may require a later wake to commit the latest position.
+    CursorOnly {
+        deferred_until: Option<Instant>,
+        callbacks_sent: bool,
+    },
     NoDamage {
         callbacks_sent: bool,
     },
     Retry {
         wait: RetryWait,
     },
-    /// Defer until a specific deadline (e.g. VRR cursor-commit throttling).
-    RetryAt {
-        at: Instant,
-    },
+}
+
+impl PresentationOutcome {
+    /// Whether this transaction actually handed a frame or cursor to the host.
+    #[must_use]
+    pub const fn is_submission(self) -> bool {
+        matches!(
+            self,
+            Self::Submitted
+                | Self::CursorOnly {
+                    deferred_until: None,
+                    ..
+                }
+        )
+    }
 }
 
 /// Redraw lifecycle for one presentation domain.
@@ -115,6 +132,9 @@ impl RenderTiming {
 #[derive(Debug)]
 pub struct PresentationScheduler {
     state: PresentationState,
+    /// A throttled hardware cursor needs one wake even if motion stops.
+    /// Client damage and callback pacing remain independent of this timer.
+    cursor_wake: Option<Instant>,
     /// Consecutive `RetryWait::BackendEvent` retries observed while the backend
     /// tracked no pending flip (`backend_pending == false`). Drives bounded
     /// exponential backoff (`1 ms -> 2 ms -> 4 ms -> ... -> refresh_interval`)
@@ -171,6 +191,7 @@ impl PresentationScheduler {
             // The first frame is compositor-owned work and must not wait for
             // an input event to make the desktop visible.
             state: PresentationState::Queued(None),
+            cursor_wake: None,
             untracked_retry_streak: 0,
         }
     }
@@ -185,6 +206,7 @@ impl PresentationScheduler {
             return ActivationChange::None;
         }
 
+        self.cursor_wake = None;
         self.untracked_retry_streak = 0;
 
         if let PresentationState::Suspended(previous) = self.state {
@@ -241,6 +263,10 @@ impl PresentationScheduler {
     /// The runtime can then complete callbacks directly instead of performing
     /// a no-damage render assessment solely to reopen the callback cycle.
     pub fn tick(&mut self, now: Instant) -> bool {
+        if self.cursor_wake.is_some_and(|deadline| now >= deadline) {
+            self.cursor_wake = None;
+            self.queue_redraw();
+        }
         if let PresentationState::Retrying { not_before, .. } = self.state
             && now >= not_before
         {
@@ -340,6 +366,9 @@ impl PresentationScheduler {
             _ => return None,
         };
         self.state = PresentationState::Rendering(timing);
+        // Every transaction reassesses the latest cursor together with
+        // client damage. Only a still-throttled cursor rearms this wake.
+        self.cursor_wake = None;
         Some(RenderTransaction { timing })
     }
 
@@ -369,6 +398,27 @@ impl PresentationScheduler {
                 paced: true,
             }
         };
+    }
+
+    /// A cursor-only KMS update requests no flip event. Throttle pointer
+    /// commits independently so the next content frame can use this vblank.
+    pub fn cursor_only(
+        &mut self,
+        tx: RenderTransaction,
+        deferred_until: Option<Instant>,
+        callbacks_sent: bool,
+        redraw_after_cycle: bool,
+        now: Instant,
+        refresh_interval: Duration,
+    ) {
+        self.no_damage(
+            tx,
+            callbacks_sent,
+            redraw_after_cycle,
+            now,
+            refresh_interval,
+        );
+        self.cursor_wake = deferred_until;
     }
 
     pub fn no_damage(
@@ -541,6 +591,9 @@ impl PresentationScheduler {
     }
 
     pub fn wait_timeout(&self, idle_timeout: Duration, now: Instant) -> Duration {
+        let idle_timeout = self.cursor_wake.map_or(idle_timeout, |at| {
+            idle_timeout.min(at.saturating_duration_since(now))
+        });
         match self.state {
             PresentationState::Queued(_)
             | PresentationState::WaitingForEstimatedVblank {
@@ -685,6 +738,73 @@ mod tests {
         assert!(state.tick(now + FRAME));
         assert!(!state.can_redraw());
         assert!(state.frame_callbacks_allowed());
+    }
+
+    #[test]
+    fn cursor_pacing_never_claims_the_next_content_vblank() {
+        let now = Instant::now();
+        let period = Duration::from_nanos(1_000_000_000 / 120);
+        for cursor_wake in [None, Some(now + period), Some(now + FRAME * 2)] {
+            let mut state = PresentationScheduler::new();
+            let tx = state.begin_redraw().unwrap();
+            state.cursor_only(tx, cursor_wake, true, false, now, period);
+            let content_at = now + Duration::from_millis(1);
+            assert!(!state.tick(content_at));
+            state.queue_redraw();
+            assert_eq!(state.wait_timeout(FRAME, content_at), Duration::ZERO);
+            let tx = state
+                .begin_redraw()
+                .expect("content must not skip this vblank");
+            assert!(!state.frame_callbacks_allowed());
+            // The primary commit carries the latest cursor. Its real flip
+            // owns the next wake, even if the cursor deadline passes.
+            state.submitted(tx, true, false, content_at, period);
+            assert!(!state.tick(now + FRAME * 3));
+            assert!(!state.can_redraw());
+            state.reconcile_backend(false);
+            assert!(!state.can_redraw());
+            assert_eq!(state.wait_timeout(FRAME, now + FRAME * 3), FRAME);
+        }
+    }
+
+    #[test]
+    fn a_deferred_cursor_keeps_its_wake_across_a_callback_boundary() {
+        let mut state = PresentationScheduler::new();
+        let now = Instant::now();
+        let deadline = now + FRAME * 2;
+        let tx = state.begin_redraw().unwrap();
+        state.cursor_only(tx, Some(deadline), true, false, now, FRAME);
+        assert_eq!(state.wait_timeout(FRAME * 3, now), FRAME);
+        assert!(state.tick(now + FRAME));
+        state.callbacks_sent_at_estimated_vblank(false, now + FRAME, FRAME);
+        assert_eq!(state.wait_timeout(FRAME * 3, now + FRAME), FRAME);
+        assert!(!state.tick(deadline - Duration::from_nanos(1)));
+        assert!(!state.can_redraw());
+        assert!(!state.tick(deadline));
+        let tx = state.begin_redraw().expect("last motion must be committed");
+        state.cursor_only(tx, None, false, false, deadline, FRAME);
+        assert_eq!(state.wait_timeout(FRAME * 3, deadline), FRAME * 3);
+    }
+
+    #[test]
+    fn cursor_wakes_respect_animation_pacing_and_suspend() {
+        let mut state = PresentationScheduler::new();
+        let now = Instant::now();
+        let tx = state.begin_redraw().unwrap();
+        state.cursor_only(tx, Some(now + FRAME / 2), false, true, now, FRAME);
+        assert!(!state.tick(now + FRAME / 2));
+        assert!(!state.can_redraw());
+        assert_eq!(state.wait_timeout(FRAME, now + FRAME / 2), FRAME / 2);
+        assert!(!state.tick(now + FRAME));
+        let tx = state.begin_redraw().unwrap();
+        state.cursor_only(tx, Some(now + FRAME * 2), false, false, now + FRAME, FRAME);
+        state.set_availability(PresentationAvailability::OutputsOff);
+        assert!(!state.tick(now + FRAME * 2));
+        assert!(!state.can_redraw());
+        assert_eq!(
+            state.wait_timeout(Duration::ZERO, now + FRAME * 2),
+            PRESENTATION_WATCHDOG
+        );
     }
 
     #[test]

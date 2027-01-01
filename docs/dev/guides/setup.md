@@ -7,7 +7,7 @@ How to build and run tessera for development.
 | Requirement | Notes |
 |-------------|-------|
 | Rust toolchain | `rustc` and `cargo`, edition 2024 (1.89+) |
-| Optics `0.0.139` and Portico `0.0.2` | Session launchers install the locked native release in a private cache. Cross-repository development uses both local checkouts. |
+| Optics `0.0.143` and Portico `0.0.8` | Session launchers install the locked native release in a private cache. Cross-repository development uses both local checkouts. |
 | Git, Python 3.11+ and `readelf` | Session launchers verify the resolved source and the resulting ELF dependencies |
 | Meson, Ninja, pkg-config and a C23 compiler | To build Optics, Portico and `tessera-material` (Clang 19+ recommended, or GCC 15+ for C23 `#embed`) |
 | Slang compiler | `slangc` 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) compiles Optics and Tessera's native shaders |
@@ -124,7 +124,7 @@ for daily commits, rebases, release promotion, and merging `local` into
 For plain Cargo commands, follow the
 [native installation instructions](../../how-to/build-and-run.md#install-the-optics-native-libraries)
 when either pinned revision changes. The Optics modules should report
-`0.0.139` and the Portico modules `0.0.2`.
+`0.0.143` and the Portico modules `0.0.8`.
 
 ```bash
 cargo run --locked -p tessera          # build & run (see Build and run below)
@@ -254,7 +254,7 @@ workflow or the installed libraries in the canonical workflow.
 | DRM runner rejects root | Log in as the normal seat user; do not bypass logind or seatd with `sudo` |
 | Missing an `optics-gfx`, `portico-ui`, or `optics-text` pkg-config file | In the local workflow, build both trees; in the canonical workflow, install the matching Optics and Portico releases |
 | Building Optics fails because `slangc` is not found | Install Slang 2026.17+ (a recent Vulkan SDK bundles it) and put `slangc` on `PATH`; the shader stack no longer uses `glslangValidator` |
-| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.139` validates every shader artifact |
+| Building Optics fails because `spirv-val` is not found | Install SPIRV-Tools (`spirv-tools` on Debian/Ubuntu, `spirv-tools` on Arch); Optics `0.0.143` validates every shader artifact |
 | `vkCreateSwapchainKHR: function pointer was NULL` | `VK_KHR_swapchain` not enabled; the backend requests it, so check the gfx device extensions |
 | `error while loading shared libraries: liboptics_gfx*.so` / `libportico_ui*.so` / `liboptics_text*.so` | In the local workflow, rebuild after moving the Meson tree; in the canonical workflow, refresh the loader cache or configure the installed prefix |
 | `Interaction Domain cgroup isolation is unavailable` | Run Tessera in the packaged systemd user service; a shared terminal scope cannot satisfy controller delegation |

@@ -3,7 +3,7 @@ use super::layout::{PEEK, Stack};
 use portico_ui::{Align, CornerRadii, Frame, Insets, LabelOpts, LayoutOpts, Rect};
 use tessera_design::{Design, SurfaceRole, icons::Glyph, materials, themes};
 use tessera_desktop::notify::Notification;
-use tessera_shell::component::{IconSet, ellipsize};
+use tessera_shell::component::{IconSet, IconTexture, ellipsize};
 
 impl Stack {
     fn backs(
@@ -93,13 +93,13 @@ impl Cards<'_> {
                     let app = n.app_id.as_deref().unwrap_or_default();
                     let key = app.strip_suffix(".desktop").unwrap_or(app);
                     let label = app_label(app);
-                    if let Some(texture) = self
+                    if let Some(image) = self
                         .icons
                         .get(key)
                         .or_else(|| self.icons.get(&key.to_lowercase()))
+                        .and_then(IconTexture::image)
                     {
-                        // SAFETY: AppCatalog retains the borrowed texture for this frame.
-                        unsafe { f.image_rounded(texture.cast(), 38.0, 38.0, 11.0) };
+                        f.picture(image).size(38.0, 38.0).corner_radius(11.0).show();
                     } else {
                         f.set_theme(base.with_fg(hud.accent));
                         f.row()
